@@ -1,0 +1,133 @@
+# Exports this repository's GitHub backlog every night (#117), so a copy of it lives outside GitHub's issues.
+# - Runs once a night and on demand. Without the variable BACKLOG_REPO it does nothing and succeeds
+#   with one notice, so a repository whose backlog is not on GitHub can keep the file.
+# - Settings (the user's step): variables FACTORY_REPO (owner/name of the factory, whose job.py does
+#   the export), BACKLOG_NAME (the project), BACKLOG_REPO (the private backlog repository) and
+#   BACKLOG_PROJECT (the Project number); secret BACKLOG_TOKEN (reads the factory, the backlog
+#   repository and the Project, and pushes to the backlog repository).
+# - The export (job.py backlog export) is committed on top of branch backlog-export/<BACKLOG_NAME>
+#   of BACKLOG_REPO, also when it is incomplete (exit 12). The run fails when the export exited
+#   non-zero, with the reason in the step summary.
+# - Every variable and secret reaches the scripts as an env value; no run: block contains an
+#   expression. The token goes to git through a credential helper that reads it from env, never in
+#   a URL, an argument or a log. Checkout does not keep it in .git/config.
+# - The factory tools come from branch main of FACTORY_REPO (released tools only), never from
+#   another branch, because they run with the token in env.
+# - In a public repository anyone can read the run log and the step summary: they show the
+#   BACKLOG_REPO name, the item count, the branch and, for an incomplete export, issue numbers.
+#   No story text or title is printed.
+# - Actions are pinned to full commit SHAs (the tag each one had is in the trailing comment).
+# - The file is the same in every repository (factory/template/.github/workflows/backlog-export.yml
+#   is the copy /factory init uses).
+name: Backlog export
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check the settings
+        id: settings
+        shell: sh
+        env:
+          BACKLOG_REPO: ${{ vars.BACKLOG_REPO }}
+        run: |
+          set -eu
+          if [ -z "$BACKLOG_REPO" ]; then
+            printf '::notice::backlog export: skipped, the variable BACKLOG_REPO is not set\n'
+            printf 'skip=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'skip=false\n' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out the factory tools
+        if: steps.settings.outputs.skip == 'false'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ vars.FACTORY_REPO }}
+          ref: main
+          token: ${{ secrets.BACKLOG_TOKEN }}
+          persist-credentials: false
+          path: factory-tools
+
+      - name: Export and store the backlog
+        if: steps.settings.outputs.skip == 'false'
+        shell: sh
+        env:
+          GH_TOKEN: ${{ secrets.BACKLOG_TOKEN }}
+          BACKLOG_NAME: ${{ vars.BACKLOG_NAME }}
+          BACKLOG_REPO: ${{ vars.BACKLOG_REPO }}
+          BACKLOG_PROJECT: ${{ vars.BACKLOG_PROJECT }}
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/backlog-export"
+          store="$RUNNER_TEMP/backlog-store"
+          errors="$RUNNER_TEMP/backlog-export.err"
+          tools="$PWD/factory-tools/factory/tools/job.py"
+          summary() { printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          details() {
+            summary '```'
+            cat "$errors" >> "$GITHUB_STEP_SUMMARY"
+            summary '```'
+          }
+          fail() {
+            printf 'backlog export: %s\n' "$1" >&2
+            summary "## Backlog export failed"
+            summary "$1"
+            exit 1
+          }
+          code=0
+          FACTORY_CACHE_DIR="$RUNNER_TEMP/backlog-cache" python3 "$tools" backlog export --project "$BACKLOG_NAME" \
+            --repo "$BACKLOG_REPO" --number "$BACKLOG_PROJECT" --out "$out" 2> "$errors" || code=$?
+          cat "$errors" >&2
+          if [ "$code" -ne 0 ] && [ "$code" -ne 12 ]; then
+            summary "## Backlog export failed"
+            summary "job.py backlog export exited $code; nothing was stored."
+            details
+            exit 1
+          fi
+          branch="backlog-export/$BACKLOG_NAME"
+          url="https://github.com/$BACKLOG_REPO.git"
+          rm -rf "$store"
+          mkdir -p "$store"
+          cd "$store"
+          git init -q . || fail "git init failed"
+          git config user.name "backlog export" || fail "git config failed"
+          git config user.email "backlog-export@users.noreply.github.com" || fail "git config failed"
+          helper='!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f'
+          git config credential.helper "$helper" || fail "git config failed"
+          found=0
+          git ls-remote --exit-code --heads "$url" "refs/heads/$branch" > /dev/null || found=$?
+          case "$found" in
+            0)
+              git fetch -q --depth 1 "$url" "refs/heads/$branch" || fail "could not fetch $branch of $BACKLOG_REPO"
+              git checkout -q -B "$branch" FETCH_HEAD || fail "could not check out $branch"
+              ;;
+            2)
+              git symbolic-ref HEAD "refs/heads/$branch" || fail "could not start $branch"
+              ;;
+            *)
+              fail "could not read $BACKLOG_REPO (git ls-remote exited $found)"
+              ;;
+          esac
+          rm -rf "./$BACKLOG_NAME"
+          cp -R "$out/$BACKLOG_NAME" "./$BACKLOG_NAME" || fail "could not copy the export"
+          git add -A || fail "git add failed"
+          git commit -q --allow-empty -m "backlog export of $BACKLOG_NAME" || fail "git commit failed"
+          git push -q "$url" "HEAD:refs/heads/$branch" || fail "could not push $branch to $BACKLOG_REPO"
+          if [ "$code" -eq 12 ]; then
+            summary "## Backlog export incomplete"
+            summary "Stored on branch $branch of $BACKLOG_REPO, but the export misses something:"
+            details
+            exit 1
+          fi
+          summary "## Backlog export done"
+          summary "Stored on branch $branch of $BACKLOG_REPO."

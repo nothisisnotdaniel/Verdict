@@ -1,0 +1,164 @@
+# Tags and publishes a release when a release pull request merges.
+# - Runs when a pull request into main is closed. The job runs only for a merged pull request
+#   from develop in this repository whose title starts with "release v"; the check step tests
+#   all of that again before anything is written.
+# - The title must be exactly "release vX.Y.Z" (a SemVer version; a prerelease part such as
+#   -rc.1 is allowed, build metadata is not). The release is tagged vX.Y.Z on the merge commit,
+#   titled vX.Y.Z, and its notes are the pull request body, unchanged.
+# - If the tag vX.Y.Z already exists on the merge commit (a re-run), nothing is published and
+#   the run succeeds. If it exists on any other commit, the run fails: a release never moves
+#   an existing tag.
+# - The title and body are text from the pull request: they reach the shell only as env values,
+#   which are compared or written to a file, never run. No run: block contains an expression.
+# - The token can write contents (the tag and the release) for this one job only. Checkout does
+#   not keep it in .git/config, and only the publish and prune steps get it, as GH_TOKEN.
+# - After a proper release vX.Y.Z (no -part), the prune step deletes, with their tags, the
+#   prereleases that are exactly vA.B.C-develop.<n> with A.B.C at or below X.Y.Z (the develop
+#   prereleases ci.yml makes). Every other tag stays: newer cores, -rc tags, any other text.
+#   Tag names are only compared, never run. A failed listing or deletion is only a warning
+#   (continue-on-error), so the release still counts.
+# - Actions are pinned to full commit SHAs (the tag each one had is in the trailing comment), so a
+#   moved tag cannot run new code.
+# - The file needs no script outside itself, so a project can copy it as it is
+#   (factory/template/.github/workflows/release.yml is the copy /factory init uses).
+name: Release
+
+on:
+  pull_request:
+    types: ["closed"]
+    branches: ["main"]
+
+permissions: {}
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.title, 'release v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No step needs git credentials, so the token is not left in .git/config.
+          persist-credentials: false
+          # The whole history and the tags, so the step can check main and an existing tag.
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - name: Check the release
+        id: check
+        shell: sh
+        env:
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -eu
+          fail() { printf 'release: %s\n' "$1" >&2; exit 1; }
+          [ "$PR_MERGED" = "true" ] || fail "the pull request is not merged"
+          [ "$PR_HEAD_REF" = "develop" ] || fail "the head branch is not develop"
+          [ "$PR_HEAD_REPO" = "$GITHUB_REPOSITORY" ] || fail "the head repository is not $GITHUB_REPOSITORY"
+          case "$MERGE_SHA" in
+            *[!0-9a-f]*) fail "the merge commit is not a 40-character lowercase hex SHA" ;;
+          esac
+          [ "${#MERGE_SHA}" -eq 40 ] || fail "the merge commit is not a 40-character lowercase hex SHA"
+          newline='
+          '
+          case "$PR_TITLE" in
+            *"$newline"*) fail "the title has a line break" ;;
+            "release v"*) ;;
+            *) fail "the title is not 'release vX.Y.Z'" ;;
+          esac
+          VERSION=${PR_TITLE#release v}
+          ident='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          semver="^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-$ident(\.$ident)*)?\$"
+          printf '%s\n' "$VERSION" | grep -Eq "$semver" || fail "the title is not 'release vX.Y.Z' with a SemVer version"
+          head=$(git rev-parse HEAD) || fail "git rev-parse HEAD failed"
+          [ "$head" = "$MERGE_SHA" ] || fail "the checked-out commit $head is not the merge commit $MERGE_SHA"
+          git merge-base --is-ancestor "$MERGE_SHA" refs/remotes/origin/main || fail "the merge commit $MERGE_SHA is not on origin/main"
+          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
+          if tagged=$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}"); then
+            [ "$tagged" = "$MERGE_SHA" ] || fail "the tag v$VERSION already exists on commit $tagged, not on the merge commit $MERGE_SHA"
+            printf 'The tag v%s already exists on the merge commit %s; nothing to publish.\n' "$VERSION" "$MERGE_SHA"
+            printf 'skip=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'skip=false\n' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish the release
+        if: steps.check.outputs.skip != 'true'
+        shell: sh
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          notes="$RUNNER_TEMP/release-notes.md"
+          printf '%s' "$PR_BODY" > "$notes"
+          gh release create "v$VERSION" --target "$MERGE_SHA" --title "v$VERSION" --notes-file "$notes"
+
+      # It runs only after the release step succeeded or skipped, so continue-on-error cannot hide a
+      # failed release, only a failed prune.
+      - name: Prune old prereleases
+        continue-on-error: true
+        shell: sh
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          # ASCII-only bracket ranges in grep and byte order in sort, whatever the runner locale.
+          LC_ALL=C
+          export LC_ALL
+          if ! printf '%s\n' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+            printf 'Version %s is not a plain X.Y.Z; nothing to prune.\n' "$VERSION"
+            exit 0
+          fi
+          rel_major="${VERSION%%.*}"
+          rest="${VERSION#*.}"
+          rel_minor="${rest%%.*}"
+          rel_patch="${rest#*.}"
+          # True when whole number $1 is greater than $2. Neither has a leading zero, so a longer one is
+          # greater and same-length ones compare as text; this never overflows the shell's integers.
+          greater() {
+            if [ "${#1}" -ne "${#2}" ]; then
+              [ "${#1}" -gt "${#2}" ]
+              return
+            fi
+            [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort | tail -n 1)" = "$1" ]
+          }
+          if ! tags=$(gh release list --limit 1000 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease) | .tagName'); then
+            printf '::warning::Could not list the prereleases; nothing pruned.\n'
+            exit 0
+          fi
+          develop='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-develop\.[1-9][0-9]*$'
+          while IFS= read -r tag || [ -n "$tag" ]; do
+            # read stops at the line break, so grep sees exactly one line: a whole-string match.
+            printf '%s\n' "$tag" | grep -Eq "$develop" || continue
+            core="${tag#v}"
+            core="${core%%-*}"
+            ma="${core%%.*}"
+            rest="${core#*.}"
+            mi="${rest%%.*}"
+            pa="${rest#*.}"
+            greater "$ma" "$rel_major" && continue
+            if [ "$ma" = "$rel_major" ]; then
+              greater "$mi" "$rel_minor" && continue
+              if [ "$mi" = "$rel_minor" ] && greater "$pa" "$rel_patch"; then
+                continue
+              fi
+            fi
+            printf 'Deleting prerelease %s\n' "$tag"
+            gh release delete "$tag" --cleanup-tag --yes || printf '::warning::Could not delete prerelease %s\n' "$tag"
+          done <<EOF
+          $tags
+          EOF
