@@ -1,0 +1,114 @@
+# Release
+
+`.github/workflows/release.yml` (workflow `Release`) builds Verdict for macOS, Windows and Linux from one commit and
+puts the files on a GitHub release, so deciders and relay hosts download a tested build instead of building from
+source. It is modelled on ControlRoom's `release.yml`, without signing.
+
+## Triggers
+
+- `push` to `develop`: a prerelease `vX.Y.(Z+1)-develop.<run number>` on the pushed commit.
+- `pull_request` `closed` into `main`: the release `vX.Y.Z` on the merge commit, only for a merged pull request from
+  `develop` in this repository titled exactly `release vX.Y.Z` (`/factory release` opens it).
+- Nothing else: no `pull_request_target`, `workflow_run`, schedule or path filter. Top-level `permissions: {}`.
+
+## Jobs
+
+1. `changes` (`ubuntu-24.04`): `.github/scripts/ci_changes.py` sets `tests=false` only when every file a push
+   changes is `backlog.md`, under `backlog/`, or a `CLAUDE.md` changed only inside its `## Lessons` section. Any
+   other change or any doubt (zero `before`, a bad or unknown SHA, a git error, an unreadable payload, another
+   event) gives `tests=true`. It exits 0 except when it cannot write `GITHUB_OUTPUT`.
+2. `version` (`ubuntu-24.04`): runs for a push only when `tests` is `true`, and for a merged release pull request
+   whatever it changes. So a backlog-only push ends green with nothing built. Its first step checks the event again:
+   for a push `refs/heads/develop` and a 40-hex `GITHUB_SHA` equal to `HEAD`; for a pull request merged, head
+   `develop`, same repository, a 40-hex merge SHA equal to `HEAD` and on `origin/main`. Outputs `version`,
+   `target` (the commit) and `skip`.
+3. `tests-macos` (`macos-15`, first step fails unless `uname -m` is `arm64`), `tests-windows` (`windows-latest`),
+   `tests-linux` (`ubuntu-24.04`): `dotnet restore --locked-mode --force`, `dotnet build --no-restore -warnaserror`,
+   `dotnet test --no-build --blame-hang --blame-hang-timeout 120s`.
+4. `build-macos`, `build-windows`, `build-linux`: each needs only its own OS's tests job. Each uploads its files as
+   one artifact (`build-<os>`) and reports each file's SHA-256 as a job output.
+5. `release` (`ubuntu-24.04`): the only job with write permissions (`contents`, `id-token`, `attestations`). It
+   builds nothing: it downloads the artifacts, fails unless they hold exactly the six files below, each matching
+   the hash its build job reported (64 lowercase hex), writes `SHA256SUMS` (six lines), attests the six files with
+   `actions/attest-build-provenance` and runs `gh release create` with all seven files, `--target` the commit,
+   title `v<version>` and `--prerelease` for a version with a `-`. Then it prunes (below).
+
+The hash check catches a file swapped or changed between jobs (the hashes travel as job outputs, apart from the
+artifact store); it cannot catch a compromised build job, which reports its own hash.
+
+## Files
+
+`<v>` is the version without the `v`.
+
+| File | Built by | Content |
+| --- | --- | --- |
+| `verdict-<v>-osx-arm64.tar.gz` | `build-macos` | `src/Verdict.Desktop`, self-contained publish |
+| `verdict-relay-<v>-osx-arm64.tar.gz` | `build-macos` | relay executable and `appsettings.json` |
+| `verdict-<v>-win-x64.zip` | `build-windows` | `src/Verdict.Desktop`, self-contained publish |
+| `verdict-relay-<v>-win-x64.zip` | `build-windows` | `verdict-relay.exe` and `appsettings.json` |
+| `verdict-relay-<v>-linux-x64.tar.gz` | `build-linux` | relay executable and `appsettings.json` |
+| `verdict-relay-<v>-linux-arm64.tar.gz` | `build-linux` | the same, cross-built on the x64 runner |
+| `SHA256SUMS` | `release` | `sha256sum` lines of the six files above |
+
+Each archive holds one top folder named like the archive (tarballs keep the relay's exec bit; the build checks it).
+Everything is built with `-p:Version=<v>`; the relay with
+`-p:PublishProfileFullPath=$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml` (single-file, self-contained, see
+[relay.md](relay.md)). The desktop app is still the #5 placeholder and ships as its publish output.
+
+Each build job first restores `src/Verdict.Desktop` and `src/Verdict.Relay` (only the relay on Linux) with
+`--locked-mode --force`, then publishes with `--no-restore`. `<RuntimeIdentifiers>` in `Verdict.Desktop.csproj`
+(`osx-arm64;win-x64`) and `Verdict.Relay.csproj` (`osx-arm64;win-x64;linux-x64;linux-arm64`) puts every release
+runtime into the committed `packages.lock.json` files, so a stale lock file fails the restore. A publish never restores:
+a restore with `-r <rid>` narrows the runtimes to that one and no longer matches the lock file (NU1004). A new release
+runtime goes into `<RuntimeIdentifiers>` first, then a local `dotnet restore` updates the lock file to commit.
+
+## Versions
+
+- Develop: `.github/scripts/develop-version.sh <run number>` reads tag names on stdin and prints one patch above the
+  highest SemVer tag that is not a `-develop` tag (prerelease parts like `-rc.1` count by their core), plus
+  `-develop.<run number>`: `0.0.1-develop.7` with no tags, `0.2.1-develop.7` after `v0.2.0` and `v0.1.5-rc.1`.
+  Lines that are not SemVer and parts over 9 digits are ignored. An empty, zero-led or non-numeric run number exits 1.
+- Release: `.github/scripts/release-version.sh "<title>"` prints `X.Y.Z[-pre]` for `release vX.Y.Z[-pre]`; a line
+  break (LF or CR), a missing `release v`, a non-SemVer version, build metadata or `-develop` anywhere exit 1 with
+  nothing on stdout.
+
+## Re-runs and existing tags
+
+The `version` job checks the tag itself: if `v<version>` already exists on the target commit (a re-run), it reports
+`skip=true`, every later job is skipped and the run ends green. If the tag exists on any other commit, the run fails:
+a release never moves a tag.
+
+## Pruning
+
+After a proper `vX.Y.Z` (no `-` part), `Prune old prereleases` (`continue-on-error: true`) lists the prereleases with
+`gh release list`, passes the tag names through `.github/scripts/old-prereleases.sh X.Y.Z` (prints exactly the
+`vA.B.C-develop.<n>` tags with A.B.C at or below X.Y.Z; larger cores, `-rc` tags and other text stay) and deletes each
+with `gh release delete --cleanup-tag`. A failed listing or deletion is only a warning.
+
+## Security
+
+- Every job but `release` has `contents: read` at most. Every checkout has `persist-credentials: false`; only the
+  release and prune steps get `GH_TOKEN`.
+- PR title, body, refs, job outputs and the run number reach the shell only through `env:`; no `run:` block holds an
+  expression. Release notes go through `--notes-file`: a release gets its pull request body unchanged, a develop
+  prerelease a fixed text naming its commit, and both a fixed paragraph on the unsigned macOS builds.
+
+## Pinned actions
+
+Every `uses:` names a 40-hex commit SHA with its tag in a trailing `# vX.Y.Z` comment. `actions/checkout` and
+`actions/setup-dotnet` use the same SHAs as `ci.yml`; `upload-artifact`, `download-artifact` and
+`attest-build-provenance` use ControlRoom's pins. Update a pin as [ci.md](ci.md) describes.
+`ReleaseWorkflowTests` checks the workflow as text and `ReleaseScriptTests` runs the four scripts (both in
+`tests/Verdict.Core.Tests/`; the script tests are `UnixFact`s, skipped on Windows).
+
+## Verify a download
+
+- Checksums: `shasum -a 256 -c SHA256SUMS` (macOS) or `sha256sum -c SHA256SUMS` (Linux) in the download folder.
+- Provenance: `gh attestation verify <file> --repo nothisisnotdaniel/Verdict` shows that the file was built by this
+  workflow from the release commit.
+
+## macOS builds are unsigned
+
+The macOS builds are not signed or notarized, so macOS blocks them at first start. After unpacking, run
+`xattr -dr com.apple.quarantine <folder>` on the unpacked folder, or Control-click the file, choose Open and allow it
+under System Settings > Privacy & Security. Signing is out of scope until a later job.

@@ -59,3 +59,5 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Relay](docs/relay.md): the mailbox relay and its client: protocol, endpoints, settings, quotas, retention, backup,
   install and setups.
 - [CI](docs/ci.md): the GitHub Actions workflow `ci.yml`: triggers, steps, limits and pinned actions.
+- [Release](docs/release.md): the `Release` workflow: develop prereleases and releases with desktop and relay builds,
+  version, re-run and prune rules, pinned actions, attestations, unsigned macOS builds.

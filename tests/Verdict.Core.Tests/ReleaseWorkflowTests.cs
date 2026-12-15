@@ -1,0 +1,627 @@
+using System.Text.RegularExpressions;
+
+namespace Verdict.Core.Tests;
+
+/// <summary>Job 684: the release workflow, checked as plain text (no YAML package), as CiWorkflowTests does.</summary>
+public sealed class ReleaseWorkflowTests
+{
+    private const string SkipCheck = "    if: needs.version.outputs.skip == 'false'\n";
+
+    private static readonly Regex UsesLine = new(@"^\s*(-\s+)?uses:", RegexOptions.Multiline);
+    private static readonly Regex RunLine = new(@"^(\s*)(-\s+)?run:(.*)$");
+
+    private static readonly string[] JobNames =
+    [
+        "changes", "version", "tests-macos", "tests-windows", "tests-linux",
+        "build-macos", "build-windows", "build-linux", "release",
+    ];
+
+    private static readonly string[] ReleaseFiles =
+    [
+        "verdict-$RELEASE_VERSION-osx-arm64.tar.gz",
+        "verdict-relay-$RELEASE_VERSION-osx-arm64.tar.gz",
+        "verdict-$RELEASE_VERSION-win-x64.zip",
+        "verdict-relay-$RELEASE_VERSION-win-x64.zip",
+        "verdict-relay-$RELEASE_VERSION-linux-x64.tar.gz",
+        "verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz",
+    ];
+
+    [Fact]
+    public void TriggersArePushToDevelopAndClosedPullRequestIntoMain()
+    {
+        string text = Text();
+
+        Assert.Equal(
+            "  push:\n    branches: [\"develop\"]\n  pull_request:\n    types: [\"closed\"]\n    branches: [\"main\"]",
+            Section(text, "on:"));
+        Has("\npermissions: {}\n", text);
+        foreach (string forbidden in new[] { "pull_request_target", "paths", "workflow_run", "schedule" })
+        {
+            HasNot(forbidden, text);
+        }
+    }
+
+    [Fact]
+    public void JobsAreTheNineInOrder()
+    {
+        Assert.Equal(JobNames, Jobs(Text()).Keys.ToArray());
+    }
+
+    [Fact]
+    public void ChangesDecidesAndVersionRunsOnlyForATestedPushOrAMergedReleasePullRequest()
+    {
+        Dictionary<string, string> jobs = Jobs(Text());
+
+        string changes = jobs["changes"];
+        Has("      tests: ${{ steps.changes.outputs.tests }}\n", changes);
+        Has("          fetch-depth: 0\n", changes);
+        Has("        run: python3 .github/scripts/ci_changes.py\n", changes);
+        HasNot("\n    needs:", changes);
+        HasNot("\n    if:", changes);
+
+        string version = jobs["version"];
+        Has("\n    needs: changes\n", version);
+        Has(
+            "\n    if: (github.event_name == 'push' && needs.changes.outputs.tests == 'true') || "
+            + "(github.event_name == 'pull_request' && github.event.pull_request.merged == true && "
+            + "github.event.pull_request.head.ref == 'develop' && "
+            + "github.event.pull_request.head.repo.full_name == github.repository && "
+            + "startsWith(github.event.pull_request.title, 'release v'))\n",
+            version);
+    }
+
+    [Fact]
+    public void VersionChecksTheEventAsBefore()
+    {
+        string check = Step(Jobs(Text())["version"], "Check the event");
+
+        foreach (string part in new[]
+        {
+            "[ \"$GITHUB_REF\" = \"refs/heads/develop\" ]",
+            "is_sha \"$GITHUB_SHA\"",
+            "[ \"$head\" = \"$GITHUB_SHA\" ]",
+            "[ \"$PR_MERGED\" = \"true\" ]",
+            "[ \"$PR_HEAD_REF\" = \"develop\" ]",
+            "[ \"$PR_HEAD_REPO\" = \"$GITHUB_REPOSITORY\" ]",
+            "is_sha \"$MERGE_SHA\"",
+            "[ \"$head\" = \"$MERGE_SHA\" ]",
+            "git merge-base --is-ancestor \"$MERGE_SHA\" refs/remotes/origin/main",
+            "'' | *[!0-9a-f]*) return 1 ;;",
+            "[ \"${#1}\" -eq 40 ]",
+        })
+        {
+            Has(part, check);
+        }
+    }
+
+    [Fact]
+    public void AnExistingTagOnTheTargetSkipsEveryLaterJobAndOnAnotherCommitFails()
+    {
+        Dictionary<string, string> jobs = Jobs(Text());
+        string version = jobs["version"];
+        string step = Step(version, "Version");
+
+        Has("      skip: ${{ steps.version.outputs.skip }}\n", version);
+        Has("git tag --list 'v*' | sh .github/scripts/develop-version.sh \"$GITHUB_RUN_NUMBER\"", step);
+        Has("sh .github/scripts/release-version.sh \"$PR_TITLE\"", step);
+        Has("if tagged=$(git rev-parse -q --verify \"refs/tags/v$version^{commit}\"); then\n"
+            + "            [ \"$tagged\" = \"$target\" ] || fail ",
+            step);
+        Has("printf 'skip=true\\n' >> \"$GITHUB_OUTPUT\"", step);
+        Has("printf 'skip=false\\n' >> \"$GITHUB_OUTPUT\"", step);
+
+        foreach (string name in JobNames.Skip(2))
+        {
+            Has(SkipCheck, jobs[name]);
+        }
+    }
+
+    [Fact]
+    public void EachOsRunsItsTestsBeforeItsOwnBuild()
+    {
+        Dictionary<string, string> jobs = Jobs(Text());
+
+        Has("\n    runs-on: macos-15\n", jobs["tests-macos"]);
+        Has("\n    runs-on: windows-latest\n", jobs["tests-windows"]);
+        Has("\n    runs-on: ubuntu-24.04\n", jobs["tests-linux"]);
+
+        string first = Steps(jobs["tests-macos"])[0];
+        Assert.StartsWith("      - name: Check the runner is arm64\n", first);
+        Has("if [ \"$(uname -m)\" != \"arm64\" ]; then", first);
+        Has("exit 1", first);
+
+        foreach (string name in new[] { "tests-macos", "tests-windows", "tests-linux" })
+        {
+            string job = jobs[name];
+            Has("\n    needs: version\n", job);
+            string[] commands =
+            [
+                "        run: dotnet restore --locked-mode --force\n",
+                "        run: dotnet build --no-restore -warnaserror\n",
+                "        run: dotnet test --no-build --blame-hang --blame-hang-timeout 120s\n",
+            ];
+            int position = 0;
+            foreach (string command in commands)
+            {
+                int found = job.IndexOf(command, position);
+                Assert.True(found >= 0, $"{name}: missing or out of order: {command}");
+                position = found + command.Length;
+            }
+        }
+
+        Has("\n    needs: [version, tests-macos]\n", jobs["build-macos"]);
+        Has("\n    needs: [version, tests-windows]\n", jobs["build-windows"]);
+        Has("\n    needs: [version, tests-linux]\n", jobs["build-linux"]);
+        Has("\n    needs: [version, build-macos, build-windows, build-linux]\n", jobs["release"]);
+    }
+
+    [Fact]
+    public void BuildJobsMakeTheNamedFilesAndReportTheirHashes()
+    {
+        Dictionary<string, string> jobs = Jobs(Text());
+        const string Profile = "-p:PublishProfileFullPath=\"$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml\"";
+        const string Version = "-p:Version=\"$RELEASE_VERSION\"";
+
+        string macos = jobs["build-macos"];
+        Has("\n    runs-on: macos-15\n", macos);
+        Has(
+            "dotnet publish src/Verdict.Desktop --no-restore -c Release -r osx-arm64 --self-contained " + Version,
+            macos);
+        Has("NAME=\"verdict-$RELEASE_VERSION-osx-arm64\"", macos);
+        Has("-o \"$RUNNER_TEMP/pack/$NAME\"", macos);
+        Has("tar -czf \"dist/$NAME.tar.gz\" -C \"$RUNNER_TEMP/pack\" \"$NAME\"", macos);
+        Has("dotnet publish src/Verdict.Relay --no-restore -r osx-arm64 " + Version, macos);
+        Has("NAME=\"verdict-relay-$RELEASE_VERSION-osx-arm64\"", macos);
+        Has(
+            "cp artifacts/relay/osx-arm64/verdict-relay artifacts/relay/osx-arm64/appsettings.json "
+            + "\"$RUNNER_TEMP/relay/$NAME/\"",
+            macos);
+        Has("tar -czf \"dist/$NAME.tar.gz\" -C \"$RUNNER_TEMP/relay\" \"$NAME\"", macos);
+        Has("\n      app_sha256: ${{ steps.hash.outputs.app_sha256 }}\n", macos);
+        Has("\n      relay_sha256: ${{ steps.hash.outputs.relay_sha256 }}\n", macos);
+
+        string windows = jobs["build-windows"];
+        Has("\n    runs-on: windows-latest\n", windows);
+        Has(
+            "dotnet publish src/Verdict.Desktop --no-restore -c Release -r win-x64 --self-contained " + Version,
+            windows);
+        Has("NAME=\"verdict-$RELEASE_VERSION-win-x64\"", windows);
+        Has("dotnet publish src/Verdict.Relay --no-restore -r win-x64 " + Version, windows);
+        Has("NAME=\"verdict-relay-$RELEASE_VERSION-win-x64\"", windows);
+        Has(
+            "cp artifacts/relay/win-x64/verdict-relay.exe artifacts/relay/win-x64/appsettings.json \"relay/$NAME/\"",
+            windows);
+        Assert.Equal(2, Regex.Matches(windows, "7z a -tzip -bd \"../dist/\\$NAME.zip\" \"\\$NAME\"").Count);
+        Has("\n      app_sha256: ${{ steps.hash.outputs.app_sha256 }}\n", windows);
+        Has("\n      relay_sha256: ${{ steps.hash.outputs.relay_sha256 }}\n", windows);
+
+        string linux = jobs["build-linux"];
+        Has("\n    runs-on: ubuntu-24.04\n", linux);
+        Has("for RID in linux-x64 linux-arm64; do", linux);
+        Has("NAME=\"verdict-relay-$RELEASE_VERSION-$RID\"", linux);
+        Has("dotnet publish src/Verdict.Relay --no-restore -r \"$RID\" " + Version, linux);
+        Has(
+            "cp \"artifacts/relay/$RID/verdict-relay\" \"artifacts/relay/$RID/appsettings.json\" "
+            + "\"$RUNNER_TEMP/relay/$NAME/\"",
+            linux);
+        Has("tar -czf \"dist/$NAME.tar.gz\" -C \"$RUNNER_TEMP/relay\" \"$NAME\"", linux);
+        Has("\n      relay_x64_sha256: ${{ steps.hash.outputs.relay_x64_sha256 }}\n", linux);
+        Has("\n      relay_arm64_sha256: ${{ steps.hash.outputs.relay_arm64_sha256 }}\n", linux);
+        HasNot("Verdict.Desktop", linux);
+
+        foreach (string name in new[] { "build-macos", "build-windows", "build-linux" })
+        {
+            string job = jobs[name];
+            int relays = Regex.Matches(job, "dotnet publish src/Verdict.Relay ").Count;
+            Assert.Equal(relays, Regex.Matches(job, Regex.Escape(Profile)).Count);
+            Assert.Single(Regex.Matches(job, "uses: actions/upload-artifact@"));
+            Has("          name: " + name + "\n          path: dist/\n", job);
+            Has("          if-no-files-found: error\n", job);
+            Has("      - name: Hash the files\n        id: hash\n", job);
+        }
+
+        // The relay tarballs keep the exec bit: the build checks it before it packs.
+        Has("if [ ! -x \"$RUNNER_TEMP/relay/$NAME/verdict-relay\" ]; then", macos);
+        Has("if [ ! -x \"$RUNNER_TEMP/relay/$NAME/verdict-relay\" ]; then", linux);
+    }
+
+    [Fact]
+    public void BuildJobsRestoreInLockedModeAndPublishWithoutRestoring()
+    {
+        string text = Text();
+        Dictionary<string, string> jobs = Jobs(text);
+
+        // An unlocked restore anywhere would let a stale lock file through.
+        HasNot("RestoreLockedMode", text);
+        string[] commands = RunBlocks(text)
+            .SelectMany(block => block.Split('\n'))
+            .Select(line => line.Trim())
+            .Where(line => line.StartsWith("dotnet ", StringComparison.Ordinal))
+            .ToArray();
+        string[] restores = commands
+            .Where(line => line.StartsWith("dotnet restore", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(8, restores.Length);
+        Assert.All(restores, line => Assert.Contains(" --locked-mode", line, StringComparison.Ordinal));
+        string[] publishes = commands
+            .Where(line => line.StartsWith("dotnet publish", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(5, publishes.Length);
+        Assert.All(publishes, line => Assert.Contains(" --no-restore ", line, StringComparison.Ordinal));
+        Assert.All(
+            commands.Where(line => line.StartsWith("dotnet build", StringComparison.Ordinal)),
+            line => Assert.Contains(" --no-restore", line, StringComparison.Ordinal));
+
+        string both = "          set -eu\n"
+            + "          dotnet restore src/Verdict.Desktop --locked-mode --force\n"
+            + "          dotnet restore src/Verdict.Relay --locked-mode --force\n";
+        Has(both, Step(jobs["build-macos"], "Restore (locked)"));
+        Has(both, Step(jobs["build-windows"], "Restore (locked)"));
+        Has(
+            "        run: dotnet restore src/Verdict.Relay --locked-mode --force\n",
+            Step(jobs["build-linux"], "Restore (locked)"));
+        foreach (string name in new[] { "build-macos", "build-windows", "build-linux" })
+        {
+            string job = jobs[name];
+            int restore = job.IndexOf("      - name: Restore (locked)\n", StringComparison.Ordinal);
+            int publish = job.IndexOf("dotnet publish", StringComparison.Ordinal);
+            Assert.True(restore >= 0 && restore < publish, $"{name}: the locked restore must come before any publish");
+        }
+    }
+
+    [Theory]
+    [InlineData("Verdict.Desktop", "osx-arm64;win-x64")]
+    [InlineData("Verdict.Relay", "osx-arm64;win-x64;linux-x64;linux-arm64")]
+    public void LockFilesHoldEveryReleaseRuntimeIdentifier(string project, string identifiers)
+    {
+        string csproj = RepoFiles.ReadText("src", project, project + ".csproj");
+        Has("<RuntimeIdentifiers>" + identifiers + "</RuntimeIdentifiers>", csproj);
+
+        string lockFile = RepoFiles.ReadText("src", project, "packages.lock.json");
+        foreach (string identifier in identifiers.Split(';'))
+        {
+            Has("\"net10.0/" + identifier + "\": {", lockFile);
+        }
+    }
+
+    [Fact]
+    public void OnlyTheReleaseJobCanWrite()
+    {
+        Dictionary<string, string> jobs = Jobs(Text());
+
+        foreach (string name in JobNames)
+        {
+            string permissions = Section(jobs[name], "    permissions:");
+            string expected = name == "release"
+                ? "      contents: write\n      id-token: write\n      attestations: write"
+                : "      contents: read";
+            Assert.Equal(expected, permissions);
+        }
+
+        Assert.Equal(3, Regex.Matches(Text(), ": write").Count);
+        HasNot("write-all", Text());
+    }
+
+    [Fact]
+    public void ReleaseBuildsNothingAndChecksTheSixFilesAgainstTheReportedHashes()
+    {
+        string release = Jobs(Text())["release"];
+
+        foreach (string forbidden in new[] { "dotnet", "publish", "tar -c", "7z" })
+        {
+            HasNot(forbidden, release);
+        }
+
+        foreach (string run in RunBlocks(release))
+        {
+            Assert.DoesNotMatch(new Regex(@"(^|[\s;|&(])zip\s", RegexOptions.Multiline), run);
+        }
+
+        string check = Step(release, "Check the downloaded files");
+        Has("COUNT=$(find dist -mindepth 1 | wc -l)", check);
+        Has("if [ \"$COUNT\" -ne 6 ]; then", check);
+        Has("'' | *[!0-9a-f]*)", check);
+        Has("if [ \"${#HASH}\" -ne 64 ]; then", check);
+        Has("if [ \"${ACTUAL%% *}\" != \"$HASH\" ]; then", check);
+        string[] pairs =
+        [
+            "check \"verdict-$V-osx-arm64.tar.gz\" \"$MACOS_APP_SHA256\"",
+            "check \"verdict-relay-$V-osx-arm64.tar.gz\" \"$MACOS_RELAY_SHA256\"",
+            "check \"verdict-$V-win-x64.zip\" \"$WINDOWS_APP_SHA256\"",
+            "check \"verdict-relay-$V-win-x64.zip\" \"$WINDOWS_RELAY_SHA256\"",
+            "check \"verdict-relay-$V-linux-x64.tar.gz\" \"$LINUX_X64_SHA256\"",
+            "check \"verdict-relay-$V-linux-arm64.tar.gz\" \"$LINUX_ARM64_SHA256\"",
+            "MACOS_APP_SHA256: ${{ needs.build-macos.outputs.app_sha256 }}",
+            "MACOS_RELAY_SHA256: ${{ needs.build-macos.outputs.relay_sha256 }}",
+            "WINDOWS_APP_SHA256: ${{ needs.build-windows.outputs.app_sha256 }}",
+            "WINDOWS_RELAY_SHA256: ${{ needs.build-windows.outputs.relay_sha256 }}",
+            "LINUX_X64_SHA256: ${{ needs.build-linux.outputs.relay_x64_sha256 }}",
+            "LINUX_ARM64_SHA256: ${{ needs.build-linux.outputs.relay_arm64_sha256 }}",
+        ];
+        foreach (string pair in pairs)
+        {
+            Has(pair, check);
+        }
+
+        string sums = Step(release, "Checksums");
+        foreach (string file in ReleaseFiles)
+        {
+            Has("\"" + file + "\"", sums);
+        }
+
+        Has("> SHA256SUMS", sums);
+        Has("if [ \"$(wc -l < SHA256SUMS)\" -ne 6 ]; then", sums);
+
+        string attest = Step(release, "Attest build provenance");
+        Has("uses: actions/attest-build-provenance@", attest);
+        foreach (string file in ReleaseFiles)
+        {
+            string expression = file.Replace(
+                "$RELEASE_VERSION",
+                "${{ env.RELEASE_VERSION }}",
+                StringComparison.Ordinal);
+            string subject = "            dist/" + expression + "\n";
+            Has(subject, attest);
+        }
+
+        Assert.Equal(6, Regex.Matches(attest, @"^            dist/", RegexOptions.Multiline).Count);
+
+        string create = Step(release, "Create the GitHub release");
+        Has("gh release create \"v$RELEASE_VERSION\" \\\n", create);
+        foreach (string file in ReleaseFiles)
+        {
+            Has("  \"dist/" + file + "\" \\\n", create);
+        }
+
+        Has("  dist/SHA256SUMS \\\n", create);
+        Has("  dist/SHA256SUMS \\\n            \"$@\"\n", create);
+        Has("set -- --target \"$RELEASE_TARGET\" --title \"v$RELEASE_VERSION\" --notes-file \"$NOTES\"\n", create);
+        Has("*-*) set -- \"$@\" --prerelease ;;", create);
+        Has("      RELEASE_TARGET: ${{ needs.version.outputs.target }}\n", release);
+    }
+
+    [Fact]
+    public void ReleaseNotesGoThroughAFileAndSayTheMacBuildsAreUnsigned()
+    {
+        string create = Step(Jobs(Text())["release"], "Create the GitHub release");
+
+        Has("          PR_BODY: ${{ github.event.pull_request.body }}\n", create);
+        Has("NOTES=\"$RUNNER_TEMP/release-notes.md\"", create);
+        Has("printf '%s\\n\\n' \"$PR_BODY\" > \"$NOTES\"", create);
+        Has("\"$RELEASE_TARGET\" > \"$NOTES\"", create);
+        Has("Development build of commit %s on develop", create);
+        Assert.Single(Regex.Matches(create, "not signed or notarized"));
+        Has("xattr -dr com.apple.quarantine", create);
+        Has("Privacy & Security.' >> \"$NOTES\"", create);
+        HasNot("--notes ", create);
+        HasNot("--generate-notes", create);
+    }
+
+    [Fact]
+    public void PruneDeletesTheOldPrereleasesAndOnlyWarnsOnFailure()
+    {
+        string prune = Step(Jobs(Text())["release"], "Prune old prereleases");
+
+        Has("        continue-on-error: true\n", prune);
+        Has("*-*)\n", prune);
+        Has("if ! TAGS=$(gh release list --limit 1000 --json tagName,isPrerelease", prune);
+        Has("echo \"::warning::Could not list the prereleases; nothing pruned.\"", prune);
+        Has("| env -u GH_TOKEN sh .github/scripts/old-prereleases.sh \"$RELEASE_VERSION\"", prune);
+        Has(
+            "gh release delete \"$TAG\" --cleanup-tag --yes || echo \"::warning::Could not delete prerelease $TAG\"",
+            prune);
+        string[] steps = Steps(Jobs(Text())["release"]);
+        Assert.Equal(prune, steps[^1]);
+    }
+
+    [Fact]
+    public void ActionsArePinnedAndNoShellSeesAnExpressionOrTheToken()
+    {
+        string text = Text();
+        Regex pinned = new(@"^\s*(-\s+)?uses: [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$");
+
+        string[] uses = Lines(text).Where(line => UsesLine.IsMatch(line)).ToArray();
+        Assert.NotEmpty(uses);
+        foreach (string line in uses)
+        {
+            Assert.Matches(pinned, line);
+        }
+
+        string ci = RepoFiles.ReadText(".github", "workflows", "ci.yml");
+        Assert.Equal(Shas(ci, "actions/checkout").Single(), Shas(text, "actions/checkout").Distinct().Single());
+        Assert.Equal(Shas(ci, "actions/setup-dotnet").Single(), Shas(text, "actions/setup-dotnet").Distinct().Single());
+
+        foreach (string step in Jobs(text).Values.SelectMany(Steps))
+        {
+            if (step.Contains("uses: actions/checkout@", StringComparison.Ordinal))
+            {
+                Has("          persist-credentials: false\n", step);
+            }
+        }
+
+        string[] runs = RunBlocks(text);
+        Assert.NotEmpty(runs);
+        foreach (string run in runs)
+        {
+            HasNot("${{", run);
+        }
+
+        Assert.Equal(2, Regex.Matches(text, "GH_TOKEN:").Count);
+        Assert.Equal(3, Regex.Matches(text, "GH_TOKEN").Count);
+        string release = Jobs(text)["release"];
+        foreach (string name in new[] { "Create the GitHub release", "Prune old prereleases" })
+        {
+            string step = Step(release, name);
+            string env = step[step.IndexOf("        env:\n", StringComparison.Ordinal)..step.IndexOf(
+                "        run: |",
+                StringComparison.Ordinal)];
+            Has("          GH_TOKEN: ${{ github.token }}\n", env);
+        }
+
+        HasNot("secrets.", text);
+    }
+
+    [Fact]
+    public void EveryJobHasATimeLimit()
+    {
+        foreach (KeyValuePair<string, string> job in Jobs(Text()))
+        {
+            Assert.Matches(new Regex(@"\n    timeout-minutes: \d+\n"), job.Value);
+        }
+    }
+
+    [Fact]
+    public void ReleaseDocExistsAndIsLinked()
+    {
+        string doc = RepoFiles.ReadText("docs", "release.md");
+        foreach (string topic in new[] { "not signed", "gh attestation verify", "SHA256SUMS", "-develop." })
+        {
+            Has(topic, doc);
+        }
+
+        string conventions = RepoFiles.ReadText("CLAUDE.md");
+        Has("(docs/release.md)", Section(conventions, "## Docs"));
+
+        string ci = RepoFiles.ReadText("docs", "ci.md");
+        Has("(release.md)", ci);
+        HasNot("develop prerelease", ci);
+        HasNot("backlog-only", ci);
+    }
+
+    private static void Has(string expected, string text)
+    {
+        Assert.Contains(expected, text, StringComparison.Ordinal);
+    }
+
+    private static void HasNot(string unexpected, string text)
+    {
+        Assert.DoesNotContain(unexpected, text, StringComparison.Ordinal);
+    }
+
+    private static string Text()
+    {
+        return RepoFiles.ReadText(".github", "workflows", "release.yml");
+    }
+
+    private static string[] Shas(string text, string action)
+    {
+        return Regex.Matches(text, "uses: " + Regex.Escape(action) + "@([0-9a-f]{40}) ")
+            .Select(match => match.Groups[1].Value)
+            .ToArray();
+    }
+
+    /// <summary>Each job under jobs:, from its "  name:" line up to the next job, by name, in file order.</summary>
+    private static Dictionary<string, string> Jobs(string text)
+    {
+        string[] lines = Lines(text);
+        int start = Array.IndexOf(lines, "jobs:");
+        Assert.True(start >= 0, "no jobs:");
+        Dictionary<string, string> jobs = [];
+        string? name = null;
+        List<string> body = [];
+        foreach (string line in lines.Skip(start + 1))
+        {
+            Match header = Regex.Match(line, @"^  ([A-Za-z0-9_-]+):$");
+            if (header.Success)
+            {
+                if (name is not null)
+                {
+                    jobs.Add(name, string.Join("\n", body) + "\n");
+                }
+
+                name = header.Groups[1].Value;
+                body = [line];
+            }
+            else if (name is not null && !line.StartsWith("  #", StringComparison.Ordinal))
+            {
+                body.Add(line);
+            }
+        }
+
+        if (name is not null)
+        {
+            jobs.Add(name, string.Join("\n", body) + "\n");
+        }
+
+        return jobs;
+    }
+
+    /// <summary>The job's steps, each from its "      - name:" line up to the next step.</summary>
+    private static string[] Steps(string job)
+    {
+        int first = job.IndexOf("\n      - name: ");
+        Assert.True(first >= 0, "a job without steps");
+        string[] parts = job[(first + 1)..].Split("\n      - name: ");
+        return parts.Select((part, index) => index == 0 ? part : "      - name: " + part).ToArray();
+    }
+
+    private static string Step(string job, string name)
+    {
+        string[] matches = Steps(job)
+            .Where(step => step.StartsWith("      - name: " + name + "\n", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Single(matches);
+        return matches[0];
+    }
+
+    /// <summary>The text of every run: value: the one line, or the indented lines of a block under "run: |".</summary>
+    private static string[] RunBlocks(string text)
+    {
+        string[] lines = Lines(text);
+        List<string> blocks = [];
+        for (int i = 0; i < lines.Length; i++)
+        {
+            Match match = RunLine.Match(lines[i]);
+            if (!match.Success)
+            {
+                continue;
+            }
+
+            string value = match.Groups[3].Value.Trim();
+            if (value != "|")
+            {
+                blocks.Add(value);
+                continue;
+            }
+
+            int indent = match.Groups[1].Value.Length;
+            List<string> block = [];
+            int j = i + 1;
+            while (j < lines.Length && (lines[j].Trim().Length == 0 || Indent(lines[j]) > indent))
+            {
+                block.Add(lines[j]);
+                j++;
+            }
+
+            blocks.Add(string.Join("\n", block));
+        }
+
+        return blocks.ToArray();
+    }
+
+    private static int Indent(string line)
+    {
+        return line.Length - line.TrimStart(' ').Length;
+    }
+
+    /// <summary>The lines under a key (or heading) up to the next line at the same or a lower indent.</summary>
+    private static string Section(string text, string header)
+    {
+        string[] lines = Lines(text);
+        int start = Array.IndexOf(lines, header);
+        Assert.True(start >= 0, $"no {header}");
+        int indent = Indent(header);
+        string[] body = lines
+            .Skip(start + 1)
+            .TakeWhile(line =>
+                line.Length == 0 || Indent(line) > indent || line.StartsWith("- ", StringComparison.Ordinal))
+            .Where(line => line.Length > 0)
+            .ToArray();
+        return string.Join("\n", body);
+    }
+
+    private static string[] Lines(string text)
+    {
+        return text.Split('\n');
+    }
+}
