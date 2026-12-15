@@ -58,3 +58,4 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Decision model](docs/model.md): `DecisionRequest` and its types, the decision rules, transitions and refused actions.
 - [Relay](docs/relay.md): the mailbox relay and its client: protocol, endpoints, settings, quotas, retention, backup,
   install and setups.
+- [CI](docs/ci.md): the GitHub Actions workflow `ci.yml`: triggers, steps, limits and pinned actions.

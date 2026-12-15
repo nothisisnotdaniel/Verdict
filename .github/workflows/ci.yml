@@ -1,0 +1,51 @@
+# Builds Verdict with 0 warnings and runs every test on a clean Linux machine.
+# - Runs on every push to develop and main, and on every pull request. There is no branch or path
+#   filter on pull requests: the factory's CI wait (job.py ci) looks up runs by commit, so every
+#   pushed commit must get a run.
+# - The three commands are the local ones, at the repo root against Verdict.slnx. Restore runs in
+#   locked mode with --force, so a stale packages.lock.json fails the run even with a cached obj/.
+# - The token is read-only (contents: read), and the commands are fixed text: no repository
+#   credentials, no secrets and no event fields reach the shell. Checkout does not keep the token
+#   in .git/config.
+# - Actions are pinned to full commit SHAs (the tag each one had is in the trailing comment), so a
+#   moved tag cannot run new code.
+name: CI
+
+on:
+  push:
+    branches:
+      - "develop"
+      - "main"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # The factory waits 980 seconds for a run.
+    timeout-minutes: 10
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No later step needs git credentials, so the token is not left in .git/config.
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore --locked-mode --force
+
+      - name: Build
+        run: dotnet build --no-restore -warnaserror
+
+      - name: Test
+        run: dotnet test --no-build --blame-hang --blame-hang-timeout 120s
