@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- The self-hosted mailbox relay (docs/relay.md). It stores sealed blobs per recipient key and never reads them. -->
+  <PropertyGroup>
+    <RootNamespace>Verdict.Relay</RootNamespace>
+    <AssemblyName>verdict-relay</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- Packages and why (spec 680): SQLite storage, Ed25519 (which .NET lacks), systemd and Windows service hosting. -->
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.3" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Verdict.Relay.Tests" />
+    <InternalsVisibleTo Include="Verdict.Core.Tests" />
+  </ItemGroup>
+
+</Project>

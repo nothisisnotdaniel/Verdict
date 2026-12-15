@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- launchd LaunchDaemon for the Verdict relay on a Mac (docs/relay.md, "Install"). Copy the single-file executable
+     and appsettings.json to /usr/local/verdict-relay/, then:
+       sudo cp com.verdict.relay.plist /Library/LaunchDaemons/
+       sudo launchctl bootstrap system /Library/LaunchDaemons/com.verdict.relay.plist
+     Runs at boot, without a login, and restarts when it exits. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.verdict.relay</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/verdict-relay/verdict-relay</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/usr/local/verdict-relay</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>Relay__DataFolder</key>
+    <string>/usr/local/var/verdict-relay</string>
+    <key>Relay__BackupFolder</key>
+    <string>/usr/local/var/verdict-relay/backups</string>
+    <key>DOTNET_BUNDLE_EXTRACT_BASE_DIR</key>
+    <string>/usr/local/var/verdict-relay/.bundle</string>
+  </dict>
+  <key>UserName</key>
+  <string>_verdictrelay</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/usr/local/var/log/verdict-relay.log</string>
+  <key>StandardErrorPath</key>
+  <string>/usr/local/var/log/verdict-relay.log</string>
+</dict>
+</plist>

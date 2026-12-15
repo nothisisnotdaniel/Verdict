@@ -11,8 +11,9 @@ Decided with the user on 2026-12-14. Change a point here only through a backlog 
   peers. Desktop from the start; a CLI only where a story asks for one.
 - **Verdict service** (background part of the app on the user's machine): polls the relay, sends reminders, runs
   output channels.
-- **Relay** (hosted, small): a mailbox that stores sealed messages per recipient key until fetched. Where it runs
-  (container vs serverless) is open: the hosting spike decides it.
+- **Relay** (`Verdict.Relay`, small, **self-hosted**): a mailbox that stores sealed messages per recipient key until
+  fetched. The owner runs it on their own always-on machine, by default behind Tailscale (spikes #3/#13, job 679);
+  no third-party cloud holds the messages. Protocol, settings and setups: [relay.md](relay.md).
 
 ## Flow
 
@@ -59,3 +60,15 @@ A channel interface in Core; channels are configured in a JSON file.
 - A "send to Verdict" action that pushes a question to the local Verdict instance.
 - Context references Verdict.Core and gains an inbox and answer view, so a Context-only user can decide.
 - Recording the outcome back as `!d`.
+
+## Relay runs
+
+Hand runs of the relay outside the tests. Add one line per run: date, machine, what was done, result.
+
+- 2026-12-15, the build Mac (macOS, Apple silicon), job 680: `dotnet publish` with `deploy/relay/SingleFile.pubxml`
+  for `osx-arm64` gave one executable (`verdict-relay`, 52 MB, plus `appsettings.json`). Started it on a fresh data
+  folder: `/health` answered `ok`; a POST of a 15-byte blob returned 201 with an id; a signed GET (Ed25519 key and
+  signature made with OpenSSL) returned the blob byte for byte. Stopped it (exit 0), started it again on the same
+  data folder: the signed GET returned the same message. `--health-check` against the stopped relay exited 1.
+- Open (`[h]` follow-up): a run on the owner's always-on hardware behind `tailscale serve`, through sleep and
+  reboot, with the result added here.
