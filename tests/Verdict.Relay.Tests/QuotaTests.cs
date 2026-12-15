@@ -2,7 +2,7 @@ using System.Net;
 
 namespace Verdict.Relay.Tests;
 
-/// <summary>AC-4: mailbox quotas, the per-IP limit and <c>X-Forwarded-For</c>.</summary>
+/// <summary>AC-4: mailbox quotas, the total storage cap, the per-IP limit and <c>X-Forwarded-For</c>.</summary>
 public sealed class QuotaTests
 {
     [Fact]
@@ -46,6 +46,81 @@ public sealed class QuotaTests
         using HttpResponseMessage response = await Relays.PostAsync(host.Client, Relays.Bob.Mailbox, [1]);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RelayHoldingMaxTotalBytesRefusesAPostToAnyMailboxWith507()
+    {
+        using TempFolder folder = new();
+        using RelayHost host = new(folder, Relays.Clock(), TotalCap(100));
+        Fill(host, 1, 99);
+
+        using HttpResponseMessage last = await Relays.PostAsync(host.Client, Relays.Bob.Mailbox, [1]);
+        using HttpResponseMessage refused = await Relays.PostAsync(host.Client, Relays.Bob.Mailbox, [1]);
+
+        Assert.Equal(HttpStatusCode.Created, last.StatusCode);
+        Assert.Equal(HttpStatusCode.InsufficientStorage, refused.StatusCode);
+        Assert.Equal(2, Relays.CountMessages(host.DatabaseFile));
+        Assert.Equal(100, host.Store.TotalBytes);
+    }
+
+    [Fact]
+    public async Task PostWhoseDeclaredSizeWouldPassMaxTotalBytesIsRefusedWith507()
+    {
+        using TempFolder folder = new();
+        using RelayHost host = new(folder, Relays.Clock(), TotalCap(100));
+        Fill(host, 1, 90);
+
+        using HttpResponseMessage refused = await Relays.PostAsync(host.Client, Relays.Bob.Mailbox, new byte[11]);
+        using HttpResponseMessage fits = await Relays.PostAsync(host.Client, Relays.Bob.Mailbox, new byte[10]);
+
+        Assert.Equal(HttpStatusCode.InsufficientStorage, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, fits.StatusCode);
+        Assert.Equal(2, Relays.CountMessages(host.DatabaseFile));
+    }
+
+    [Fact]
+    public async Task TotalBytesSurviveARestartAndADeleteFreesRoom()
+    {
+        using TempFolder folder = new();
+        using RelayHost host = new(folder, Relays.Clock(), TotalCap(100));
+        Fill(host, 2, 50);
+        host.Restart();
+
+        using HttpResponseMessage refused = await Relays.PostAsync(host.Client, Relays.Bob.Mailbox, [1]);
+        string id = host.Store.List(Relays.Ann.Mailbox, DateTimeOffset.MinValue, 1)[0].Id;
+        Assert.True(host.Store.Delete(Relays.Ann.Mailbox, id));
+        using HttpResponseMessage accepted = await Relays.PostAsync(host.Client, Relays.Bob.Mailbox, [1]);
+
+        Assert.Equal(HttpStatusCode.InsufficientStorage, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+        Assert.Equal(51, host.Store.TotalBytes);
+    }
+
+    [Fact]
+    public async Task PurgeOfExpiredMessagesFreesTotalBytes()
+    {
+        using TempFolder folder = new();
+        using RelayHost host = new(folder, Relays.Clock(), TotalCap(100));
+        Wait.Until(() => host.Store.PurgeCount == 1, "the purge at start");
+        StoredMessage? old = host.Store.TryAdd(
+            Relays.Ann.Mailbox,
+            new byte[100],
+            Relays.Start.AddDays(-31),
+            DateTimeOffset.MinValue,
+            int.MaxValue,
+            long.MaxValue,
+            long.MaxValue,
+            out _);
+        Assert.NotNull(old);
+        using HttpResponseMessage refused = await Relays.PostAsync(host.Client, Relays.Bob.Mailbox, [1]);
+
+        host.Store.Purge(Relays.Start.AddDays(-30), Relays.Start);
+        using HttpResponseMessage accepted = await Relays.PostAsync(host.Client, Relays.Bob.Mailbox, [1]);
+
+        Assert.Equal(HttpStatusCode.InsufficientStorage, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+        Assert.Equal(1, host.Store.TotalBytes);
     }
 
     [Fact]
@@ -111,6 +186,14 @@ public sealed class QuotaTests
         Assert.Equal(HttpStatusCode.TooManyRequests, over.StatusCode);
     }
 
+    private static Dictionary<string, string?> TotalCap(long bytes)
+    {
+        return new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["Relay:MaxTotalBytes"] = bytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+    }
+
     private static Dictionary<string, string?> Trusted()
     {
         return new Dictionary<string, string?>(StringComparer.Ordinal) { ["Relay:TrustForwardedFor"] = "true" };
@@ -149,7 +232,9 @@ public sealed class QuotaTests
                 Relays.Start,
                 DateTimeOffset.MinValue,
                 int.MaxValue,
-                long.MaxValue);
+                long.MaxValue,
+                long.MaxValue,
+                out _);
             Assert.NotNull(stored);
         }
     }

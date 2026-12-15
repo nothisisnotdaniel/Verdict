@@ -29,7 +29,7 @@ spikes #3/#13 (job 679): self-hosted, by default behind Tailscale.
 
 | Request | Answer |
 |---------|--------|
-| `POST /mailboxes/{key}`, body `application/octet-stream` | `201` `{"id": "..."}`; `400` malformed key or empty body; `413` over 65536 bytes; `429` mailbox full or client over its rate |
+| `POST /mailboxes/{key}`, body `application/octet-stream` | `201` `{"id": "..."}`; `400` malformed key or empty body; `413` over 65536 bytes; `429` mailbox full or client over its rate; `507` relay full (`MaxTotalBytes`) |
 | `GET /mailboxes/{key}` (signed) | `200` JSON list of `{"id", "receivedAt", "blob"}` (base64), oldest first, at most 100, only unexpired; `400` malformed key; `401` |
 | `DELETE /mailboxes/{key}/messages/{id}` (signed) | `204` deleted; `404` missing or in another mailbox (which stays untouched); `400`; `401` |
 | `GET /health` | `200` `ok` (not rate limited) |
@@ -50,6 +50,7 @@ the limit is refused at once, a chunked body is read at most to the limit plus o
 | `MaxBlobBytes` | 65536 | Largest blob. |
 | `MailboxMaxMessages` | 1000 | Unexpired messages one mailbox may hold. |
 | `MailboxMaxBytes` | 10485760 (10 MB) | Unexpired bytes one mailbox may hold. |
+| `MaxTotalBytes` | 1073741824 (1 GB) | Blob bytes all mailboxes together may hold, expired messages included until the purge. |
 | `RequestsPerMinute` | 120 | Requests to `/mailboxes` per client IP in a fixed one-minute window. |
 | `TrustForwardedFor` | false | Count the last `X-Forwarded-For` address instead of the connection's, only for connections from loopback. |
 | `BackupFolder` | empty = off | Folder for daily SQLite copies. |
@@ -59,6 +60,11 @@ the limit is refused at once, a chunked body is read at most to the limit plus o
 
 - A mailbox at 1000 messages, or one that the next blob would take over 10 MB, refuses the post with `429` and
   stores nothing. Only unexpired messages count.
+- The relay as a whole holds at most `MaxTotalBytes` of blobs. A post that would take it over (counted from the
+  declared `Content-Length` before the body is read, and again when storing) is refused with `507` and stores
+  nothing, whatever the mailbox. Deleted and purged messages free the room; the sum is read from `relay.db` at start.
+  Clients retry a `507` later like any 5xx. Set it below the free disk space of the data folder (and leave room for
+  the backups).
 - A client over 120 requests in its minute gets `429` until the minute has passed.
 - `TrustForwardedFor`: turn it on when a proxy on the same machine forwards to the relay (`tailscale serve`, Caddy):
   both connect from loopback, so without it every client counts as one. The relay then uses the last address of
@@ -95,9 +101,9 @@ the limit is refused at once, a chunked body is read at most to the limit plus o
 2. **Port forward + dynamic DNS + Caddy.** For deciders without Tailscale: a dynamic DNS name for the home
    connection, a router port forward of 443 to the host, and Caddy as TLS proxy
    (`relay.example.org { reverse_proxy 127.0.0.1:5480 }`). Turn on `TrustForwardedFor`. The relay is then on the
-   internet: keep the host patched. The quotas are per mailbox and per IP only; nothing caps the relay's total
-   storage yet, so many addresses posting to fresh mailboxes can fill the disk. Prefer setup 1 until a total cap
-   exists.
+   internet: keep the host patched, and set `MaxTotalBytes` well below the free disk space: many addresses posting
+   to fresh mailboxes can fill the relay up to that cap (new posts then get `507` until messages are fetched or
+   expire).
 3. **LAN only.** For one site: set `Urls` to `http://<lan address>:5480`; no TLS (the blobs are sealed, the
    signatures stop replays), `TrustForwardedFor` off.
    Without TLS, anyone on the LAN can still see the metadata: mailbox keys, sizes and polling times.

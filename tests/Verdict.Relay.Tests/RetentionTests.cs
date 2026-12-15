@@ -75,6 +75,8 @@ public sealed class RetentionTests
             receivedAt,
             DateTimeOffset.MinValue,
             int.MaxValue,
-            long.MaxValue));
+            long.MaxValue,
+            long.MaxValue,
+            out _));
     }
 }

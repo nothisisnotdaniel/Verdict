@@ -54,6 +54,11 @@ internal static class MailboxEndpoints
             return Results.Text("too large", statusCode: StatusCodes.Status413PayloadTooLarge);
         }
 
+        if (store.TotalBytes + Math.Max(1, declared ?? 1) > options.MaxTotalBytes)
+        {
+            return StoreFull();
+        }
+
         DateTimeOffset now = time.GetUtcNow();
         DateTimeOffset notBefore = now - options.Retention;
         MailboxUsage usage = store.Usage(key, notBefore);
@@ -86,7 +91,14 @@ internal static class MailboxEndpoints
             now,
             notBefore,
             options.MailboxMaxMessages,
-            options.MailboxMaxBytes);
+            options.MailboxMaxBytes,
+            options.MaxTotalBytes,
+            out bool storeFull);
+        if (storeFull)
+        {
+            return StoreFull();
+        }
+
         if (stored is null)
         {
             return Results.Text("mailbox full", statusCode: StatusCodes.Status429TooManyRequests);
@@ -141,6 +153,12 @@ internal static class MailboxEndpoints
         return store.Delete(key, id)
             ? Results.NoContent()
             : Results.Text("not found", statusCode: StatusCodes.Status404NotFound);
+    }
+
+    /// <summary>The relay holds <c>MaxTotalBytes</c>: 507, which a client retries later like any 5xx.</summary>
+    private static IResult StoreFull()
+    {
+        return Results.Text("relay full", statusCode: StatusCodes.Status507InsufficientStorage);
     }
 
     /// <summary>Reads the body up to <paramref name="max"/> bytes; null when it is longer.</summary>

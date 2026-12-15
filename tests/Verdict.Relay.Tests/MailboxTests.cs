@@ -37,7 +37,9 @@ public sealed class MailboxTests
                 Relays.Start.AddSeconds(i - 200),
                 DateTimeOffset.MinValue,
                 int.MaxValue,
-                long.MaxValue);
+                long.MaxValue,
+                long.MaxValue,
+                out _);
         }
 
         List<(string Id, DateTimeOffset ReceivedAt, byte[] Blob)> listed = await Relays.ListAsync(host, Relays.Ann, 1);

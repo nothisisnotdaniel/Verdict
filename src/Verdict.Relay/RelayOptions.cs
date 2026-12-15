@@ -16,6 +16,9 @@ internal sealed class RelayOptions
 
     public long MailboxMaxBytes { get; set; } = 10L * 1024 * 1024;
 
+    /// <summary>Bytes all mailboxes together may hold on disk (expired messages count until the purge).</summary>
+    public long MaxTotalBytes { get; set; } = 1024L * 1024 * 1024;
+
     public int RequestsPerMinute { get; set; } = 120;
 
     /// <summary>Use the last <c>X-Forwarded-For</c> address, and only for connections from loopback.</summary>

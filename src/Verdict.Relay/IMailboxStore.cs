@@ -9,18 +9,24 @@ internal interface IMailboxStore
     /// <summary>How many backups have finished since start (tests wait on it).</summary>
     public int BackupCount { get; }
 
+    /// <summary>Blob bytes of every stored message, expired or not (what the relay holds on disk).</summary>
+    public long TotalBytes { get; }
+
     /// <summary>Messages and bytes of a mailbox received at or after <paramref name="notBefore"/>.</summary>
     public MailboxUsage Usage(string mailbox, DateTimeOffset notBefore);
 
     /// <summary>Stores the blob unless the mailbox would then exceed a quota (counted as in
-    /// <see cref="Usage"/>).</summary>
+    /// <see cref="Usage"/>) or the store would hold more than <paramref name="maxTotalBytes"/>
+    /// (<paramref name="storeFull"/> is then true).</summary>
     public StoredMessage? TryAdd(
         string mailbox,
         byte[] blob,
         DateTimeOffset receivedAt,
         DateTimeOffset notBefore,
         int maxMessages,
-        long maxBytes);
+        long maxBytes,
+        long maxTotalBytes,
+        out bool storeFull);
 
     /// <summary>The oldest messages received at or after <paramref name="notBefore"/>, at most
     /// <paramref name="limit"/>.</summary>

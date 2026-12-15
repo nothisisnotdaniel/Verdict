@@ -15,6 +15,7 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
     private readonly Lock gate = new();
     private int purgeCount;
     private int backupCount;
+    private long totalBytes;
 
     public SqliteMailboxStore(IOptions<RelayOptions> options)
     {
@@ -46,11 +47,14 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
                 keep_until INTEGER NOT NULL,
                 PRIMARY KEY (mailbox, nonce));
             """);
+        totalBytes = SumSizes();
     }
 
     public int PurgeCount => Volatile.Read(ref purgeCount);
 
     public int BackupCount => Volatile.Read(ref backupCount);
+
+    public long TotalBytes => Interlocked.Read(ref totalBytes);
 
     public MailboxUsage Usage(string mailbox, DateTimeOffset notBefore)
     {
@@ -66,10 +70,18 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         DateTimeOffset receivedAt,
         DateTimeOffset notBefore,
         int maxMessages,
-        long maxBytes)
+        long maxBytes,
+        long maxTotalBytes,
+        out bool storeFull)
     {
         lock (gate)
         {
+            storeFull = totalBytes + blob.Length > maxTotalBytes;
+            if (storeFull)
+            {
+                return null;
+            }
+
             MailboxUsage usage = UsageLocked(mailbox, notBefore);
             if (usage.Messages >= maxMessages || usage.Bytes + blob.Length > maxBytes)
             {
@@ -87,6 +99,7 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
             command.Parameters.AddWithValue("$size", blob.Length);
             command.Parameters.Add("$blob", SqliteType.Blob).Value = blob;
             command.ExecuteNonQuery();
+            Interlocked.Add(ref totalBytes, blob.Length);
             return new StoredMessage(id, receivedAt, blob);
         }
     }
@@ -124,10 +137,17 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         lock (gate)
         {
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM messages WHERE mailbox = $mailbox AND id = $id;";
+            command.CommandText = "DELETE FROM messages WHERE mailbox = $mailbox AND id = $id RETURNING size;";
             command.Parameters.AddWithValue("$mailbox", mailbox);
             command.Parameters.AddWithValue("$id", id);
-            return command.ExecuteNonQuery() == 1;
+            object? size = command.ExecuteScalar();
+            if (size is null)
+            {
+                return false;
+            }
+
+            Interlocked.Add(ref totalBytes, -(long)size);
+            return true;
         }
     }
 
@@ -158,6 +178,7 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
             nonces.CommandText = "DELETE FROM nonces WHERE keep_until < $now;";
             nonces.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
             int deletedNonces = nonces.ExecuteNonQuery();
+            Interlocked.Exchange(ref totalBytes, SumSizes());
 
             Interlocked.Increment(ref purgeCount);
             return new PurgeResult(deletedMessages, deletedNonces);
@@ -182,6 +203,13 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         {
             connection.Dispose();
         }
+    }
+
+    private long SumSizes()
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT COALESCE(SUM(size), 0) FROM messages;";
+        return (long)command.ExecuteScalar()!;
     }
 
     private MailboxUsage UsageLocked(string mailbox, DateTimeOffset notBefore)
