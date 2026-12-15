@@ -16,6 +16,8 @@ Environment=Relay__DataFolder=/var/lib/verdict-relay
 Environment=Relay__BackupFolder=/var/lib/verdict-relay/backups
 Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/verdict-relay/.bundle
 StateDirectory=verdict-relay
+StateDirectoryMode=0700
+UMask=0077
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

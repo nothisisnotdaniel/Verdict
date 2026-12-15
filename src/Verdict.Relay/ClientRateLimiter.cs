@@ -7,11 +7,14 @@ namespace Verdict.Relay;
 internal sealed class ClientRateLimiter
 {
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
+    // Above this many tracked clients, expired windows are dropped (a normal relay sees a handful of clients;
+    // the bound only keeps a flood of addresses from growing the table without end).
     private const int PruneAbove = 10000;
 
     private readonly Dictionary<string, WindowCount> windows = new(StringComparer.Ordinal);
     private readonly Lock gate = new();
     private readonly TimeProvider time;
+    private DateTimeOffset lastPrune = DateTimeOffset.MinValue;
     private readonly RelayOptions options;
 
     public ClientRateLimiter(TimeProvider time, IOptions<RelayOptions> options)
@@ -26,9 +29,11 @@ internal sealed class ClientRateLimiter
         DateTimeOffset now = time.GetUtcNow();
         lock (gate)
         {
-            if (windows.Count > PruneAbove)
+            // At most one prune per window, so a flood of new addresses does not scan the table on every request.
+            if (windows.Count > PruneAbove && now - lastPrune >= Window)
             {
                 Prune(now);
+                lastPrune = now;
             }
 
             if (!windows.TryGetValue(client, out WindowCount? window) || now - window.Start >= Window)

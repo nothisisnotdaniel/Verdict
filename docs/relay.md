@@ -69,6 +69,8 @@ the limit is refused at once, a chunked body is read at most to the limit plus o
 - Backup: with `BackupFolder` set, the relay writes `relay-backup-<UTC time>.db` with SQLite `VACUUM INTO` (a
   consistent copy that opens as a normal database) at start when the newest copy is a day old or missing, then
   every 24 h, and deletes all but the newest `BackupsKept`. Without it no file is written.
+- Make the data and backup folders readable by the relay's account only (`chmod 700`; the systemd unit sets
+  `StateDirectoryMode=0700` and `UMask=0077`): `relay.db` holds mailbox keys, times and sealed blobs.
 - Disk encryption at rest for the data and backup folders is recommended (FileVault, LUKS, BitLocker): blobs are
   sealed, but keys and times are visible.
 
@@ -93,9 +95,12 @@ the limit is refused at once, a chunked body is read at most to the limit plus o
 2. **Port forward + dynamic DNS + Caddy.** For deciders without Tailscale: a dynamic DNS name for the home
    connection, a router port forward of 443 to the host, and Caddy as TLS proxy
    (`relay.example.org { reverse_proxy 127.0.0.1:5480 }`). Turn on `TrustForwardedFor`. The relay is then on the
-   internet: keep the quotas, and keep the host patched.
+   internet: keep the host patched. The quotas are per mailbox and per IP only; nothing caps the relay's total
+   storage yet, so many addresses posting to fresh mailboxes can fill the disk. Prefer setup 1 until a total cap
+   exists.
 3. **LAN only.** For one site: set `Urls` to `http://<lan address>:5480`; no TLS (the blobs are sealed, the
    signatures stop replays), `TrustForwardedFor` off.
+   Without TLS, anyone on the LAN can still see the metadata: mailbox keys, sizes and polling times.
 
 Keeping the host awake: the relay host must not sleep. On a Mac: `sudo pmset -a sleep 0 disksleep 0` (or
 "Prevent automatic sleeping" in Energy settings) and "Start up automatically after a power failure"; on Linux mask

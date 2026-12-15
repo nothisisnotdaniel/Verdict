@@ -137,6 +137,7 @@ internal static class MailboxEndpoints
             return Results.Text(Unauthorized, statusCode: StatusCodes.Status401Unauthorized);
         }
 
+        // The id is not format-checked: it is only a bound SQL parameter, and an unknown one is a 404.
         return store.Delete(key, id)
             ? Results.NoContent()
             : Results.Text("not found", statusCode: StatusCodes.Status404NotFound);
