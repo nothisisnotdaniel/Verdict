@@ -1,29 +1,33 @@
-# Tags and publishes a release when a release pull request merges.
-# - Runs when a pull request into main is closed. The job runs only for a merged pull request
-#   from develop in this repository whose title starts with "release v"; the check step tests
-#   all of that again before anything is written.
-# - The title must be exactly "release vX.Y.Z" (a SemVer version; a prerelease part such as
-#   -rc.1 is allowed, build metadata is not). The release is tagged vX.Y.Z on the merge commit,
-#   titled vX.Y.Z, and its notes are the pull request body, unchanged.
-# - If the tag vX.Y.Z already exists on the merge commit (a re-run), nothing is published and
-#   the run succeeds. If it exists on any other commit, the run fails: a release never moves
-#   an existing tag.
-# - The title and body are text from the pull request: they reach the shell only as env values,
-#   which are compared or written to a file, never run. No run: block contains an expression.
-# - The token can write contents (the tag and the release) for this one job only. Checkout does
-#   not keep it in .git/config, and only the publish and prune steps get it, as GH_TOKEN.
-# - After a proper release vX.Y.Z (no -part), the prune step deletes, with their tags, the
-#   prereleases that are exactly vA.B.C-develop.<n> with A.B.C at or below X.Y.Z (the develop
-#   prereleases ci.yml makes). Every other tag stays: newer cores, -rc tags, any other text.
-#   Tag names are only compared, never run. A failed listing or deletion is only a warning
-#   (continue-on-error), so the release still counts.
-# - Actions are pinned to full commit SHAs (the tag each one had is in the trailing comment), so a
-#   moved tag cannot run new code.
-# - The file needs no script outside itself, so a project can copy it as it is
-#   (factory/template/.github/workflows/release.yml is the copy /factory init uses).
+# Builds Verdict for macOS, Windows and Linux from one commit and puts the files on a GitHub release (docs/release.md).
+# - A push to develop makes a prerelease vX.Y.(Z+1)-develop.<run number>, one patch above the highest release tag
+#   (.github/scripts/develop-version.sh), on the pushed commit. A merged pull request from develop into main,
+#   titled exactly "release vX.Y.Z", makes the release vX.Y.Z on its merge commit (.github/scripts/release-version.sh).
+# - changes runs first (.github/scripts/ci_changes.py): tests is false only when a push changes nothing but
+#   backlog.md, backlog/ or lines inside the ## Lessons section of a CLAUDE.md; any doubt says true. Such a push
+#   still gets a run, but version and every later job are skipped, so it ends green with nothing built.
+# - version checks the event and works out the version and the target commit. If the tag v<version> already exists
+#   on the target commit (a re-run), it reports skip and every later job is skipped: the run ends green. If the tag
+#   exists on any other commit, the run fails: a release never moves an existing tag.
+# - tests-macos, tests-windows and tests-linux run restore, build and every test on their OS. Each build job needs
+#   only its own OS's tests: build-macos makes the desktop app and the relay for osx-arm64, build-windows both for
+#   win-x64, build-linux the relay for linux-x64 and linux-arm64. Each reports the SHA-256 of every file it uploads
+#   as a job output and uploads its files as one artifact.
+# - release builds nothing. It downloads the artifacts, fails unless they hold exactly the six expected files, each
+#   matching the hash its build job reported, then writes SHA256SUMS, attests the six files (build provenance) and
+#   creates the GitHub release. After a proper vX.Y.Z it prunes the -develop prereleases at or below it
+#   (.github/scripts/old-prereleases.sh); a failed prune is only a warning.
+# - Only release has write permissions; every other job reads contents at most. Checkout never keeps the token in
+#   .git/config, and only the release and prune steps get the token in their env.
+# - Refs, PR fields, job outputs and the run number reach the shell only through environment variables, never
+#   through an expression inside a run: script.
+# - Actions are pinned to full commit SHAs (the tag each one had is in the trailing comment), so a moved tag cannot
+#   run new code with the write token.
+# - The macOS builds are not signed or notarized; the release notes say how to open them.
 name: Release
 
 on:
+  push:
+    branches: ["develop"]
   pull_request:
     types: ["closed"]
     branches: ["main"]
@@ -31,134 +35,572 @@ on:
 permissions: {}
 
 jobs:
-  release:
-    if: github.event.pull_request.merged == true && github.event.pull_request.head.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.title, 'release v')
+  changes:
+    # Decides whether a push needs the tests and builds; fails open: any doubt says tests: true.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      tests: ${{ steps.changes.outputs.tests }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history, so the script can compare the push's before and after commits.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check what changed
+        id: changes
+        run: python3 .github/scripts/ci_changes.py
+
+  version:
+    needs: changes
+    # A push to develop runs when changes says tests: true; a pull request runs only when it is a merged release
+    # pull request from develop in this repository, whatever it changes. The first step checks all of it again.
+    if: (github.event_name == 'push' && needs.changes.outputs.tests == 'true') || (github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.event.pull_request.head.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.title, 'release v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      target: ${{ steps.version.outputs.target }}
+      skip: ${{ steps.version.outputs.skip }}
+    env:
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      PR_MERGED: ${{ github.event.pull_request.merged }}
+      PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # No step needs git credentials, so the token is not left in .git/config.
           persist-credentials: false
-          # The whole history and the tags, so the step can check main and an existing tag.
+          # The whole history and the tags: the version comes from the tags, and the merge commit is checked
+          # against origin/main.
           fetch-depth: 0
+          # A release pull request builds its merge commit; empty for a push, which keeps the pushed commit.
           ref: ${{ github.event.pull_request.merge_commit_sha }}
 
-      - name: Check the release
-        id: check
+      - name: Check the event
         shell: sh
-        env:
-          PR_MERGED: ${{ github.event.pull_request.merged }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           set -eu
           fail() { printf 'release: %s\n' "$1" >&2; exit 1; }
-          [ "$PR_MERGED" = "true" ] || fail "the pull request is not merged"
-          [ "$PR_HEAD_REF" = "develop" ] || fail "the head branch is not develop"
-          [ "$PR_HEAD_REPO" = "$GITHUB_REPOSITORY" ] || fail "the head repository is not $GITHUB_REPOSITORY"
-          case "$MERGE_SHA" in
-            *[!0-9a-f]*) fail "the merge commit is not a 40-character lowercase hex SHA" ;;
-          esac
-          [ "${#MERGE_SHA}" -eq 40 ] || fail "the merge commit is not a 40-character lowercase hex SHA"
-          newline='
-          '
-          case "$PR_TITLE" in
-            *"$newline"*) fail "the title has a line break" ;;
-            "release v"*) ;;
-            *) fail "the title is not 'release vX.Y.Z'" ;;
-          esac
-          VERSION=${PR_TITLE#release v}
-          ident='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
-          semver="^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-$ident(\.$ident)*)?\$"
-          printf '%s\n' "$VERSION" | grep -Eq "$semver" || fail "the title is not 'release vX.Y.Z' with a SemVer version"
+          is_sha() {
+            case "$1" in
+              '' | *[!0-9a-f]*) return 1 ;;
+            esac
+            [ "${#1}" -eq 40 ]
+          }
           head=$(git rev-parse HEAD) || fail "git rev-parse HEAD failed"
-          [ "$head" = "$MERGE_SHA" ] || fail "the checked-out commit $head is not the merge commit $MERGE_SHA"
-          git merge-base --is-ancestor "$MERGE_SHA" refs/remotes/origin/main || fail "the merge commit $MERGE_SHA is not on origin/main"
-          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
-          if tagged=$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}"); then
-            [ "$tagged" = "$MERGE_SHA" ] || fail "the tag v$VERSION already exists on commit $tagged, not on the merge commit $MERGE_SHA"
-            printf 'The tag v%s already exists on the merge commit %s; nothing to publish.\n' "$VERSION" "$MERGE_SHA"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            [ "$GITHUB_REF" = "refs/heads/develop" ] || fail "prereleases are made only for pushes to develop"
+            is_sha "$GITHUB_SHA" || fail "the pushed commit is not a 40-character lowercase hex SHA"
+            [ "$head" = "$GITHUB_SHA" ] || fail "the checked-out commit $head is not the pushed commit"
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            [ "$PR_MERGED" = "true" ] || fail "the pull request is not merged"
+            [ "$PR_HEAD_REF" = "develop" ] || fail "the head branch is not develop"
+            [ "$PR_HEAD_REPO" = "$GITHUB_REPOSITORY" ] || fail "the head repository is not $GITHUB_REPOSITORY"
+            is_sha "$MERGE_SHA" || fail "the merge commit is not a 40-character lowercase hex SHA"
+            [ "$head" = "$MERGE_SHA" ] || fail "the checked-out commit $head is not the merge commit $MERGE_SHA"
+            git merge-base --is-ancestor "$MERGE_SHA" refs/remotes/origin/main || fail "the merge commit $MERGE_SHA is not on origin/main"
+          else
+            fail "only a push to develop or a merged release pull request makes a release"
+          fi
+
+      - name: Version
+        id: version
+        shell: sh
+        run: |
+          set -eu
+          fail() { printf 'release: %s\n' "$1" >&2; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            version=$(git tag --list 'v*' | sh .github/scripts/develop-version.sh "$GITHUB_RUN_NUMBER") || fail "the run number makes no develop version"
+            target="$GITHUB_SHA"
+          else
+            version=$(sh .github/scripts/release-version.sh "$PR_TITLE") || fail "the title must be exactly 'release vX.Y.Z'"
+            target="$MERGE_SHA"
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'target=%s\n' "$target" >> "$GITHUB_OUTPUT"
+          if tagged=$(git rev-parse -q --verify "refs/tags/v$version^{commit}"); then
+            [ "$tagged" = "$target" ] || fail "the tag v$version already exists on commit $tagged, not on $target"
+            printf 'The tag v%s already exists on %s; nothing to build.\n' "$version" "$target"
             printf 'skip=true\n' >> "$GITHUB_OUTPUT"
           else
             printf 'skip=false\n' >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish the release
-        if: steps.check.outputs.skip != 'true'
-        shell: sh
+  tests-macos:
+    needs: version
+    if: needs.version.outputs.skip == 'false'
+    # macos-15 is an Apple silicon (arm64) runner; the first step checks it.
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - name: Check the runner is arm64
+        run: |
+          if [ "$(uname -m)" != "arm64" ]; then
+            echo "The runner is not arm64" >&2
+            exit 1
+          fi
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.target }}
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore --locked-mode --force
+
+      - name: Build
+        run: dotnet build --no-restore -warnaserror
+
+      - name: Test
+        run: dotnet test --no-build --blame-hang --blame-hang-timeout 120s
+
+  tests-windows:
+    needs: version
+    if: needs.version.outputs.skip == 'false'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.target }}
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore --locked-mode --force
+
+      - name: Build
+        run: dotnet build --no-restore -warnaserror
+
+      - name: Test
+        run: dotnet test --no-build --blame-hang --blame-hang-timeout 120s
+
+  tests-linux:
+    needs: version
+    if: needs.version.outputs.skip == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.target }}
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore --locked-mode --force
+
+      - name: Build
+        run: dotnet build --no-restore -warnaserror
+
+      - name: Test
+        run: dotnet test --no-build --blame-hang --blame-hang-timeout 120s
+
+  # The build jobs restore with -p:RestoreLockedMode=false: the committed lock files hold no runtime identifier, so
+  # a locked restore for -r <rid> fails with NU1004. The tests job of the same OS restored in locked mode from the
+  # same commit before, so a stale lock file still fails the run before any build.
+  # MSBuild reads every environment variable as a property, ignoring case, so the names are RELEASE_VERSION and
+  # RELEASE_TARGET, which match no MSBuild property (VERSION would become $(Version)).
+  build-macos:
+    needs: [version, tests-macos]
+    if: needs.version.outputs.skip == 'false'
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      app_sha256: ${{ steps.hash.outputs.app_sha256 }}
+      relay_sha256: ${{ steps.hash.outputs.relay_sha256 }}
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+      # No ._ AppleDouble entries for extended attributes: the tarballs hold only the built files.
+      COPYFILE_DISABLE: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.target }}
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build the desktop app
+        run: |
+          set -eu
+          NAME="verdict-$RELEASE_VERSION-osx-arm64"
+          mkdir -p "$RUNNER_TEMP/pack" dist
+          dotnet publish src/Verdict.Desktop -c Release -r osx-arm64 --self-contained -p:Version="$RELEASE_VERSION" -p:RestoreLockedMode=false -o "$RUNNER_TEMP/pack/$NAME"
+          tar -czf "dist/$NAME.tar.gz" -C "$RUNNER_TEMP/pack" "$NAME"
+
+      - name: Build the relay
+        run: |
+          set -eu
+          NAME="verdict-relay-$RELEASE_VERSION-osx-arm64"
+          dotnet publish src/Verdict.Relay -r osx-arm64 -p:Version="$RELEASE_VERSION" -p:RestoreLockedMode=false -p:PublishProfileFullPath="$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml"
+          mkdir -p "$RUNNER_TEMP/relay/$NAME"
+          cp artifacts/relay/osx-arm64/verdict-relay artifacts/relay/osx-arm64/appsettings.json "$RUNNER_TEMP/relay/$NAME/"
+          if [ ! -x "$RUNNER_TEMP/relay/$NAME/verdict-relay" ]; then
+            echo "The relay is not executable" >&2
+            exit 1
+          fi
+          tar -czf "dist/$NAME.tar.gz" -C "$RUNNER_TEMP/relay" "$NAME"
+
+      # The release job checks the downloaded files against these hashes, which travel as job outputs, apart from
+      # the artifact store.
+      - name: Hash the files
+        id: hash
+        run: |
+          set -eu
+          APP=$(shasum -a 256 "dist/verdict-$RELEASE_VERSION-osx-arm64.tar.gz")
+          RELAY=$(shasum -a 256 "dist/verdict-relay-$RELEASE_VERSION-osx-arm64.tar.gz")
+          echo "app_sha256=${APP%% *}" >> "$GITHUB_OUTPUT"
+          echo "relay_sha256=${RELAY%% *}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: build-macos
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  build-windows:
+    needs: [version, tests-windows]
+    if: needs.version.outputs.skip == 'false'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      app_sha256: ${{ steps.hash.outputs.app_sha256 }}
+      relay_sha256: ${{ steps.hash.outputs.relay_sha256 }}
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.target }}
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      # 7z (on every Windows runner) makes the ZIP files; each holds one top folder of its own name.
+      - name: Build the desktop app
+        run: |
+          set -eu
+          NAME="verdict-$RELEASE_VERSION-win-x64"
+          mkdir -p pack dist
+          dotnet publish src/Verdict.Desktop -c Release -r win-x64 --self-contained -p:Version="$RELEASE_VERSION" -p:RestoreLockedMode=false -o "pack/$NAME"
+          (cd pack && 7z a -tzip -bd "../dist/$NAME.zip" "$NAME" > /dev/null)
+
+      - name: Build the relay
+        run: |
+          set -eu
+          NAME="verdict-relay-$RELEASE_VERSION-win-x64"
+          dotnet publish src/Verdict.Relay -r win-x64 -p:Version="$RELEASE_VERSION" -p:RestoreLockedMode=false -p:PublishProfileFullPath="$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml"
+          mkdir -p "relay/$NAME"
+          cp artifacts/relay/win-x64/verdict-relay.exe artifacts/relay/win-x64/appsettings.json "relay/$NAME/"
+          (cd relay && 7z a -tzip -bd "../dist/$NAME.zip" "$NAME" > /dev/null)
+
+      - name: Hash the files
+        id: hash
+        run: |
+          set -eu
+          APP=$(sha256sum "dist/verdict-$RELEASE_VERSION-win-x64.zip")
+          RELAY=$(sha256sum "dist/verdict-relay-$RELEASE_VERSION-win-x64.zip")
+          echo "app_sha256=${APP%% *}" >> "$GITHUB_OUTPUT"
+          echo "relay_sha256=${RELAY%% *}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: build-windows
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  build-linux:
+    needs: [version, tests-linux]
+    if: needs.version.outputs.skip == 'false'
+    # linux-arm64 is cross-built on this x64 runner; the relay is self-contained, so no arm64 runner is needed.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      relay_x64_sha256: ${{ steps.hash.outputs.relay_x64_sha256 }}
+      relay_arm64_sha256: ${{ steps.hash.outputs.relay_arm64_sha256 }}
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.target }}
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build the relay
+        run: |
+          set -eu
+          mkdir -p dist
+          for RID in linux-x64 linux-arm64; do
+            NAME="verdict-relay-$RELEASE_VERSION-$RID"
+            dotnet publish src/Verdict.Relay -r "$RID" -p:Version="$RELEASE_VERSION" -p:RestoreLockedMode=false -p:PublishProfileFullPath="$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml"
+            mkdir -p "$RUNNER_TEMP/relay/$NAME"
+            cp "artifacts/relay/$RID/verdict-relay" "artifacts/relay/$RID/appsettings.json" "$RUNNER_TEMP/relay/$NAME/"
+            if [ ! -x "$RUNNER_TEMP/relay/$NAME/verdict-relay" ]; then
+              echo "The $RID relay is not executable" >&2
+              exit 1
+            fi
+            tar -czf "dist/$NAME.tar.gz" -C "$RUNNER_TEMP/relay" "$NAME"
+          done
+
+      - name: Hash the files
+        id: hash
+        run: |
+          set -eu
+          X64=$(sha256sum "dist/verdict-relay-$RELEASE_VERSION-linux-x64.tar.gz")
+          ARM64=$(sha256sum "dist/verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz")
+          echo "relay_x64_sha256=${X64%% *}" >> "$GITHUB_OUTPUT"
+          echo "relay_arm64_sha256=${ARM64%% *}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: build-linux
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: [version, build-macos, build-windows, build-linux]
+    if: needs.version.outputs.skip == 'false'
+    # Builds nothing: it checks, sums, attests and puts on GitHub the files the build jobs made.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+      RELEASE_TARGET: ${{ needs.version.outputs.target }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.target }}
+          persist-credentials: false
+
+      - name: Download the build artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: build-*
+          merge-multiple: true
+          path: dist
+
+      # Exactly the six built files, each byte-identical to what its build job hashed before the upload. The hashes
+      # come from the build jobs' outputs, a separate channel from the artifact store, and reach the shell only
+      # through env:; each must be 64 lowercase hex characters before it is compared. This catches a file swapped
+      # or changed between jobs; it cannot catch a compromised build job, which reports its own hash.
+      - name: Check the downloaded files
         env:
-          VERSION: ${{ steps.check.outputs.version }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          MACOS_APP_SHA256: ${{ needs.build-macos.outputs.app_sha256 }}
+          MACOS_RELAY_SHA256: ${{ needs.build-macos.outputs.relay_sha256 }}
+          WINDOWS_APP_SHA256: ${{ needs.build-windows.outputs.app_sha256 }}
+          WINDOWS_RELAY_SHA256: ${{ needs.build-windows.outputs.relay_sha256 }}
+          LINUX_X64_SHA256: ${{ needs.build-linux.outputs.relay_x64_sha256 }}
+          LINUX_ARM64_SHA256: ${{ needs.build-linux.outputs.relay_arm64_sha256 }}
+        run: |
+          set -eu
+          V="$RELEASE_VERSION"
+          COUNT=$(find dist -mindepth 1 | wc -l)
+          if [ "$COUNT" -ne 6 ]; then
+            echo "The downloaded artifacts hold $COUNT entries, not the six expected files" >&2
+            exit 1
+          fi
+          check() {
+            NAME="$1"
+            HASH="$2"
+            if [ ! -f "dist/$NAME" ] || [ -L "dist/$NAME" ]; then
+              echo "The downloaded artifacts have no file $NAME" >&2
+              exit 1
+            fi
+            case "$HASH" in
+              '' | *[!0-9a-f]*)
+                echo "The reported hash of $NAME is not 64 lowercase hex characters" >&2
+                exit 1
+                ;;
+            esac
+            if [ "${#HASH}" -ne 64 ]; then
+              echo "The reported hash of $NAME is not 64 lowercase hex characters" >&2
+              exit 1
+            fi
+            # No pipe, so a failed sha256sum fails the step itself.
+            ACTUAL=$(sha256sum "dist/$NAME")
+            if [ "${ACTUAL%% *}" != "$HASH" ]; then
+              echo "dist/$NAME does not match the hash its build job reported" >&2
+              exit 1
+            fi
+          }
+          check "verdict-$V-osx-arm64.tar.gz" "$MACOS_APP_SHA256"
+          check "verdict-relay-$V-osx-arm64.tar.gz" "$MACOS_RELAY_SHA256"
+          check "verdict-$V-win-x64.zip" "$WINDOWS_APP_SHA256"
+          check "verdict-relay-$V-win-x64.zip" "$WINDOWS_RELAY_SHA256"
+          check "verdict-relay-$V-linux-x64.tar.gz" "$LINUX_X64_SHA256"
+          check "verdict-relay-$V-linux-arm64.tar.gz" "$LINUX_ARM64_SHA256"
+
+      - name: Checksums
+        run: |
+          set -eu
+          cd dist
+          sha256sum \
+            "verdict-$RELEASE_VERSION-osx-arm64.tar.gz" \
+            "verdict-relay-$RELEASE_VERSION-osx-arm64.tar.gz" \
+            "verdict-$RELEASE_VERSION-win-x64.zip" \
+            "verdict-relay-$RELEASE_VERSION-win-x64.zip" \
+            "verdict-relay-$RELEASE_VERSION-linux-x64.tar.gz" \
+            "verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz" > SHA256SUMS
+          if [ "$(wc -l < SHA256SUMS)" -ne 6 ]; then
+            echo "SHA256SUMS does not hold six lines" >&2
+            exit 1
+          fi
+          cat SHA256SUMS
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/verdict-${{ env.RELEASE_VERSION }}-osx-arm64.tar.gz
+            dist/verdict-relay-${{ env.RELEASE_VERSION }}-osx-arm64.tar.gz
+            dist/verdict-${{ env.RELEASE_VERSION }}-win-x64.zip
+            dist/verdict-relay-${{ env.RELEASE_VERSION }}-win-x64.zip
+            dist/verdict-relay-${{ env.RELEASE_VERSION }}-linux-x64.tar.gz
+            dist/verdict-relay-${{ env.RELEASE_VERSION }}-linux-arm64.tar.gz
+
+      # The notes go through a file, never the command line. A release keeps its pull request body unchanged; a
+      # develop prerelease gets a fixed text naming its commit. Both end with the paragraph on the unsigned macOS
+      # builds.
+      - name: Create the GitHub release
+        env:
           PR_BODY: ${{ github.event.pull_request.body }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          notes="$RUNNER_TEMP/release-notes.md"
-          printf '%s' "$PR_BODY" > "$notes"
-          gh release create "v$VERSION" --target "$MERGE_SHA" --title "v$VERSION" --notes-file "$notes"
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            printf '%s\n\n' "$PR_BODY" > "$NOTES"
+          else
+            printf 'Development build of commit %s on develop, for testing. A release at or above its version deletes it.\n\n' "$RELEASE_TARGET" > "$NOTES"
+          fi
+          printf '%s\n' 'The macOS builds are not signed or notarized, so macOS blocks them at first start. After unpacking, run `xattr -dr com.apple.quarantine <folder>` on the unpacked folder, or Control-click the file, choose Open and allow it under System Settings > Privacy & Security.' >> "$NOTES"
+          # Left unquoted below on purpose: when empty it must add no argument at all.
+          PRERELEASE=""
+          case "$RELEASE_VERSION" in
+            *-*) PRERELEASE="--prerelease" ;;
+          esac
+          gh release create "v$RELEASE_VERSION" \
+            "dist/verdict-$RELEASE_VERSION-osx-arm64.tar.gz" \
+            "dist/verdict-relay-$RELEASE_VERSION-osx-arm64.tar.gz" \
+            "dist/verdict-$RELEASE_VERSION-win-x64.zip" \
+            "dist/verdict-relay-$RELEASE_VERSION-win-x64.zip" \
+            "dist/verdict-relay-$RELEASE_VERSION-linux-x64.tar.gz" \
+            "dist/verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz" \
+            dist/SHA256SUMS \
+            --target "$RELEASE_TARGET" --title "v$RELEASE_VERSION" --notes-file "$NOTES" $PRERELEASE
 
-      # It runs only after the release step succeeded or skipped, so continue-on-error cannot hide a
-      # failed release, only a failed prune.
+      # After a proper release vX.Y.Z: delete, with their tags, the -develop prereleases at or below it. It runs only
+      # after the release was created, so continue-on-error cannot hide a failed release, only a failed prune.
       - name: Prune old prereleases
         continue-on-error: true
-        shell: sh
         env:
-          VERSION: ${{ steps.check.outputs.version }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          # ASCII-only bracket ranges in grep and byte order in sort, whatever the runner locale.
-          LC_ALL=C
-          export LC_ALL
-          if ! printf '%s\n' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
-            printf 'Version %s is not a plain X.Y.Z; nothing to prune.\n' "$VERSION"
+          case "$RELEASE_VERSION" in
+            *-*)
+              echo "Version $RELEASE_VERSION is a prerelease; nothing to prune"
+              exit 0
+              ;;
+          esac
+          if ! TAGS=$(gh release list --limit 1000 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease) | .tagName'); then
+            echo "::warning::Could not list the prereleases; nothing pruned."
             exit 0
           fi
-          rel_major="${VERSION%%.*}"
-          rest="${VERSION#*.}"
-          rel_minor="${rest%%.*}"
-          rel_patch="${rest#*.}"
-          # True when whole number $1 is greater than $2. Neither has a leading zero, so a longer one is
-          # greater and same-length ones compare as text; this never overflows the shell's integers.
-          greater() {
-            if [ "${#1}" -ne "${#2}" ]; then
-              [ "${#1}" -gt "${#2}" ]
-              return
-            fi
-            [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort | tail -n 1)" = "$1" ]
-          }
-          if ! tags=$(gh release list --limit 1000 --json tagName,isPrerelease \
-            --jq '.[] | select(.isPrerelease) | .tagName'); then
-            printf '::warning::Could not list the prereleases; nothing pruned.\n'
+          # Tag names are external text: they reach the shell only as data, and only exact
+          # v<X.Y.Z>-develop.<n> tags at or below the release come out of the filter.
+          if ! OLD=$(printf '%s\n' "$TAGS" | sh .github/scripts/old-prereleases.sh "$RELEASE_VERSION"); then
+            echo "::warning::Could not pick the old prereleases; nothing pruned."
             exit 0
           fi
-          develop='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-develop\.[1-9][0-9]*$'
-          while IFS= read -r tag || [ -n "$tag" ]; do
-            # read stops at the line break, so grep sees exactly one line: a whole-string match.
-            printf '%s\n' "$tag" | grep -Eq "$develop" || continue
-            core="${tag#v}"
-            core="${core%%-*}"
-            ma="${core%%.*}"
-            rest="${core#*.}"
-            mi="${rest%%.*}"
-            pa="${rest#*.}"
-            greater "$ma" "$rel_major" && continue
-            if [ "$ma" = "$rel_major" ]; then
-              greater "$mi" "$rel_minor" && continue
-              if [ "$mi" = "$rel_minor" ] && greater "$pa" "$rel_patch"; then
-                continue
-              fi
+          printf '%s\n' "$OLD" | while IFS= read -r TAG; do
+            if [ -z "$TAG" ]; then
+              continue
             fi
-            printf 'Deleting prerelease %s\n' "$tag"
-            gh release delete "$tag" --cleanup-tag --yes || printf '::warning::Could not delete prerelease %s\n' "$tag"
-          done <<EOF
-          $tags
-          EOF
+            echo "Deleting prerelease $TAG"
+            gh release delete "$TAG" --cleanup-tag --yes || echo "::warning::Could not delete prerelease $TAG"
+          done

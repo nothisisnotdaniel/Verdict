@@ -28,8 +28,9 @@ whether to add a macOS leg), with `timeout-minutes: 10` (under `job.py ci`'s 980
 - Top-level `permissions: contents: read`; nothing grants more. The run uses no secrets and no `GH_TOKEN`.
 - Runs on `pull_request`, never `pull_request_target`, so a fork pull request gets a read-only token and no secrets.
 - No `run:` line contains an expression (`${{`), so no event text reaches the shell.
-- Not in CI yet: the develop prerelease (`vX.Y.Z-develop.<n>`), a skip for backlog-only changes, a concurrency group,
-  a NuGet cache, `dotnet format`, macOS or Windows legs.
+- Not in CI yet: a concurrency group, a NuGet cache, `dotnet format`, macOS or Windows legs. Develop prereleases,
+  releases and the skip for pushes that change only the backlog or lessons live in `release.yml`
+  ([release.md](release.md)), which also runs the tests on macOS, Windows and Linux before it builds.
 - Making the `build` check required on `develop` is the user's step in GitHub's branch protection.
 
 ## Pinned actions
