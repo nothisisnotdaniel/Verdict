@@ -16,3 +16,4 @@ Each story has one `Category: <name>` line after its story sentence, one of: fea
 - [?] [#7](backlog/007-output-channels-interface-and-adr-in.md) Output channels: interface and ADR in git (after: #1)
 - [?] [#8](backlog/008-output-channels-context-decision-and-webhook.md) Output channels: Context decision and webhook (after: #7)
 - [?] [#9](backlog/009-supersede-and-reopen.md) Supersede and reopen (after: #7)
+- [?] [#10](backlog/010-intake-of-questions-pushed-from-context.md) Intake of questions pushed from Context (after: #5)
