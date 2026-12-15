@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Context references this library, so it stays free of UI, host code and packages: no PackageReference and no
+       FrameworkReference here (checked by CoreDependencyTests). -->
+  <PropertyGroup>
+    <RootNamespace>Verdict.Core</RootNamespace>
+  </PropertyGroup>
+
+</Project>

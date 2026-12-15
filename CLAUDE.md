@@ -9,13 +9,39 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   Verdict), delivers them to deciders on their own Verdict or Context instances through an end-to-end encrypted relay,
   collects their verdicts, and publishes each decision as an ADR and to other output channels. Architecture and
   the decisions behind it: [docs/architecture.md](docs/architecture.md); read it before any job.
-- **Stack:** .NET 10 (`net10.0`), C#, nullable and implicit usings on, xUnit; desktop on `Photino.Blazor` like Context.
-  The first factory job sets up the solution and fills in exact packages, versions and the test command.
-- **Test command:** none yet. Agents run it in the foreground, one run at a time, with a time limit (for .NET, add --blame-hang --blame-hang-timeout 120s); the TestResults/ folder is not committed (keep this note free of backticks: the first backticked text on this line is the command).
-- **Layout:** where the source code, the tests and the entry points live.
-- **Style:** naming, formatting, libraries to prefer or avoid, and anything reviewers should enforce.
+- **Stack:** .NET 10 (`net10.0`, SDK 10.0.1xx), C#, xUnit 2.9.3 (xunit.runner.visualstudio 3.1.4,
+  Microsoft.NET.Test.Sdk 17.14.1, the versions Context uses); desktop on `Photino.Blazor` like Context (arrives with
+  backlog #5). `Directory.Build.props` sets for every project: `net10.0`, nullable, implicit usings,
+  `EnforceCodeStyleInBuild`, `TreatWarningsAsErrors`, and a committed `packages.lock.json` (`RestoreLockedMode` when
+  `CI=true`, so CI fails on a stale lock file; a local restore updates it). `nuget.config` allows nuget.org only.
+- **Test command:** `dotnet test` from the repo root (runs `Verdict.slnx`). Agents run it in the foreground, one run at a time, with a time limit (for .NET, add --blame-hang --blame-hang-timeout 120s); the TestResults/ folder is not committed (keep this note free of backticks: the first backticked text on this line is the command).
+- **Layout:**
+  - `src/Verdict.Core/`: the model and, later, protocol, signing, relay client and output interface. Context
+    references it, so it has **no** PackageReference, FrameworkReference or ProjectReference and references only
+    framework assemblies (checked by `CoreDependencyTests`). No UI, no host code, no file or network access yet.
+  - `src/Verdict.Desktop/`: the desktop entry point (a placeholder `Main` returning 0 until #5).
+  - `tests/Verdict.Core.Tests/`: xUnit tests for Core; `FakeTimeProvider` is the test clock (hand-written, no
+    package), `Requests` builds requests and snapshots their state for "unchanged" checks.
+- **Style:**
+  - File-scoped namespaces, `internal sealed` unless a type must be public (Core's model types are public because
+    Context references them).
+  - No primary constructors anywhere (classes, structs or positional records). Write a conventional constructor that
+    assigns to fields or properties.
+  - Private fields are camelCase **without** a leading underscore (`time`, not `_time`). `this.` only where a field
+    and a constructor parameter share a name.
+  - No `var`: always write the explicit type. Braces on every `if`/`else`/`for`/`foreach`/`while` body, even single
+    lines. Lines at most 120 characters.
+  - `.editorconfig` holds these rules (a copy of Context's). The build enforces it (`EnforceCodeStyleInBuild`,
+    `TreatWarningsAsErrors`), so a style break fails the build; builds stay at 0 warnings.
+  - Time comes from an injected `System.TimeProvider`, never `DateTime.Now`/`UtcNow`; ids are passed in. Tests use
+    `FakeTimeProvider` at a fixed instant, never the real clock.
+  - Text from peers (questions, options, comments, reasons) is untrusted: Core stores it as given and never
+    interprets it; it is cleaned where it is shown (as Context's `SafeText.Clean`). Exception messages are fixed
+    texts and never contain peer text.
+  - No new NuGet packages without a reason in the spec; none ever in `Verdict.Core`.
 - **Git:** `develop` is the working branch: factory work branches off it as `factory/<job-id>` and is merged back with `--no-ff`, or through a pull request into `develop` when `factory/projects.json` sets the project's `merge` to `pr`. `main` holds releases only and is pushed to only for a new release. The standard for making, merging and releasing a change is `docs/workflow.md` in the factory root. Once the user applies `job.py protect --project Verdict --apply`, GitHub takes changes to `develop` and `main` only through pull requests (squash into `develop`, merge commits into `main`; no force push or deletion); `develop` keeps one repository admin role bypass for the factory's backlog pushes, and `job.py` refuses any direct push of `develop` that changes more than `backlog.md` and `backlog/`.
 
 ## Docs
 
 - [Architecture](docs/architecture.md): parts, protocol, relay, trust, lifecycle, outputs, Context integration.
+- [Decision model](docs/model.md): `DecisionRequest` and its types, the decision rules, transitions and refused actions.

@@ -1,0 +1,106 @@
+# Decision model
+
+The core model of Verdict lives in `src/Verdict.Core/` (namespace `Verdict.Core`). It has no UI, no host code and no
+packages, because Context references it. Signing, keys, wire format, relay, reminders, escalation, outputs and
+reopen/supersede come with later backlog items; this page covers only what the model does today.
+
+## Types
+
+| Type | What it is |
+|------|------------|
+| `DecisionRequest` | A question that needs deciding and its lifecycle. Constructed with a non-blank request id, the asker's `ParticipantId` and a `System.TimeProvider`. The asker is fixed (no setter). |
+| `ParticipantId` | A participant (asker, decider, consulted person): a non-blank string, compared ordinally (case matters). Keys replace it with #2. |
+| `DecisionOption` | An option: a non-blank `Id` (what verdicts name), a `Title`, and lists of `Pros` and `Cons`. |
+| `Comment` | `Author`, `At` (from the request's `TimeProvider`) and `Text`. |
+| `Verdict` | `Decider`, `OptionId`, `At` (from the `TimeProvider`) and an optional `Reason`. |
+| `DecisionRule` | `SingleOwner`, `AllAgree`, `Majority`, `ConsultThenOwner` (below). |
+| `DeadlineOutcome` | `CloseUndecided` (default) or `Escalate` (stored only; escalation itself comes with #6). |
+| `RequestStatus` | `Draft`, `Open`, `Decided`, `Undecided`, `Withdrawn`. |
+| `DecisionException` | The one exception for a refused action. Its message is a fixed text naming the failed condition and never contains participant text. A refused action leaves the request unchanged. |
+
+All text (question, context, option titles, pros, cons, comments, reasons) is stored exactly as given and never
+interpreted: it is untrusted peer text, cleaned where it is shown. Bad arguments (null, a blank id, an undefined enum
+value) throw the usual `ArgumentException` family; refused actions throw `DecisionException`.
+
+`DecisionRequest` exposes `Id`, `Asker`, `Status`, `Question` and `Context` (both `""` at first), `Options`,
+`Recommendation` (an option id or null), `Deciders`, `Consulted`, `Rule` (default `SingleOwner`), `Deadline`
+(or null), `DeadlineOutcome`, `Comments` (in the order added), `Verdicts` (the current verdict of each decider who
+gave one), and once decided `DecidedOption` and `DecidedAt`.
+
+## Draft edits
+
+While `Draft`: `SetQuestion`, `SetContext`, `SetOptions` (replaces all options; option ids must be unique, ordinal,
+or it throws), `SetRecommendation` (null clears), `SetDeciders`, `SetConsulted`, `SetRule`, `SetDeadline` (null
+clears) and `SetDeadlineOutcome`. In any other status each of them throws
+"The request can be changed only while it is a draft."
+
+## Opening
+
+`Open(now)` moves `Draft` to `Open`. It checks, in this order, and throws on the first failure:
+
+| Condition | Message |
+|-----------|---------|
+| The question is not blank (whitespace only counts as blank). | The question is blank. |
+| At least two options. | A request needs at least two options. |
+| Every option title is non-blank. | Every option needs a title. |
+| Titles are unique, compared trimmed and case-insensitively (ordinal ignore case). | Option titles must be unique. |
+| The recommendation, if set, is the id of one of the options. | The recommendation is not one of the options. |
+| At least one decider. | A request needs at least one decider. |
+| Deciders are unique. | Deciders must be unique. |
+| No one is both decider and consulted. | No one can be both decider and consulted. |
+| `SingleOwner` and `ConsultThenOwner` have exactly one decider. | This rule needs exactly one decider. |
+| `ConsultThenOwner` has at least one consulted person. | Consult-then-owner needs at least one consulted person. |
+| The deadline, if set, is after `now` (a deadline equal to `now` fails). | The deadline must be in the future. |
+
+The asker may also be a decider or consulted person; consulted people are not checked for duplicates.
+
+## Comments and verdicts
+
+- `AddComment(author, text)` while `Open`: the author must be the asker, a decider or a consulted person
+  ("Only the asker, a decider or a consulted person can comment."), and the text must not be blank
+  ("A comment needs text."). The time comes from the `TimeProvider`.
+- `GiveVerdict(decider, optionId, reason = null)` while `Open`: only a named decider ("Only a decider can give a
+  verdict."), only for an existing option id, matched ordinally ("The verdict names an unknown option."). A decider's
+  later verdict replaces their earlier one, so there is one current verdict per decider. After recording it, the rule
+  is evaluated over the current verdicts.
+
+## Decision rules
+
+| Rule | Decided when |
+|------|--------------|
+| `SingleOwner` | The one decider (the owner) gives a verdict: it decides at once with that option. |
+| `AllAgree` | Every decider has a current verdict and all of them name the same option. A missing or differing verdict keeps it `Open`. |
+| `Majority` | One option has the current verdicts of more than half of **all** deciders (not of those who voted): 2 of 3, 3 of 4, 3 of 5; 2 of 4 is not enough. Otherwise it stays `Open`. |
+| `ConsultThenOwner` | The owner's verdict is accepted only once every consulted person has written at least one comment, or the deadline has passed (deadline at or before the `TimeProvider`'s now, even if `CheckDeadline` has not run). Until then it is refused ("The owner can decide only after every consulted person has commented or the deadline has passed.") and nothing is recorded. An accepted verdict decides at once. Comments from the asker or the owner do not count. |
+
+The `ConsultThenOwner` meaning (the owner waits for every consulted comment or the deadline) is a design choice of
+this job. On deciding, the request records `Status = Decided`, `DecidedOption` and `DecidedAt`, the time from the
+`TimeProvider` when the deciding verdict was given.
+
+## Deadline
+
+`CheckDeadline(now)` on an `Open` request: when a deadline is set, it is at or before `now`, and the outcome is
+`CloseUndecided`, the request moves to `Undecided`. With `Escalate`, no deadline, or a future deadline it stays
+`Open`. An `Open` request past an `Escalate` deadline still takes comments and verdicts.
+
+## Transitions
+
+| From | Action | To |
+|------|--------|----|
+| `Draft` | edits | `Draft` |
+| `Draft` | `Open(now)` with every condition met | `Open` |
+| `Draft` | `Withdraw()` | `Withdrawn` |
+| `Open` | `AddComment`, a verdict that does not meet the rule | `Open` |
+| `Open` | a verdict that meets the rule | `Decided` |
+| `Open` | `CheckDeadline(now)` at or after a `CloseUndecided` deadline | `Undecided` |
+| `Open` | `Withdraw()` | `Withdrawn` |
+
+## Refused actions
+
+Every refused action throws `DecisionException` and changes nothing.
+
+| Status | Refused |
+|--------|---------|
+| `Draft` | `AddComment`, `GiveVerdict`, `CheckDeadline` ("The request is not open."); `Open` with a failed condition. |
+| `Open` | Every edit; `Open` again; comments and verdicts that break the rules above. |
+| `Decided`, `Undecided`, `Withdrawn` | Everything: `Open`, `Withdraw` ("Only a draft or open request can be withdrawn."), `AddComment`, `GiveVerdict`, `CheckDeadline`, every edit. |
