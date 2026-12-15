@@ -557,10 +557,10 @@ jobs:
             printf 'Development build of commit %s on develop, for testing. A release at or above its version deletes it.\n\n' "$RELEASE_TARGET" > "$NOTES"
           fi
           printf '%s\n' 'The macOS builds are not signed or notarized, so macOS blocks them at first start. After unpacking, run `xattr -dr com.apple.quarantine <folder>` on the unpacked folder, or Control-click the file, choose Open and allow it under System Settings > Privacy & Security.' >> "$NOTES"
-          # Left unquoted below on purpose: when empty it must add no argument at all.
-          PRERELEASE=""
+          # The flags as positional parameters: --prerelease is added only for a version with a -part.
+          set -- --target "$RELEASE_TARGET" --title "v$RELEASE_VERSION" --notes-file "$NOTES"
           case "$RELEASE_VERSION" in
-            *-*) PRERELEASE="--prerelease" ;;
+            *-*) set -- "$@" --prerelease ;;
           esac
           gh release create "v$RELEASE_VERSION" \
             "dist/verdict-$RELEASE_VERSION-osx-arm64.tar.gz" \
@@ -570,7 +570,7 @@ jobs:
             "dist/verdict-relay-$RELEASE_VERSION-linux-x64.tar.gz" \
             "dist/verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz" \
             dist/SHA256SUMS \
-            --target "$RELEASE_TARGET" --title "v$RELEASE_VERSION" --notes-file "$NOTES" $PRERELEASE
+            "$@"
 
       # After a proper release vX.Y.Z: delete, with their tags, the -develop prereleases at or below it. It runs only
       # after the release was created, so continue-on-error cannot hide a failed release, only a failed prune.
@@ -592,8 +592,9 @@ jobs:
             exit 0
           fi
           # Tag names are external text: they reach the shell only as data, and only exact
-          # v<X.Y.Z>-develop.<n> tags at or below the release come out of the filter.
-          if ! OLD=$(printf '%s\n' "$TAGS" | sh .github/scripts/old-prereleases.sh "$RELEASE_VERSION"); then
+          # v<X.Y.Z>-develop.<n> tags at or below the release come out of the filter. The script is repository code,
+          # so it runs without the token in its environment.
+          if ! OLD=$(printf '%s\n' "$TAGS" | env -u GH_TOKEN sh .github/scripts/old-prereleases.sh "$RELEASE_VERSION"); then
             echo "::warning::Could not pick the old prereleases; nothing pruned."
             exit 0
           fi

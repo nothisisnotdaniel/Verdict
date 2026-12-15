@@ -102,9 +102,9 @@ public sealed class ReleaseWorkflowTests
         string step = Step(version, "Version");
 
         Has("      skip: ${{ steps.version.outputs.skip }}\n", version);
-        Has( "git tag --list 'v*' | sh .github/scripts/develop-version.sh \"$GITHUB_RUN_NUMBER\"", step);
+        Has("git tag --list 'v*' | sh .github/scripts/develop-version.sh \"$GITHUB_RUN_NUMBER\"", step);
         Has("sh .github/scripts/release-version.sh \"$PR_TITLE\"", step);
-        Has( "if tagged=$(git rev-parse -q --verify \"refs/tags/v$version^{commit}\"); then\n"
+        Has("if tagged=$(git rev-parse -q --verify \"refs/tags/v$version^{commit}\"); then\n"
             + "            [ \"$tagged\" = \"$target\" ] || fail ",
             step);
         Has("printf 'skip=true\\n' >> \"$GITHUB_OUTPUT\"", step);
@@ -152,7 +152,7 @@ public sealed class ReleaseWorkflowTests
         Has("\n    needs: [version, tests-macos]\n", jobs["build-macos"]);
         Has("\n    needs: [version, tests-windows]\n", jobs["build-windows"]);
         Has("\n    needs: [version, tests-linux]\n", jobs["build-linux"]);
-        Has( "\n    needs: [version, build-macos, build-windows, build-linux]\n", jobs["release"]);
+        Has("\n    needs: [version, build-macos, build-windows, build-linux]\n", jobs["release"]);
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class ReleaseWorkflowTests
 
         string macos = jobs["build-macos"];
         Has("\n    runs-on: macos-15\n", macos);
-        Has( "dotnet publish src/Verdict.Desktop -c Release -r osx-arm64 --self-contained " + Version, macos);
+        Has("dotnet publish src/Verdict.Desktop -c Release -r osx-arm64 --self-contained " + Version, macos);
         Has("NAME=\"verdict-$RELEASE_VERSION-osx-arm64\"", macos);
         Has("-o \"$RUNNER_TEMP/pack/$NAME\"", macos);
         Has("tar -czf \"dist/$NAME.tar.gz\" -C \"$RUNNER_TEMP/pack\" \"$NAME\"", macos);
@@ -180,7 +180,7 @@ public sealed class ReleaseWorkflowTests
 
         string windows = jobs["build-windows"];
         Has("\n    runs-on: windows-latest\n", windows);
-        Has( "dotnet publish src/Verdict.Desktop -c Release -r win-x64 --self-contained " + Version, windows);
+        Has("dotnet publish src/Verdict.Desktop -c Release -r win-x64 --self-contained " + Version, windows);
         Has("NAME=\"verdict-$RELEASE_VERSION-win-x64\"", windows);
         Has("dotnet publish src/Verdict.Relay -r win-x64 " + Version, windows);
         Has("NAME=\"verdict-relay-$RELEASE_VERSION-win-x64\"", windows);
@@ -201,8 +201,8 @@ public sealed class ReleaseWorkflowTests
             + "\"$RUNNER_TEMP/relay/$NAME/\"",
             linux);
         Has("tar -czf \"dist/$NAME.tar.gz\" -C \"$RUNNER_TEMP/relay\" \"$NAME\"", linux);
-        Has( "\n      relay_x64_sha256: ${{ steps.hash.outputs.relay_x64_sha256 }}\n", linux);
-        Has( "\n      relay_arm64_sha256: ${{ steps.hash.outputs.relay_arm64_sha256 }}\n", linux);
+        Has("\n      relay_x64_sha256: ${{ steps.hash.outputs.relay_x64_sha256 }}\n", linux);
+        Has("\n      relay_arm64_sha256: ${{ steps.hash.outputs.relay_arm64_sha256 }}\n", linux);
         HasNot("Verdict.Desktop", linux);
 
         foreach (string name in new[] { "build-macos", "build-windows", "build-linux" })
@@ -311,8 +311,9 @@ public sealed class ReleaseWorkflowTests
         }
 
         Has("  dist/SHA256SUMS \\\n", create);
-        Has( "--target \"$RELEASE_TARGET\" --title \"v$RELEASE_VERSION\" --notes-file \"$NOTES\" $PRERELEASE", create);
-        Has("*-*) PRERELEASE=\"--prerelease\" ;;", create);
+        Has("  dist/SHA256SUMS \\\n            \"$@\"\n", create);
+        Has("set -- --target \"$RELEASE_TARGET\" --title \"v$RELEASE_VERSION\" --notes-file \"$NOTES\"\n", create);
+        Has("*-*) set -- \"$@\" --prerelease ;;", create);
         Has("      RELEASE_TARGET: ${{ needs.version.outputs.target }}\n", release);
     }
 
@@ -340,9 +341,9 @@ public sealed class ReleaseWorkflowTests
 
         Has("        continue-on-error: true\n", prune);
         Has("*-*)\n", prune);
-        Has( "if ! TAGS=$(gh release list --limit 1000 --json tagName,isPrerelease", prune);
+        Has("if ! TAGS=$(gh release list --limit 1000 --json tagName,isPrerelease", prune);
         Has("echo \"::warning::Could not list the prereleases; nothing pruned.\"", prune);
-        Has( "| sh .github/scripts/old-prereleases.sh \"$RELEASE_VERSION\"", prune);
+        Has("| env -u GH_TOKEN sh .github/scripts/old-prereleases.sh \"$RELEASE_VERSION\"", prune);
         Has(
             "gh release delete \"$TAG\" --cleanup-tag --yes || echo \"::warning::Could not delete prerelease $TAG\"",
             prune);
@@ -382,7 +383,8 @@ public sealed class ReleaseWorkflowTests
             HasNot("${{", run);
         }
 
-        Assert.Equal(2, Regex.Matches(text, "GH_TOKEN").Count);
+        Assert.Equal(2, Regex.Matches(text, "GH_TOKEN:").Count);
+        Assert.Equal(3, Regex.Matches(text, "GH_TOKEN").Count);
         string release = Jobs(text)["release"];
         foreach (string name in new[] { "Create the GitHub release", "Prune old prereleases" })
         {
