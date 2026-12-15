@@ -16,12 +16,23 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   `CI=true`, so CI fails on a stale lock file; a local restore updates it). `nuget.config` allows nuget.org only.
 - **Test command:** `dotnet test` from the repo root (runs `Verdict.slnx`). Agents run it in the foreground, one run at a time, with a time limit (for .NET, add --blame-hang --blame-hang-timeout 120s); the TestResults/ folder is not committed (keep this note free of backticks: the first backticked text on this line is the command).
 - **Layout:**
-  - `src/Verdict.Core/`: the model and, later, protocol, signing, relay client and output interface. Context
-    references it, so it has **no** PackageReference, FrameworkReference or ProjectReference and references only
-    framework assemblies (checked by `CoreDependencyTests`). No UI, no host code, no file or network access yet.
+  - `src/Verdict.Core/`: the model, the relay client (`Relay/`: `RelayClient`, `RelayOutbox`, `RelayPoller`) and,
+    later, protocol, signing and output interface. Context references it, so it has **no** PackageReference,
+    FrameworkReference or ProjectReference and references only framework assemblies (checked by
+    `CoreDependencyTests`). No UI, no host code, no file access; network access only through an injected
+    `HttpClient` (`System.Net.Http`).
+  - `src/Verdict.Relay/`: the self-hosted mailbox relay (ASP.NET minimal API, SQLite, BouncyCastle Ed25519 in
+    `Ed25519Verifier` only). `public partial class Program` for `WebApplicationFactory`. See docs/relay.md.
   - `src/Verdict.Desktop/`: the desktop entry point (a placeholder `Main` returning 0 until #5).
-  - `tests/Verdict.Core.Tests/`: xUnit tests for Core; `FakeTimeProvider` is the test clock (hand-written, no
-    package), `Requests` builds requests and snapshots their state for "unchanged" checks.
+  - `deploy/relay/`: Dockerfile, compose.yaml, systemd unit, launchd plist, Windows service script and the
+    single-file publish profile (`SingleFile.pubxml`).
+  - `tests/Verdict.Core.Tests/`: xUnit tests for Core (and the relay client, against the real relay in
+    `WebApplicationFactory`); `Requests` builds requests and snapshots their state for "unchanged" checks.
+  - `tests/Verdict.Relay.Tests/`: xUnit tests for the relay; `RelayHost` starts it on a temp folder with the fake
+    clock and a client-IP test middleware.
+  - Test clock: `FakeTimeProvider` from `Microsoft.Extensions.TimeProvider.Testing` in both test projects (fires
+    timers and `Task.Delay(.., timeProvider)` on `Advance`). Waits for background work poll an observable state
+    with a named, bounded limit (`Wait.Until`, `Waits.Until`, 10 s), never a delay.
 - **Style:**
   - File-scoped namespaces, `internal sealed` unless a type must be public (Core's model types are public because
     Context references them).
@@ -45,3 +56,5 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 
 - [Architecture](docs/architecture.md): parts, protocol, relay, trust, lifecycle, outputs, Context integration.
 - [Decision model](docs/model.md): `DecisionRequest` and its types, the decision rules, transitions and refused actions.
+- [Relay](docs/relay.md): the mailbox relay and its client: protocol, endpoints, settings, quotas, retention, backup,
+  install and setups.

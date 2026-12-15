@@ -1,0 +1,302 @@
+using System.Buffers.Text;
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+
+namespace Verdict.Core.Relay;
+
+/// <summary>Talks to one relay (docs/relay.md): posts sealed blobs to a recipient's mailbox, and fetches and deletes
+/// messages of the own mailbox with signed requests. Answers are read up to a size cap and checked against the
+/// relay's schema; nothing else in them is trusted.</summary>
+public sealed class RelayClient
+{
+    /// <summary>The largest blob the relay takes.</summary>
+    public const int MaxBlobBytes = 65536;
+
+    /// <summary>The most messages one fetch returns.</summary>
+    public const int MaxListed = 100;
+
+    /// <summary>The largest answer read: a full list of base64 blobs plus room for ids and times.</summary>
+    public const int MaxResponseBytes = 10 * 1024 * 1024;
+
+    private const int MaxIdLength = 64;
+
+    private readonly HttpClient http;
+    private readonly Uri relayUrl;
+    private readonly IRelaySigner signer;
+    private readonly TimeProvider time;
+    private readonly INonceSource nonces;
+
+    public RelayClient(HttpClient http, Uri relayUrl, IRelaySigner signer, TimeProvider time, INonceSource nonces)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        ArgumentNullException.ThrowIfNull(relayUrl);
+        ArgumentNullException.ThrowIfNull(signer);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(nonces);
+        if (!relayUrl.IsAbsoluteUri || (relayUrl.Scheme != Uri.UriSchemeHttps && relayUrl.Scheme != Uri.UriSchemeHttp))
+        {
+            throw new ArgumentException("The relay URL must be an absolute http or https URL.", nameof(relayUrl));
+        }
+
+        this.http = http;
+        this.relayUrl = relayUrl.AbsoluteUri.EndsWith('/') ? relayUrl : new Uri(relayUrl.AbsoluteUri + "/");
+        this.signer = signer;
+        this.time = time;
+        this.nonces = nonces;
+    }
+
+    /// <summary>The URL of the relay this client talks to (always ending in a slash).</summary>
+    public Uri RelayUrl => relayUrl;
+
+    /// <summary>The mailbox address of a key: base64url without padding.</summary>
+    public static string MailboxOf(byte[] publicKey)
+    {
+        ArgumentNullException.ThrowIfNull(publicKey);
+        if (publicKey.Length != 32)
+        {
+            throw new ArgumentException("A mailbox key has 32 bytes.", nameof(publicKey));
+        }
+
+        return Base64Url.EncodeToString(publicKey);
+    }
+
+    /// <summary>The text a signed request signs (the relay checks the same text).</summary>
+    public static string SignedText(string method, string path, long timestamp, string nonce)
+    {
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"verdict-relay-v1\n{method}\n{path}\n{timestamp}\n{nonce}");
+    }
+
+    /// <summary>Posts a sealed blob to the recipient's mailbox (anonymous). A blob over 65536 bytes or an empty one is
+    /// rejected without a request.</summary>
+    public async Task<RelayPostResult> PostAsync(byte[] recipientKey, byte[] blob, CancellationToken cancel)
+    {
+        ArgumentNullException.ThrowIfNull(blob);
+        string mailbox = MailboxOf(recipientKey);
+        if (blob.Length == 0 || blob.Length > MaxBlobBytes)
+        {
+            return new RelayPostResult(RelayPostOutcome.Rejected, null, null);
+        }
+
+        using HttpRequestMessage request = new(HttpMethod.Post, new Uri(relayUrl, "mailboxes/" + mailbox));
+        request.Content = new ByteArrayContent(blob);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel);
+        }
+        catch (HttpRequestException)
+        {
+            return new RelayPostResult(RelayPostOutcome.Retry, null, null);
+        }
+        catch (TaskCanceledException) when (!cancel.IsCancellationRequested)
+        {
+            return new RelayPostResult(RelayPostOutcome.Retry, null, null);
+        }
+
+        using (response)
+        {
+            int status = (int)response.StatusCode;
+            if (response.StatusCode == HttpStatusCode.Created)
+            {
+                string? id = await ReadPostedIdAsync(response, cancel);
+                return new RelayPostResult(RelayPostOutcome.Delivered, status, id);
+            }
+
+            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge)
+            {
+                return new RelayPostResult(RelayPostOutcome.Rejected, status, null);
+            }
+
+            return new RelayPostResult(RelayPostOutcome.Retry, status, null);
+        }
+    }
+
+    /// <summary>Fetches the oldest messages (at most 100) of the own mailbox with a signed GET.</summary>
+    public async Task<IReadOnlyList<RelayMessage>> FetchAsync(CancellationToken cancel)
+    {
+        string path = "mailboxes/" + MailboxOf(signer.PublicKey);
+        using HttpRequestMessage request = Signed(HttpMethod.Get, path);
+        using HttpResponseMessage response = await SendAsync(request, cancel);
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            throw new RelayException("The relay refused the fetch.");
+        }
+
+        byte[] body = await ReadCappedAsync(response, cancel);
+        return ParseList(body);
+    }
+
+    /// <summary>Deletes one message of the own mailbox with a signed DELETE; false when the relay no longer has
+    /// it.</summary>
+    public async Task<bool> DeleteAsync(string messageId, CancellationToken cancel)
+    {
+        if (!IsId(messageId))
+        {
+            throw new ArgumentException("A message id is base64url text of at most 64 characters.", nameof(messageId));
+        }
+
+        string path = "mailboxes/" + MailboxOf(signer.PublicKey) + "/messages/" + messageId;
+        using HttpRequestMessage request = Signed(HttpMethod.Delete, path);
+        using HttpResponseMessage response = await SendAsync(request, cancel);
+        return response.StatusCode switch
+        {
+            HttpStatusCode.NoContent => true,
+            HttpStatusCode.NotFound => false,
+            _ => throw new RelayException("The relay refused the delete."),
+        };
+    }
+
+    private HttpRequestMessage Signed(HttpMethod method, string relativePath)
+    {
+        Uri url = new(relayUrl, relativePath);
+        long timestamp = time.GetUtcNow().ToUnixTimeSeconds();
+        string nonce = Base64Url.EncodeToString(nonces.Next());
+        string text = SignedText(method.Method, url.AbsolutePath, timestamp, nonce);
+        byte[] signature = signer.Sign(Encoding.UTF8.GetBytes(text));
+        HttpRequestMessage request = new(method, url);
+        request.Headers.Add("X-Verdict-Timestamp", timestamp.ToString(CultureInfo.InvariantCulture));
+        request.Headers.Add("X-Verdict-Nonce", nonce);
+        request.Headers.Add("X-Verdict-Signature", Base64Url.EncodeToString(signature));
+        return request;
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    {
+        try
+        {
+            return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel);
+        }
+        catch (HttpRequestException error)
+        {
+            throw new RelayException("The relay could not be reached.", error);
+        }
+        catch (TaskCanceledException error) when (!cancel.IsCancellationRequested)
+        {
+            throw new RelayException("The relay did not answer in time.", error);
+        }
+    }
+
+    private static async Task<string?> ReadPostedIdAsync(HttpResponseMessage response, CancellationToken cancel)
+    {
+        try
+        {
+            byte[] body = await ReadCappedAsync(response, cancel);
+            using JsonDocument document = JsonDocument.Parse(body);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("id", out JsonElement id)
+                && id.ValueKind == JsonValueKind.String
+                && IsId(id.GetString()))
+            {
+                return id.GetString();
+            }
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        catch (RelayException)
+        {
+            return null;
+        }
+
+        return null;
+    }
+
+    private static async Task<byte[]> ReadCappedAsync(HttpResponseMessage response, CancellationToken cancel)
+    {
+        if (response.Content.Headers.ContentLength > MaxResponseBytes)
+        {
+            throw new RelayException("The relay answer is too large.");
+        }
+
+        await using Stream stream = await response.Content.ReadAsStreamAsync(cancel);
+        using MemoryStream copy = new();
+        byte[] buffer = new byte[81920];
+        while (true)
+        {
+            int read = await stream.ReadAsync(buffer, cancel);
+            if (read == 0)
+            {
+                return copy.ToArray();
+            }
+
+            if (copy.Length + read > MaxResponseBytes)
+            {
+                throw new RelayException("The relay answer is too large.");
+            }
+
+            copy.Write(buffer, 0, read);
+        }
+    }
+
+    private static List<RelayMessage> ParseList(byte[] body)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 4 });
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() > MaxListed)
+            {
+                throw new RelayException("The relay answer does not match its schema.");
+            }
+
+            List<RelayMessage> messages = [];
+            foreach (JsonElement item in root.EnumerateArray())
+            {
+                messages.Add(ParseMessage(item));
+            }
+
+            return messages;
+        }
+        catch (JsonException error)
+        {
+            throw new RelayException("The relay answer is not valid JSON.", error);
+        }
+    }
+
+    private static RelayMessage ParseMessage(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object
+            || !item.TryGetProperty("id", out JsonElement id)
+            || id.ValueKind != JsonValueKind.String
+            || !IsId(id.GetString())
+            || !item.TryGetProperty("receivedAt", out JsonElement receivedAt)
+            || receivedAt.ValueKind != JsonValueKind.String
+            || !receivedAt.TryGetDateTimeOffset(out DateTimeOffset at)
+            || !item.TryGetProperty("blob", out JsonElement blob)
+            || blob.ValueKind != JsonValueKind.String
+            || !blob.TryGetBytesFromBase64(out byte[]? bytes)
+            || bytes.Length == 0
+            || bytes.Length > MaxBlobBytes)
+        {
+            throw new RelayException("The relay answer does not match its schema.");
+        }
+
+        return new RelayMessage(id.GetString()!, at, bytes);
+    }
+
+    private static bool IsId(string? id)
+    {
+        if (string.IsNullOrEmpty(id) || id.Length > MaxIdLength)
+        {
+            return false;
+        }
+
+        foreach (char c in id)
+        {
+            bool ok = c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-' or '_';
+            if (!ok)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}

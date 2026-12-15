@@ -1,0 +1,6 @@
+# Keeps local build output out of the relay image (deploy/relay/Dockerfile).
+**/bin/
+**/obj/
+**/TestResults/
+artifacts/
+.git/

@@ -2,8 +2,10 @@
   <Folder Name="/src/">
     <Project Path="src/Verdict.Core/Verdict.Core.csproj" />
     <Project Path="src/Verdict.Desktop/Verdict.Desktop.csproj" />
+    <Project Path="src/Verdict.Relay/Verdict.Relay.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Verdict.Core.Tests/Verdict.Core.Tests.csproj" />
+    <Project Path="tests/Verdict.Relay.Tests/Verdict.Relay.Tests.csproj" />
   </Folder>
 </Solution>

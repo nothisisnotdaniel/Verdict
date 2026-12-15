@@ -480,3 +480,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Verdict: the relay publish profile lives in deploy/relay/ and is committed.
+!deploy/relay/SingleFile.pubxml

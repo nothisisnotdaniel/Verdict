@@ -1,0 +1,196 @@
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Options;
+
+namespace Verdict.Relay;
+
+/// <summary>The mailbox API (docs/relay.md, "Endpoints"). Error bodies are fixed texts; blobs are never parsed or
+/// logged.</summary>
+internal static class MailboxEndpoints
+{
+    public const int MaxListed = 100;
+    public const string Unauthorized = "unauthorized";
+
+    public static void Map(WebApplication app)
+    {
+        app.MapGet("/health", () => Results.Text("ok"));
+        app.MapPost("/mailboxes/{key}", PostAsync);
+        app.MapGet("/mailboxes/{key}", List);
+        app.MapDelete("/mailboxes/{key}/messages/{id}", Delete);
+    }
+
+    /// <summary>Counts every mailbox request against the client's per-minute limit.</summary>
+    public static async Task LimitAsync(HttpContext context, RequestDelegate next)
+    {
+        if (context.Request.Path.StartsWithSegments("/mailboxes", StringComparison.Ordinal))
+        {
+            ClientRateLimiter limiter = context.RequestServices.GetRequiredService<ClientRateLimiter>();
+            if (!limiter.TryAcquire(limiter.ClientOf(context)))
+            {
+                await Results.Text("too many requests", statusCode: StatusCodes.Status429TooManyRequests)
+                    .ExecuteAsync(context);
+                return;
+            }
+        }
+
+        await next(context);
+    }
+
+    private static async Task<IResult> PostAsync(
+        string key,
+        HttpContext context,
+        IMailboxStore store,
+        TimeProvider time,
+        IOptions<RelayOptions> settings)
+    {
+        RelayOptions options = settings.Value;
+        if (!MailboxKey.TryParse(key, out _))
+        {
+            return Results.Text("bad request", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        long? declared = context.Request.ContentLength;
+        if (declared > options.MaxBlobBytes)
+        {
+            return Results.Text("too large", statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+
+        DateTimeOffset now = time.GetUtcNow();
+        DateTimeOffset notBefore = now - options.Retention;
+        MailboxUsage usage = store.Usage(key, notBefore);
+        if (usage.Messages >= options.MailboxMaxMessages
+            || usage.Bytes + Math.Max(1, declared ?? 1) > options.MailboxMaxBytes)
+        {
+            return Results.Text("mailbox full", statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
+        IHttpMaxRequestBodySizeFeature? limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (limit is not null && !limit.IsReadOnly)
+        {
+            limit.MaxRequestBodySize = options.MaxBlobBytes;
+        }
+
+        byte[]? blob = await ReadAtMostAsync(context.Request.Body, options.MaxBlobBytes, context.RequestAborted);
+        if (blob is null)
+        {
+            return Results.Text("too large", statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+
+        if (blob.Length == 0)
+        {
+            return Results.Text("bad request", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        StoredMessage? stored = store.TryAdd(
+            key,
+            blob,
+            now,
+            notBefore,
+            options.MailboxMaxMessages,
+            options.MailboxMaxBytes);
+        if (stored is null)
+        {
+            return Results.Text("mailbox full", statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
+        return Results.Json(new PostResponse(stored.Id), statusCode: StatusCodes.Status201Created);
+    }
+
+    private static IResult List(
+        string key,
+        HttpContext context,
+        IMailboxStore store,
+        RequestAuthenticator authenticator,
+        TimeProvider time,
+        IOptions<RelayOptions> settings)
+    {
+        if (!MailboxKey.TryParse(key, out byte[] publicKey))
+        {
+            return Results.Text("bad request", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (!authenticator.IsAuthorized(context.Request, key, publicKey))
+        {
+            return Results.Text(Unauthorized, statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        DateTimeOffset notBefore = time.GetUtcNow() - settings.Value.Retention;
+        List<ListedMessage> listed = store.List(key, notBefore, MaxListed)
+            .Select(message => new ListedMessage(message.Id, message.ReceivedAt, Convert.ToBase64String(message.Blob)))
+            .ToList();
+        return Results.Json(listed);
+    }
+
+    private static IResult Delete(
+        string key,
+        string id,
+        HttpContext context,
+        IMailboxStore store,
+        RequestAuthenticator authenticator)
+    {
+        if (!MailboxKey.TryParse(key, out byte[] publicKey))
+        {
+            return Results.Text("bad request", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (!authenticator.IsAuthorized(context.Request, key, publicKey))
+        {
+            return Results.Text(Unauthorized, statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        return store.Delete(key, id)
+            ? Results.NoContent()
+            : Results.Text("not found", statusCode: StatusCodes.Status404NotFound);
+    }
+
+    /// <summary>Reads the body up to <paramref name="max"/> bytes; null when it is longer.</summary>
+    private static async Task<byte[]?> ReadAtMostAsync(Stream body, int max, CancellationToken cancel)
+    {
+        byte[] buffer = new byte[max + 1];
+        int total = 0;
+        try
+        {
+            while (total < buffer.Length)
+            {
+                int read = await body.ReadAsync(buffer.AsMemory(total), cancel);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                total += read;
+            }
+        }
+        catch (BadHttpRequestException error) when (error.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return null;
+        }
+
+        return total > max ? null : buffer[..total];
+    }
+
+    private sealed class PostResponse
+    {
+        public PostResponse(string id)
+        {
+            Id = id;
+        }
+
+        public string Id { get; }
+    }
+
+    private sealed class ListedMessage
+    {
+        public ListedMessage(string id, DateTimeOffset receivedAt, string blob)
+        {
+            Id = id;
+            ReceivedAt = receivedAt;
+            Blob = blob;
+        }
+
+        public string Id { get; }
+
+        public DateTimeOffset ReceivedAt { get; }
+
+        public string Blob { get; }
+    }
+}

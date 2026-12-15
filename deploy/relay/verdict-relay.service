@@ -1,0 +1,27 @@
+# systemd unit for the Verdict relay (docs/relay.md, "Install"). Copy the single-file executable and
+# appsettings.json to /opt/verdict-relay/, then:
+#   sudo useradd --system --home /var/lib/verdict-relay verdict-relay
+#   sudo cp verdict-relay.service /etc/systemd/system/ && sudo systemctl enable --now verdict-relay
+[Unit]
+Description=Verdict relay (mailbox for sealed messages)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=verdict-relay
+WorkingDirectory=/opt/verdict-relay
+ExecStart=/opt/verdict-relay/verdict-relay
+Environment=Relay__DataFolder=/var/lib/verdict-relay
+Environment=Relay__BackupFolder=/var/lib/verdict-relay/backups
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/verdict-relay/.bundle
+StateDirectory=verdict-relay
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
