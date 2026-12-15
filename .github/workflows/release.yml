@@ -237,9 +237,10 @@ jobs:
       - name: Test
         run: dotnet test --no-build --blame-hang --blame-hang-timeout 120s
 
-  # The build jobs restore with -p:RestoreLockedMode=false: the committed lock files hold no runtime identifier, so
-  # a locked restore for -r <rid> fails with NU1004. The tests job of the same OS restored in locked mode from the
-  # same commit before, so a stale lock file still fails the run before any build.
+  # The build jobs restore in locked mode, then publish with --no-restore: the lock files of Verdict.Desktop and
+  # Verdict.Relay hold every release runtime identifier (<RuntimeIdentifiers> in each project), so a lock file that
+  # doesn't match fails the restore. A publish never restores, because a restore with -r <rid> would leave the
+  # locked set of runtime identifiers (NU1004).
   # MSBuild reads every environment variable as a property, ignoring case, so the names are RELEASE_VERSION and
   # RELEASE_TARGET, which match no MSBuild property (VERSION would become $(Version)).
   build-macos:
@@ -270,19 +271,25 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Restore (locked)
+        run: |
+          set -eu
+          dotnet restore src/Verdict.Desktop --locked-mode --force
+          dotnet restore src/Verdict.Relay --locked-mode --force
+
       - name: Build the desktop app
         run: |
           set -eu
           NAME="verdict-$RELEASE_VERSION-osx-arm64"
           mkdir -p "$RUNNER_TEMP/pack" dist
-          dotnet publish src/Verdict.Desktop -c Release -r osx-arm64 --self-contained -p:Version="$RELEASE_VERSION" -p:RestoreLockedMode=false -o "$RUNNER_TEMP/pack/$NAME"
+          dotnet publish src/Verdict.Desktop --no-restore -c Release -r osx-arm64 --self-contained -p:Version="$RELEASE_VERSION" -o "$RUNNER_TEMP/pack/$NAME"
           tar -czf "dist/$NAME.tar.gz" -C "$RUNNER_TEMP/pack" "$NAME"
 
       - name: Build the relay
         run: |
           set -eu
           NAME="verdict-relay-$RELEASE_VERSION-osx-arm64"
-          dotnet publish src/Verdict.Relay -r osx-arm64 -p:Version="$RELEASE_VERSION" -p:RestoreLockedMode=false -p:PublishProfileFullPath="$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml"
+          dotnet publish src/Verdict.Relay --no-restore -r osx-arm64 -p:Version="$RELEASE_VERSION" -p:PublishProfileFullPath="$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml"
           mkdir -p "$RUNNER_TEMP/relay/$NAME"
           cp artifacts/relay/osx-arm64/verdict-relay artifacts/relay/osx-arm64/appsettings.json "$RUNNER_TEMP/relay/$NAME/"
           if [ ! -x "$RUNNER_TEMP/relay/$NAME/verdict-relay" ]; then
@@ -339,20 +346,26 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Restore (locked)
+        run: |
+          set -eu
+          dotnet restore src/Verdict.Desktop --locked-mode --force
+          dotnet restore src/Verdict.Relay --locked-mode --force
+
       # 7z (on every Windows runner) makes the ZIP files; each holds one top folder of its own name.
       - name: Build the desktop app
         run: |
           set -eu
           NAME="verdict-$RELEASE_VERSION-win-x64"
           mkdir -p pack dist
-          dotnet publish src/Verdict.Desktop -c Release -r win-x64 --self-contained -p:Version="$RELEASE_VERSION" -p:RestoreLockedMode=false -o "pack/$NAME"
+          dotnet publish src/Verdict.Desktop --no-restore -c Release -r win-x64 --self-contained -p:Version="$RELEASE_VERSION" -o "pack/$NAME"
           (cd pack && 7z a -tzip -bd "../dist/$NAME.zip" "$NAME" > /dev/null)
 
       - name: Build the relay
         run: |
           set -eu
           NAME="verdict-relay-$RELEASE_VERSION-win-x64"
-          dotnet publish src/Verdict.Relay -r win-x64 -p:Version="$RELEASE_VERSION" -p:RestoreLockedMode=false -p:PublishProfileFullPath="$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml"
+          dotnet publish src/Verdict.Relay --no-restore -r win-x64 -p:Version="$RELEASE_VERSION" -p:PublishProfileFullPath="$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml"
           mkdir -p "relay/$NAME"
           cp artifacts/relay/win-x64/verdict-relay.exe artifacts/relay/win-x64/appsettings.json "relay/$NAME/"
           (cd relay && 7z a -tzip -bd "../dist/$NAME.zip" "$NAME" > /dev/null)
@@ -401,13 +414,16 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Restore (locked)
+        run: dotnet restore src/Verdict.Relay --locked-mode --force
+
       - name: Build the relay
         run: |
           set -eu
           mkdir -p dist
           for RID in linux-x64 linux-arm64; do
             NAME="verdict-relay-$RELEASE_VERSION-$RID"
-            dotnet publish src/Verdict.Relay -r "$RID" -p:Version="$RELEASE_VERSION" -p:RestoreLockedMode=false -p:PublishProfileFullPath="$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml"
+            dotnet publish src/Verdict.Relay --no-restore -r "$RID" -p:Version="$RELEASE_VERSION" -p:PublishProfileFullPath="$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml"
             mkdir -p "$RUNNER_TEMP/relay/$NAME"
             cp "artifacts/relay/$RID/verdict-relay" "artifacts/relay/$RID/appsettings.json" "$RUNNER_TEMP/relay/$NAME/"
             if [ ! -x "$RUNNER_TEMP/relay/$NAME/verdict-relay" ]; then

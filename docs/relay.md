@@ -82,9 +82,10 @@ the limit is refused at once, a chunked body is read at most to the limit plus o
 
 ## Install
 
-- **Single file** (any OS): from the repo root,
-  `dotnet publish src/Verdict.Relay -r <runtime> -p:PublishProfileFullPath="$PWD/deploy/relay/SingleFile.pubxml"`
-  (`<runtime>` = `osx-arm64`, `linux-x64`, `linux-arm64`, `win-x64`, ...). The self-contained executable, with
+- **Single file** (any OS): from the repo root, `dotnet restore src/Verdict.Relay`, then
+  `dotnet publish src/Verdict.Relay --no-restore -r <runtime> -p:PublishProfileFullPath="$PWD/deploy/relay/SingleFile.pubxml"`
+  (`<runtime>` = `osx-arm64`, `linux-x64`, `linux-arm64`, `win-x64`, the runtimes in `<RuntimeIdentifiers>` of
+  `Verdict.Relay.csproj`; a publish that restores with `-r` would rewrite `packages.lock.json` for that one runtime). The self-contained executable, with
   SQLite's native library inside, lands in `artifacts/relay/<runtime>/` with `appsettings.json`.
 - **Linux**: `deploy/relay/verdict-relay.service` (systemd, `Type=notify` through `UseSystemd()`).
 - **Mac**: `deploy/relay/com.verdict.relay.plist` (launchd LaunchDaemon: runs at boot without a login, restarts

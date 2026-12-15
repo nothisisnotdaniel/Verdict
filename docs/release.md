@@ -55,9 +55,12 @@ Everything is built with `-p:Version=<v>`; the relay with
 `-p:PublishProfileFullPath=$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml` (single-file, self-contained, see
 [relay.md](relay.md)). The desktop app is still the #5 placeholder and ships as its publish output.
 
-The build jobs restore with `-p:RestoreLockedMode=false`: the committed `packages.lock.json` files hold no runtime
-identifier, so a locked restore for `-r <rid>` fails with NU1004. The tests job of the same OS restored the same commit
-in locked mode first, so a stale lock file still fails the run before any build.
+Each build job first restores `src/Verdict.Desktop` and `src/Verdict.Relay` (only the relay on Linux) with
+`--locked-mode --force`, then publishes with `--no-restore`. `<RuntimeIdentifiers>` in `Verdict.Desktop.csproj`
+(`osx-arm64;win-x64`) and `Verdict.Relay.csproj` (`osx-arm64;win-x64;linux-x64;linux-arm64`) puts every release
+runtime into the committed `packages.lock.json` files, so a stale lock file fails the restore. A publish never restores:
+a restore with `-r <rid>` narrows the runtimes to that one and no longer matches the lock file (NU1004). A new release
+runtime goes into `<RuntimeIdentifiers>` first, then a local `dotnet restore` updates the lock file to commit.
 
 ## Versions
 

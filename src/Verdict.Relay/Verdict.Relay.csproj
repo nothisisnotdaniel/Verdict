@@ -5,6 +5,7 @@
     <RootNamespace>Verdict.Relay</RootNamespace>
     <AssemblyName>verdict-relay</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <RuntimeIdentifiers>osx-arm64;win-x64;linux-x64;linux-arm64</RuntimeIdentifiers>
   </PropertyGroup>
 
   <!-- Packages and why (spec 680): SQLite storage, Ed25519 (which .NET lacks), systemd and Windows service hosting. -->

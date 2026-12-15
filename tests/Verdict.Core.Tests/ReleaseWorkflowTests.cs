@@ -164,11 +164,13 @@ public sealed class ReleaseWorkflowTests
 
         string macos = jobs["build-macos"];
         Has("\n    runs-on: macos-15\n", macos);
-        Has("dotnet publish src/Verdict.Desktop -c Release -r osx-arm64 --self-contained " + Version, macos);
+        Has(
+            "dotnet publish src/Verdict.Desktop --no-restore -c Release -r osx-arm64 --self-contained " + Version,
+            macos);
         Has("NAME=\"verdict-$RELEASE_VERSION-osx-arm64\"", macos);
         Has("-o \"$RUNNER_TEMP/pack/$NAME\"", macos);
         Has("tar -czf \"dist/$NAME.tar.gz\" -C \"$RUNNER_TEMP/pack\" \"$NAME\"", macos);
-        Has("dotnet publish src/Verdict.Relay -r osx-arm64 " + Version, macos);
+        Has("dotnet publish src/Verdict.Relay --no-restore -r osx-arm64 " + Version, macos);
         Has("NAME=\"verdict-relay-$RELEASE_VERSION-osx-arm64\"", macos);
         Has(
             "cp artifacts/relay/osx-arm64/verdict-relay artifacts/relay/osx-arm64/appsettings.json "
@@ -180,9 +182,11 @@ public sealed class ReleaseWorkflowTests
 
         string windows = jobs["build-windows"];
         Has("\n    runs-on: windows-latest\n", windows);
-        Has("dotnet publish src/Verdict.Desktop -c Release -r win-x64 --self-contained " + Version, windows);
+        Has(
+            "dotnet publish src/Verdict.Desktop --no-restore -c Release -r win-x64 --self-contained " + Version,
+            windows);
         Has("NAME=\"verdict-$RELEASE_VERSION-win-x64\"", windows);
-        Has("dotnet publish src/Verdict.Relay -r win-x64 " + Version, windows);
+        Has("dotnet publish src/Verdict.Relay --no-restore -r win-x64 " + Version, windows);
         Has("NAME=\"verdict-relay-$RELEASE_VERSION-win-x64\"", windows);
         Has(
             "cp artifacts/relay/win-x64/verdict-relay.exe artifacts/relay/win-x64/appsettings.json \"relay/$NAME/\"",
@@ -195,7 +199,7 @@ public sealed class ReleaseWorkflowTests
         Has("\n    runs-on: ubuntu-24.04\n", linux);
         Has("for RID in linux-x64 linux-arm64; do", linux);
         Has("NAME=\"verdict-relay-$RELEASE_VERSION-$RID\"", linux);
-        Has("dotnet publish src/Verdict.Relay -r \"$RID\" " + Version, linux);
+        Has("dotnet publish src/Verdict.Relay --no-restore -r \"$RID\" " + Version, linux);
         Has(
             "cp \"artifacts/relay/$RID/verdict-relay\" \"artifacts/relay/$RID/appsettings.json\" "
             + "\"$RUNNER_TEMP/relay/$NAME/\"",
@@ -219,6 +223,65 @@ public sealed class ReleaseWorkflowTests
         // The relay tarballs keep the exec bit: the build checks it before it packs.
         Has("if [ ! -x \"$RUNNER_TEMP/relay/$NAME/verdict-relay\" ]; then", macos);
         Has("if [ ! -x \"$RUNNER_TEMP/relay/$NAME/verdict-relay\" ]; then", linux);
+    }
+
+    [Fact]
+    public void BuildJobsRestoreInLockedModeAndPublishWithoutRestoring()
+    {
+        string text = Text();
+        Dictionary<string, string> jobs = Jobs(text);
+
+        // An unlocked restore anywhere would let a stale lock file through.
+        HasNot("RestoreLockedMode", text);
+        string[] commands = RunBlocks(text)
+            .SelectMany(block => block.Split('\n'))
+            .Select(line => line.Trim())
+            .Where(line => line.StartsWith("dotnet ", StringComparison.Ordinal))
+            .ToArray();
+        string[] restores = commands
+            .Where(line => line.StartsWith("dotnet restore", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(8, restores.Length);
+        Assert.All(restores, line => Assert.Contains(" --locked-mode", line, StringComparison.Ordinal));
+        string[] publishes = commands
+            .Where(line => line.StartsWith("dotnet publish", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(5, publishes.Length);
+        Assert.All(publishes, line => Assert.Contains(" --no-restore ", line, StringComparison.Ordinal));
+        Assert.All(
+            commands.Where(line => line.StartsWith("dotnet build", StringComparison.Ordinal)),
+            line => Assert.Contains(" --no-restore", line, StringComparison.Ordinal));
+
+        string both = "          set -eu\n"
+            + "          dotnet restore src/Verdict.Desktop --locked-mode --force\n"
+            + "          dotnet restore src/Verdict.Relay --locked-mode --force\n";
+        Has(both, Step(jobs["build-macos"], "Restore (locked)"));
+        Has(both, Step(jobs["build-windows"], "Restore (locked)"));
+        Has(
+            "        run: dotnet restore src/Verdict.Relay --locked-mode --force\n",
+            Step(jobs["build-linux"], "Restore (locked)"));
+        foreach (string name in new[] { "build-macos", "build-windows", "build-linux" })
+        {
+            string job = jobs[name];
+            int restore = job.IndexOf("      - name: Restore (locked)\n", StringComparison.Ordinal);
+            int publish = job.IndexOf("dotnet publish", StringComparison.Ordinal);
+            Assert.True(restore >= 0 && restore < publish, $"{name}: the locked restore must come before any publish");
+        }
+    }
+
+    [Theory]
+    [InlineData("Verdict.Desktop", "osx-arm64;win-x64")]
+    [InlineData("Verdict.Relay", "osx-arm64;win-x64;linux-x64;linux-arm64")]
+    public void LockFilesHoldEveryReleaseRuntimeIdentifier(string project, string identifiers)
+    {
+        string csproj = RepoFiles.ReadText("src", project, project + ".csproj");
+        Has("<RuntimeIdentifiers>" + identifiers + "</RuntimeIdentifiers>", csproj);
+
+        string lockFile = RepoFiles.ReadText("src", project, "packages.lock.json");
+        foreach (string identifier in identifiers.Split(';'))
+        {
+            Has("\"net10.0/" + identifier + "\": {", lockFile);
+        }
     }
 
     [Fact]
