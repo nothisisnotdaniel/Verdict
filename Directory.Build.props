@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <!-- Every project builds for .NET 10 with nullable reference types and implicit usings. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- .editorconfig style rules show in the build, and every warning fails it: builds stay at 0 warnings. -->
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Every project writes and commits a packages.lock.json (direct and transitive packages, pinned by content hash). -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- On GitHub Actions (CI=true) restore fails when a lock file doesn't match; local restores update the lock files. -->
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+</Project>

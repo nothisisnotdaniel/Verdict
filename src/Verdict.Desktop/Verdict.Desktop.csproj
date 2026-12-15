@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Placeholder entry point; Photino.Blazor arrives with backlog item #5. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Verdict.Desktop</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Verdict.Core\Verdict.Core.csproj" />
+  </ItemGroup>
+
+</Project>

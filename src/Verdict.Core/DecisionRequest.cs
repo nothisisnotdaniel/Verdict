@@ -1,0 +1,383 @@
+namespace Verdict.Core;
+
+/// <summary>
+/// A question that needs deciding, with its lifecycle draft -> open -> decided | undecided | withdrawn.
+/// Every refused action throws <see cref="DecisionException"/> and leaves the request unchanged. Text (question,
+/// context, options, comments, reasons) is stored as given and never interpreted. The rules, transitions and refused
+/// actions are described in docs/model.md.
+/// </summary>
+public sealed class DecisionRequest
+{
+    private readonly TimeProvider time;
+    private readonly List<Comment> comments = [];
+    private readonly List<Verdict> verdicts = [];
+    private IReadOnlyList<DecisionOption> options = [];
+    private IReadOnlyList<ParticipantId> deciders = [];
+    private IReadOnlyList<ParticipantId> consulted = [];
+
+    public DecisionRequest(string id, ParticipantId asker, TimeProvider time)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentNullException.ThrowIfNull(asker);
+        ArgumentNullException.ThrowIfNull(time);
+        Id = id;
+        Asker = asker;
+        this.time = time;
+    }
+
+    public string Id { get; }
+
+    public ParticipantId Asker { get; }
+
+    public RequestStatus Status { get; private set; } = RequestStatus.Draft;
+
+    public string Question { get; private set; } = "";
+
+    public string Context { get; private set; } = "";
+
+    public IReadOnlyList<DecisionOption> Options => options;
+
+    /// <summary>The id of the recommended option, or null for none.</summary>
+    public string? Recommendation { get; private set; }
+
+    public IReadOnlyList<ParticipantId> Deciders => deciders;
+
+    public IReadOnlyList<ParticipantId> Consulted => consulted;
+
+    public DecisionRule Rule { get; private set; } = DecisionRule.SingleOwner;
+
+    public DateTimeOffset? Deadline { get; private set; }
+
+    public DeadlineOutcome DeadlineOutcome { get; private set; } = DeadlineOutcome.CloseUndecided;
+
+    public IReadOnlyList<Comment> Comments => comments.AsReadOnly();
+
+    /// <summary>The current verdict of each decider who gave one (a later verdict replaces an earlier one).</summary>
+    public IReadOnlyList<Verdict> Verdicts => verdicts.AsReadOnly();
+
+    /// <summary>The chosen option once <see cref="RequestStatus.Decided"/>, otherwise null.</summary>
+    public DecisionOption? DecidedOption { get; private set; }
+
+    /// <summary>When the request was decided (from the <see cref="TimeProvider"/>), otherwise null.</summary>
+    public DateTimeOffset? DecidedAt { get; private set; }
+
+    public void SetQuestion(string question)
+    {
+        ArgumentNullException.ThrowIfNull(question);
+        RequireDraft();
+        Question = question;
+    }
+
+    public void SetContext(string context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        RequireDraft();
+        Context = context;
+    }
+
+    /// <summary>
+    /// Replaces the options. Option ids must be unique (ordinal); titles are checked by <see cref="Open"/>.
+    /// </summary>
+    public void SetOptions(IEnumerable<DecisionOption> newOptions)
+    {
+        ArgumentNullException.ThrowIfNull(newOptions);
+        DecisionOption[] copy = newOptions.ToArray();
+        if (copy.Any(option => option is null))
+        {
+            throw new ArgumentException("An option is null.", nameof(newOptions));
+        }
+
+        RequireDraft();
+        if (copy.Select(option => option.Id).Distinct(StringComparer.Ordinal).Count() != copy.Length)
+        {
+            throw new DecisionException("Option ids must be unique.");
+        }
+
+        options = Array.AsReadOnly(copy);
+    }
+
+    /// <summary>
+    /// Sets the recommended option id, or clears it with null. <see cref="Open"/> checks that it exists.
+    /// </summary>
+    public void SetRecommendation(string? optionId)
+    {
+        RequireDraft();
+        Recommendation = optionId;
+    }
+
+    public void SetDeciders(IEnumerable<ParticipantId> newDeciders)
+    {
+        ParticipantId[] copy = CopyParticipants(newDeciders, nameof(newDeciders));
+        RequireDraft();
+        deciders = Array.AsReadOnly(copy);
+    }
+
+    public void SetConsulted(IEnumerable<ParticipantId> newConsulted)
+    {
+        ParticipantId[] copy = CopyParticipants(newConsulted, nameof(newConsulted));
+        RequireDraft();
+        consulted = Array.AsReadOnly(copy);
+    }
+
+    public void SetRule(DecisionRule rule)
+    {
+        if (!Enum.IsDefined(rule))
+        {
+            throw new ArgumentOutOfRangeException(nameof(rule));
+        }
+
+        RequireDraft();
+        Rule = rule;
+    }
+
+    /// <summary>
+    /// Sets the deadline, or clears it with null. <see cref="Open"/> checks that it lies in the future.
+    /// </summary>
+    public void SetDeadline(DateTimeOffset? deadline)
+    {
+        RequireDraft();
+        Deadline = deadline;
+    }
+
+    public void SetDeadlineOutcome(DeadlineOutcome outcome)
+    {
+        if (!Enum.IsDefined(outcome))
+        {
+            throw new ArgumentOutOfRangeException(nameof(outcome));
+        }
+
+        RequireDraft();
+        DeadlineOutcome = outcome;
+    }
+
+    /// <summary>
+    /// Moves a valid draft to <see cref="RequestStatus.Open"/>; throws naming the first failed condition.
+    /// </summary>
+    public void Open(DateTimeOffset now)
+    {
+        RequireDraft();
+        string? failure = FindOpenFailure(now);
+        if (failure is not null)
+        {
+            throw new DecisionException(failure);
+        }
+
+        Status = RequestStatus.Open;
+    }
+
+    /// <summary>Moves a draft or open request to <see cref="RequestStatus.Withdrawn"/>.</summary>
+    public void Withdraw()
+    {
+        if (Status != RequestStatus.Draft && Status != RequestStatus.Open)
+        {
+            throw new DecisionException("Only a draft or open request can be withdrawn.");
+        }
+
+        Status = RequestStatus.Withdrawn;
+    }
+
+    /// <summary>Adds a comment from the asker, a decider or a consulted person while the request is open.</summary>
+    public void AddComment(ParticipantId author, string text)
+    {
+        ArgumentNullException.ThrowIfNull(author);
+        RequireOpen();
+        if (!IsParticipant(author))
+        {
+            throw new DecisionException("Only the asker, a decider or a consulted person can comment.");
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new DecisionException("A comment needs text.");
+        }
+
+        comments.Add(new Comment(author, time.GetUtcNow(), text));
+    }
+
+    /// <summary>
+    /// Records a decider's verdict (replacing their earlier one) while the request is open, then applies the rule.
+    /// </summary>
+    public void GiveVerdict(ParticipantId decider, string optionId, string? reason = null)
+    {
+        ArgumentNullException.ThrowIfNull(decider);
+        ArgumentNullException.ThrowIfNull(optionId);
+        RequireOpen();
+        if (!deciders.Contains(decider))
+        {
+            throw new DecisionException("Only a decider can give a verdict.");
+        }
+
+        DecisionOption? option = FindOption(optionId);
+        if (option is null)
+        {
+            throw new DecisionException("The verdict names an unknown option.");
+        }
+
+        DateTimeOffset now = time.GetUtcNow();
+        if (Rule == DecisionRule.ConsultThenOwner && !ConsultRoundDone(now))
+        {
+            throw new DecisionException(
+                "The owner can decide only after every consulted person has commented or the deadline has passed.");
+        }
+
+        verdicts.RemoveAll(verdict => verdict.Decider == decider);
+        verdicts.Add(new Verdict(decider, optionId, now, reason));
+        DecisionOption? chosen = ChosenOption();
+        if (chosen is not null)
+        {
+            Status = RequestStatus.Decided;
+            DecidedOption = chosen;
+            DecidedAt = now;
+        }
+    }
+
+    /// <summary>
+    /// Closes an open request as <see cref="RequestStatus.Undecided"/> when its deadline is at or before
+    /// <paramref name="now"/> and the outcome is <see cref="DeadlineOutcome.CloseUndecided"/>; otherwise it stays open.
+    /// </summary>
+    public void CheckDeadline(DateTimeOffset now)
+    {
+        RequireOpen();
+        if (Deadline is { } deadline && deadline <= now && DeadlineOutcome == DeadlineOutcome.CloseUndecided)
+        {
+            Status = RequestStatus.Undecided;
+        }
+    }
+
+    private static ParticipantId[] CopyParticipants(IEnumerable<ParticipantId> participants, string name)
+    {
+        ArgumentNullException.ThrowIfNull(participants, name);
+        ParticipantId[] copy = participants.ToArray();
+        if (copy.Any(participant => participant is null))
+        {
+            throw new ArgumentException("A participant is null.", name);
+        }
+
+        return copy;
+    }
+
+    private void RequireDraft()
+    {
+        if (Status != RequestStatus.Draft)
+        {
+            throw new DecisionException("The request can be changed only while it is a draft.");
+        }
+    }
+
+    private void RequireOpen()
+    {
+        if (Status != RequestStatus.Open)
+        {
+            throw new DecisionException("The request is not open.");
+        }
+    }
+
+    private string? FindOpenFailure(DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(Question))
+        {
+            return "The question is blank.";
+        }
+
+        if (options.Count < 2)
+        {
+            return "A request needs at least two options.";
+        }
+
+        if (options.Any(option => string.IsNullOrWhiteSpace(option.Title)))
+        {
+            return "Every option needs a title.";
+        }
+
+        int uniqueTitles = options
+            .Select(option => option.Title.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+        if (uniqueTitles != options.Count)
+        {
+            return "Option titles must be unique.";
+        }
+
+        if (Recommendation is not null && FindOption(Recommendation) is null)
+        {
+            return "The recommendation is not one of the options.";
+        }
+
+        if (deciders.Count == 0)
+        {
+            return "A request needs at least one decider.";
+        }
+
+        if (deciders.Distinct().Count() != deciders.Count)
+        {
+            return "Deciders must be unique.";
+        }
+
+        if (deciders.Any(decider => consulted.Contains(decider)))
+        {
+            return "No one can be both decider and consulted.";
+        }
+
+        if ((Rule == DecisionRule.SingleOwner || Rule == DecisionRule.ConsultThenOwner) && deciders.Count != 1)
+        {
+            return "This rule needs exactly one decider.";
+        }
+
+        if (Rule == DecisionRule.ConsultThenOwner && consulted.Count == 0)
+        {
+            return "Consult-then-owner needs at least one consulted person.";
+        }
+
+        if (Deadline is { } deadline && deadline <= now)
+        {
+            return "The deadline must be in the future.";
+        }
+
+        return null;
+    }
+
+    private bool IsParticipant(ParticipantId participant)
+    {
+        return participant == Asker || deciders.Contains(participant) || consulted.Contains(participant);
+    }
+
+    private DecisionOption? FindOption(string optionId)
+    {
+        return options.FirstOrDefault(option => string.Equals(option.Id, optionId, StringComparison.Ordinal));
+    }
+
+    private bool ConsultRoundDone(DateTimeOffset now)
+    {
+        if (Deadline is { } deadline && deadline <= now)
+        {
+            return true;
+        }
+
+        return consulted.All(person => comments.Any(comment => comment.Author == person));
+    }
+
+    private DecisionOption? ChosenOption()
+    {
+        switch (Rule)
+        {
+            case DecisionRule.SingleOwner:
+            case DecisionRule.ConsultThenOwner:
+                return FindOption(verdicts[^1].OptionId);
+            case DecisionRule.AllAgree:
+                if (verdicts.Count == deciders.Count
+                    && verdicts.Select(verdict => verdict.OptionId).Distinct(StringComparer.Ordinal).Count() == 1)
+                {
+                    return FindOption(verdicts[0].OptionId);
+                }
+
+                return null;
+            case DecisionRule.Majority:
+                IGrouping<string, Verdict>? leader = verdicts
+                    .GroupBy(verdict => verdict.OptionId, StringComparer.Ordinal)
+                    .FirstOrDefault(group => group.Count() * 2 > deciders.Count);
+                return leader is null ? null : FindOption(leader.Key);
+            default:
+                throw new InvalidOperationException("Unknown decision rule.");
+        }
+    }
+}
