@@ -85,6 +85,8 @@ internal sealed class LoopbackHttpServer : IAsyncDisposable
             Interlocked.Increment(ref connections);
             using (client)
             {
+                // A read or write cancelled by DisposeAsync throws OperationCanceledException out of this loop on
+                // purpose: it ends the loop, and DisposeAsync swallows it.
                 try
                 {
                     await ServeAsync(client.GetStream());
