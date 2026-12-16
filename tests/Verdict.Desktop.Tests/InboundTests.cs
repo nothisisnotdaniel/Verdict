@@ -682,12 +682,14 @@ public sealed class InboundShareTests : IDisposable
         Assert.Equal(2, alice.Inbox.Count);
     }
 
-    // AC-5 (closing): with Bob already over his share (limit below his bytes), his update deciding the request is
-    // taken: a peer over its share can still close its requests.
+    // AC-5 (closing): with Bob already over his share (limit below his bytes), his update deciding an open request is
+    // taken and saved: a peer over its share can still close its requests. With the byte budget below the change,
+    // the same kind of closing update is dropped with StoreFull.
     [Fact]
     public async Task Update_ClosingOverShare_Taken()
     {
         string key = await AskAsync(bob, alice);
+        string other = await AskAsync(bob, alice);
         ReopenAlice(new InboundCaps { BytesPerAsker = ShareOf(bob) - 1 });
 
         Assert.Null(alice.GiveVerdict(key, "o1", null));
@@ -695,6 +697,24 @@ public sealed class InboundShareTests : IDisposable
 
         Assert.Equal(RequestStatus.Decided, alice.Find(key)!.Status);
         Assert.Equal(0, alice.RefusedCount);
+        Assert.Equal(RequestStatus.Decided, new RequestStore(net.FolderOf("Alice")).Load()
+            .Single(stored => stored.Record.Id == alice.Find(key)!.Id).Record.Status);
+
+        string file = Path.Combine(net.FolderOf("Alice"), RequestStore.FileName);
+        // Another random seed, so Alice's new outbox ids do not repeat those of her first verdict.
+        alice = net.Reopen(
+            alice, 5, new InboundCaps { BytesPerAsker = ShareOf(bob) - 1, StoreBytes = new FileInfo(file).Length });
+        Assert.Null(alice.GiveVerdict(other, "o1", null));
+        await Network.PollAsync(alice, bob);
+        byte[] before = File.ReadAllBytes(file);
+
+        await alice.PollOnceAsync(CancellationToken.None);
+
+        Assert.Equal(1, alice.RefusedCount);
+        Assert.Equal(VerdictApp.StoreFull, alice.LastRefusal);
+        Assert.Equal(before, File.ReadAllBytes(file));
+        Assert.Equal(RequestStatus.Open, alice.Find(other)!.Status);
+        Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
     }
 
     // AC-5 (growing): Bob's update that adds a comment and would grow his share past the limit is dropped.
