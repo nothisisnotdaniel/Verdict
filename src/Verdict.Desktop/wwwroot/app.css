@@ -541,6 +541,7 @@ p.escalated { color: var(--status-escalated-fg); }
   margin-top: var(--space-2); padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
 }
+.compare:focus { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 textarea.card { min-height: 90px; font-size: var(--text-xs); }
 
 /* Appearance (docs/themes.md): theme buttons, the theme list and the colour editor. A theme name is cut by CSS with
