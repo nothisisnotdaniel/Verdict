@@ -1,0 +1,188 @@
+# Identity, peers, signing and sealing
+
+Each Verdict instance has its own keys, knows its peers by their peer card, signs every message and seals it to one
+recipient (architecture: trust and privacy). The relay sees only sealed blobs and can neither read nor forge them.
+
+## Where the code lives
+
+- `src/Verdict.Core/Identity/` (namespace `Verdict.Core.Identity`, no packages, no file access):
+  - `ICurve25519`: Ed25519 public key from private, sign, verify; X25519 public key from private, agree. .NET 10
+    has no Ed25519 or X25519 API, and Core takes no package, so Core asks for this interface.
+  - `IIdentityKeys`: the own instance's keys (public signing and sealing keys, `Sign`, `Agree`); private keys stay
+    inside the implementation.
+  - `IRandomSource` (`GetBytes(count)`) and `SystemRandomSource` (the system's cryptographic generator). Key
+    generation and sealing take it; tests pass a fixed fake. It is separate from the relay's `INonceSource`, which
+    gives fixed 32-byte nonces.
+  - `PublicIdentity`, `PeerCard`, `PeerBook`, `Envelope`, `OpenedMessage`, `SignedVerdicts`, `IdentityException`.
+  - `ParticipantId.FromSigningKey(key)` (in `Verdict.Core`): the canonical base64url (no padding) of the 32-byte
+    signing key, the same text as the peer's relay mailbox.
+- `src/Verdict.Identity/` (BouncyCastle.Cryptography 2.6.2, the relay's version): `BouncyCurve25519`,
+  `InstanceKeys` (implements `IIdentityKeys` and the relay client's `IRelaySigner`), `KeyStore`, `PeerStore`, and
+  internally `OwnerOnlyFile` (file and folder checks) and `NativeFile` (the native open and `fstat`).
+  Desktop references it with #5; Context can reference it too.
+
+## Keys on disk
+
+`new KeyStore(curve, random).LoadOrCreate(folder)` returns the `InstanceKeys` of a data folder:
+
+| File | Content |
+|------|---------|
+| `signing.key` | the Ed25519 private key (seed): exactly 32 raw bytes |
+| `sealing.key` | the X25519 private key: exactly 32 raw bytes |
+
+- A missing key file is created with 32 new random bytes: written to `<file>.new` (created with `CreateNew`), then
+  moved to its name. A missing folder is created.
+- The data folder (`OwnerOnlyFile.PrepareFolder`, also used by `PeerStore`) is created `0700` when nothing is
+  there. Otherwise it is opened without following a link (below) and refused, with nothing created in it, when it
+  is a symbolic link ("The data folder is a link."), not a folder ("The data folder is not a folder.") or, on macOS
+  and Linux, owned by another uid than the process's effective uid ("The data folder is owned by another user.");
+  "The data folder could not be opened." and "The data folder could not be checked." (also on a platform that is
+  not supported, below) cover the rest.
+  A folder that grants group or others access is narrowed to `0700` on its open handle. Only the folder's own last
+  part is checked: the folders above it belong to the user (on macOS `/var` itself is a link).
+- macOS and Linux: each key file is created `0600` through `UnixCreateMode`, so it is owner-only from the first
+  moment (never `chmod` after the write).
+- Loading (`OwnerOnlyFile.Read`, shared with `peers.json`) opens the file once through `NativeFile`, then makes
+  every check on that open handle, never again by path, and refuses, with an `IdentityException`, leaving the file
+  as it is:
+
+  | Key file | Message |
+  |----------|---------|
+  | a symbolic link | A key file is a link. |
+  | a folder, a FIFO, a device or anything else that is not a regular file | A key file is not a regular file. |
+  | macOS and Linux: owned by another uid than the process's effective uid | A key file is owned by another user. |
+  | macOS and Linux: a mode that grants the group or others any access | A key file grants access to group or others. |
+  | not exactly 32 bytes | A key file does not have 32 bytes. |
+  | the open fails for another reason (no access, a socket) | A key file could not be opened. |
+  | the handle cannot be described, or the platform is not supported (below) | A key file could not be checked. |
+
+- `NativeFile` is the one place that calls the operating system directly, because .NET has neither a
+  link-refusing, non-blocking open nor a file owner's uid:
+  - macOS and Linux: `open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)` from the C library
+    (`libc.so.6` on glibc). A link at the last part fails with `ELOOP` (the link message); a FIFO opens at once
+    without a writer and `fstat` names it. `fstat` gives the kind, owner and size; its `struct stat` offsets are
+    per platform, and every call checks them against .NET's `File.GetUnixFileMode(handle)` on the same handle (a
+    mismatch is "could not be checked"). `geteuid` gives the expected owner.
+  - Supported platforms: macOS (arm64 and x64), Linux x64 and Linux arm64 (glibc or musl), and Windows. On any
+    other (Linux arm32, FreeBSD, any layout `NativeFile` does not know) it throws `PlatformNotSupportedException`
+    before any native call, and `OwnerOnlyFile` maps that to the fixed `IdentityException` "… could not be
+    checked." ("The data folder could not be checked.", "A key file could not be checked."), so a caller that
+    catches only `IdentityException` fails closed without crashing. The Unix flavour comes in as `NativePlatform`
+    (`NativePlatform.Current` in the app; tests pass an unknown one through the stores' internal constructors).
+  - Windows: `CreateFileW` with `FILE_FLAG_OPEN_REPARSE_POINT` (and `FILE_FLAG_BACKUP_SEMANTICS` for folders), so
+    a link opens as itself; `GetFileInformationByHandle` refuses a reparse point as a link and a folder, and
+    `GetFileType` anything that is not a disk file. Owner and mode are not checked (below).
+  - Tests cannot `chown`, so `KeyStore` and `PeerStore` have internal constructors that take the expected owner
+    uid and the `NativePlatform`; the tests pass another uid.
+- Windows: no owner or mode checks; the files get the user profile's default ACL. Windows ACLs and owners are out
+  of scope (701): a file an elevated process creates is owned by the Administrators group, so an owner check would
+  refuse the user's own files.
+- No rotation, revocation, backup or passphrase protection yet.
+- `InstanceKeys` never exposes a private key: no property, and `ToString()` names only the public signing key.
+  `InstanceKeys.Generate(curve, random)` makes in-memory keys (tests, tools).
+
+## Peer card
+
+One line a user pastes to add a peer:
+
+```
+verdict-peer-v1.<name>.<signKey>.<sealKey>.<check>
+```
+
+Every part after the prefix is base64url without padding: `name` the UTF-8 bytes of the display name, `signKey`
+the 32-byte Ed25519 public key, `sealKey` the 32-byte X25519 public key, `check` the first 4 bytes of SHA-256 over
+the ASCII text before the last dot. `PeerCard.Format(identity)` writes it; `PeerCard.Parse(text)` ignores outer
+white space and refuses (in this order) a card over 512 characters, a part count other than five, a wrong prefix,
+a part that is not canonical base64url, a wrong check, a key that is not 32 bytes, a name over 100 UTF-8 bytes,
+a name that is not valid UTF-8 and a blank name.
+
+The name is untrusted peer text: stored as given (1 to 100 UTF-8 bytes) and cleaned where #5 shows it.
+
+## Peer book and peers.json
+
+`PeerBook(own)` holds the peers in the order added. `Add` refuses a peer with the own signing or sealing key and a
+peer whose signing key or sealing key is already in the book; a refused add changes nothing. `Find(signingKey)`
+returns the peer or null.
+
+`PeerStore(folder)` keeps the book in `peers.json`:
+
+```json
+{
+  "version": 1,
+  "peers": ["verdict-peer-v1.…", "…"]
+}
+```
+
+`Load` first checks an existing data folder as `KeyStore` does (a link, not a folder or another owner is refused; a
+wider folder is narrowed to `0700`); `Save` checks it the same way and creates a missing one. `Save` writes
+`peers.json.new` owner-only (`0600` on Unix, from creation) and moves it over `peers.json`. `Load(own)` gives an
+empty book when there is no file, reads each card through `PeerCard.Parse` and `PeerBook.Add`, and refuses an empty
+file or one over 1 MiB, any other shape, version or a bad card with `IdentityException`. The peer book is the trust
+anchor (only its keys can sign a message `Open` accepts), so `Load` reads `peers.json` through the same
+`OwnerOnlyFile.Read` as a key file, with every check on the open handle: "The peer file is a link.", "The peer file
+is not a regular file." (a folder, a FIFO or device), "The peer file is owned by another user." and "The peer file
+grants access to group or others." (macOS and Linux), "The peer file is not valid." (the size), "The peer file
+could not be opened." and "The peer file could not be checked."
+
+## Envelope (one message, one recipient)
+
+`new Envelope(curve)`; `Seal(sender, recipient, kind, payload, random)` gives a blob; `Open(recipient, peerBook,
+blob)` gives an `OpenedMessage` (`Sender` from the book, `Kind`, `Payload`). Only `Envelope` creates an
+`OpenedMessage`, so holding one means every check below passed. `kind` is 1 to 32 characters of `a-z`, `0-9`, `-`.
+
+Blob bytes:
+
+| Bytes | Content |
+|-------|---------|
+| 1 | version `0x01` |
+| 32 | ephemeral X25519 public key (new for every message) |
+| 12 | AES-GCM nonce (new for every message) |
+| n | ciphertext of the signed message |
+| 16 | AES-GCM tag |
+
+- Key: HKDF-SHA256 of the X25519 shared secret (ephemeral private key with the recipient's sealing key), salt =
+  ephemeral public key followed by the recipient's sealing key, info `verdict-seal-v1`, 32 bytes (AES-256-GCM).
+  The associated data is the 45-byte header (version, ephemeral key, nonce).
+- Signed message (the plaintext): `0x01`, sender signing key (32), recipient signing key (32), kind length (1),
+  kind (ASCII), payload length (4, big endian), payload, Ed25519 signature (64). The signature covers the ASCII
+  text `verdict-sign-v1\n` followed by every byte before the signature, so it binds the version, kind, both
+  signing keys and the payload. The prefix keeps it apart from relay request signatures (`verdict-relay-v1\n…`).
+- A sealed blob is at most 65536 bytes (the relay's limit); a larger payload throws.
+
+`Open` refuses with `IdentityException` (fixed messages, no key bytes or peer text):
+
+| Check | Message |
+|-------|---------|
+| shorter than header plus tag (61 bytes) | The message is shorter than its header. |
+| version byte not `0x01` | The message has an unknown version. |
+| over 65536 bytes | The message is too large. |
+| all-zero X25519 shared secret (low-order key) | The shared secret is all zero. |
+| tag does not verify (wrong recipient, any changed byte) | The message could not be opened. |
+| bad inner layout | The message is malformed. |
+| recipient signing key is not the own one (forwarding) | The message is addressed to another instance. |
+| sender signing key not in the peer book | The message is signed by an unknown key. |
+| signature does not verify under that key | The message signature does not match the sender's key. |
+
+## Signed verdicts
+
+A verdict travels as kind `verdict` with the UTF-8 JSON payload `SignedVerdicts.Payload(requestId, optionId,
+reason)`:
+
+```json
+{"requestId":"request-1","optionId":"b","reason":"cheaper"}
+```
+
+`reason` may be `null`. The payload names no decider. `SignedVerdicts.Apply(request, opened)` gives the verdict on
+`request` as `ParticipantId.FromSigningKey(opened.Sender.SigningKey)`, so a verdict counts only when a named
+decider's key signed it (deciders are named by that id). It throws `IdentityException` for another kind or a
+payload that is not exactly these three properties (no duplicates, strings, `reason` string or null), and
+`DecisionException` for another request id ("The verdict is for another request.") or any refusal of
+`GiveVerdict` (for example "Only a decider can give a verdict."). Nothing changes when it throws.
+
+The distinct `Open` messages ("addressed to another instance", "unknown key", "mismatched key") tell whoever reads
+them whether a signing key is in the peer book. Anyone who knows the sealing key can make such a blob, so when #5
+handles refusals it logs these texts locally and never sends them back to the sender (or merges them into one
+outward message).
+
+Message ordering and replay across messages (beyond the relay's request nonces), and the request and comment
+payloads, come with #5.
