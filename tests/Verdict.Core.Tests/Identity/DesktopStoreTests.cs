@@ -71,6 +71,8 @@ public sealed class DesktopStoreTests : IDisposable
         Assert.False(File.Exists(path + ".new"));
         store.Save(loaded, before.Length);
         Assert.Equal(before, File.ReadAllBytes(path));
+        store.Save(loaded, long.MaxValue);
+        Assert.Equal(before, File.ReadAllBytes(path));
     }
 
     [UnixTheory]
