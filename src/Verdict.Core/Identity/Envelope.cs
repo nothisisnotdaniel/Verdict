@@ -64,6 +64,7 @@ public sealed class Envelope
             throw new ArgumentException("The sender's signing key does not have 32 bytes.", nameof(sender));
         }
 
+        // The payload.Length check keeps the sum below from overflowing int for a payload near int.MaxValue.
         int bodyLength = 1 + KeyBytes + KeyBytes + 1 + kind.Length + 4 + payload.Length;
         if (payload.Length > MaxBlobBytes || HeaderBytes + bodyLength + SignatureBytes + TagBytes > MaxBlobBytes)
         {

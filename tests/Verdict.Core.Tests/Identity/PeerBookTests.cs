@@ -117,8 +117,70 @@ public sealed class PeerBookTests : IDisposable
     [InlineData("{\"version\":1,\"peers\":[\"verdict-peer-v1.bad\"]}")]
     public void LoadRefusesAnInvalidFile(string text)
     {
-        File.WriteAllText(Path.Combine(temp.Path, "peers.json"), text);
+        string path = Path.Combine(temp.Path, "peers.json");
+        File.WriteAllText(path, text);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+
+        Assert.NotEqual("The peer file grants access to group or others.", error.Message);
+    }
+
+    [UnixTheory]
+    [UnsupportedOSPlatform("windows")]
+    [InlineData(UnixFileMode.GroupRead | UnixFileMode.OtherRead)]
+    [InlineData(UnixFileMode.GroupWrite)]
+    [InlineData(UnixFileMode.OtherWrite)]
+    public void PeersJsonThatGrantsGroupOrOtherAccessIsRefused(UnixFileMode extra)
+    {
+        PeerStore store = new(temp.Path);
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        store.Save(book);
+        string path = Path.Combine(temp.Path, "peers.json");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | extra);
+        byte[] before = File.ReadAllBytes(path);
+
+        IdentityException error = Assert.Throws<IdentityException>(() => store.Load(Own));
+
+        Assert.Equal("The peer file grants access to group or others.", error.Message);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void PeersJsonThatIsALinkIsRefused()
+    {
+        string other = Path.Combine(temp.Path, "other");
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        new PeerStore(other).Save(book);
+        File.CreateSymbolicLink(Path.Combine(temp.Path, "peers.json"), Path.Combine(other, "peers.json"));
+
+        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+
+        Assert.Equal("The peer file is a link.", error.Message);
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void PeersJsonThatIsAFifoIsRefusedWithoutBlocking()
+    {
+        SpecialFiles.MakeFifo(Path.Combine(temp.Path, "peers.json"));
 
         Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+    }
+
+    [Fact]
+    public void PeersJsonThatIsAFolderIsRefused()
+    {
+        Directory.CreateDirectory(Path.Combine(temp.Path, "peers.json"));
+
+        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+
+        Assert.Equal("The peer file is not a regular file.", error.Message);
     }
 }

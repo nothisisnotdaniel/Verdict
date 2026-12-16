@@ -5,8 +5,9 @@ namespace Verdict.Identity;
 
 /// <summary>Keeps the instance's keys in a data folder (docs/identity.md): <c>signing.key</c> and
 /// <c>sealing.key</c>, 32 raw bytes each. On macOS and Linux the folder is 0700 and each key file is created 0600
-/// (never wider, not even for a moment); a key file that grants group or other any access, is a link, or is not
-/// exactly 32 bytes is refused and left as it is. On Windows the files get the user profile's default ACL.</summary>
+/// (never wider, not even for a moment); a key file that grants group or other any access, is a link, a folder, a
+/// FIFO or device, or is not exactly 32 bytes is refused and left as it is
+/// (<see cref="OwnerOnlyFile"/>). On Windows the files get the user profile's default ACL.</summary>
 public sealed class KeyStore
 {
     public const string SigningFile = "signing.key";
@@ -16,9 +17,6 @@ public sealed class KeyStore
     private const UnixFileMode OwnerFolder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     private const UnixFileMode OwnerFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-
-    private const UnixFileMode GroupOrOther = UnixFileMode.GroupRead | UnixFileMode.GroupWrite
-        | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
 
     private readonly ICurve25519 curve;
     private readonly IRandomSource random;
@@ -72,7 +70,8 @@ public sealed class KeyStore
     }
 
     /// <summary>Creates the folder 0700, or narrows an existing one to 0700 (it holds no key yet when it is
-    /// wider).</summary>
+    /// wider). The folder path comes from the app's own settings, not from a peer, so it is trusted as given: a
+    /// linked folder is followed, and its owner is not checked (.NET has no API for the owner's uid).</summary>
     internal static void PrepareFolder(string folder)
     {
         if (OperatingSystem.IsWindows())
@@ -86,7 +85,7 @@ public sealed class KeyStore
             Directory.CreateDirectory(folder, OwnerFolder);
         }
 
-        if ((File.GetUnixFileMode(folder) & GroupOrOther) != 0)
+        if ((File.GetUnixFileMode(folder) & OwnerOnlyFile.GroupOrOther) != 0)
         {
             File.SetUnixFileMode(folder, OwnerFolder);
         }
@@ -94,7 +93,7 @@ public sealed class KeyStore
 
     private byte[] LoadOrCreateKey(string path)
     {
-        if (File.Exists(path) || new FileInfo(path).LinkTarget is not null)
+        if (File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget is not null)
         {
             return LoadKey(path);
         }
@@ -118,25 +117,8 @@ public sealed class KeyStore
 
     private static byte[] LoadKey(string path)
     {
-        FileInfo file = new(path);
-        if (file.LinkTarget is not null)
-        {
-            throw new IdentityException("A key file is a link.");
-        }
-
-        if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(path) & GroupOrOther) != 0)
-        {
-            throw new IdentityException("A key file grants access to group or others.");
-        }
-
-        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length != InstanceKeys.PrivateKeyBytes)
-        {
-            throw new IdentityException("A key file does not have 32 bytes.");
-        }
-
-        byte[] key = new byte[InstanceKeys.PrivateKeyBytes];
-        stream.ReadExactly(key);
-        return key;
+        return OwnerOnlyFile.Read(
+            path, "A key file", InstanceKeys.PrivateKeyBytes, InstanceKeys.PrivateKeyBytes,
+            "A key file does not have 32 bytes.");
     }
 }

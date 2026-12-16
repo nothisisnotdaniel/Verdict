@@ -22,26 +22,23 @@ public sealed class PeerStore
     }
 
     /// <summary>The book of <paramref name="own"/> with the stored peers; empty when there is no file yet. Throws
-    /// <see cref="IdentityException"/> when the file is not valid.</summary>
+    /// <see cref="IdentityException"/> when the file is not valid, or is not a regular owner-only file (a link, a
+    /// folder, a FIFO or device, or a mode that grants group or others any access; <see cref="OwnerOnlyFile"/>):
+    /// the peer book is the trust anchor.</summary>
     public PeerBook Load(PublicIdentity own)
     {
         ArgumentNullException.ThrowIfNull(own);
         PeerBook book = new(own);
         string path = Path.Combine(folder, FileName);
-        if (!File.Exists(path))
+        if (!File.Exists(path) && !Directory.Exists(path) && new FileInfo(path).LinkTarget is null)
         {
             return book;
         }
 
-        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length > MaxFileBytes)
-        {
-            throw new IdentityException("The peer file is not valid.");
-        }
-
+        byte[] bytes = OwnerOnlyFile.Read(path, "The peer file", 1, MaxFileBytes, "The peer file is not valid.");
         try
         {
-            using JsonDocument document = JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 3 });
+            using JsonDocument document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 3 });
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("version", out JsonElement version)

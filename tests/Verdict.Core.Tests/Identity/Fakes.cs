@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using Verdict.Core.Identity;
 using Verdict.Identity;
@@ -118,5 +119,27 @@ internal static class Instances
         }
 
         return bytes;
+    }
+}
+
+/// <summary>Special files for the "not a regular file" refusals.</summary>
+internal static class SpecialFiles
+{
+    public static readonly TimeSpan ProcessExitLimit = TimeSpan.FromSeconds(10);
+
+    /// <summary>Makes a FIFO with <c>mkfifo</c> (macOS and Linux), waiting for it within
+    /// <see cref="ProcessExitLimit"/>.</summary>
+    public static void MakeFifo(string path)
+    {
+        ProcessStartInfo start = new("mkfifo") { UseShellExecute = false };
+        start.ArgumentList.Add(path);
+        using Process process = Process.Start(start)!;
+        if (!process.WaitForExit(ProcessExitLimit))
+        {
+            process.Kill();
+            Assert.Fail($"mkfifo did not exit within {ProcessExitLimit.TotalSeconds} s.");
+        }
+
+        Assert.Equal(0, process.ExitCode);
     }
 }

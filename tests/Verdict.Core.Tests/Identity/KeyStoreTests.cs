@@ -147,4 +147,26 @@ public sealed class KeyStoreTests : IDisposable
         Assert.Equal("A key file is a link.", error.Message);
         Assert.Equal(Instances.Bytes(1), File.ReadAllBytes(target));
     }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void KeyFileThatIsAFifoIsRefusedWithoutBlocking()
+    {
+        SpecialFiles.MakeFifo(Path.Combine(temp.Path, "sealing.key"));
+        KeyStore store = new(Instances.Curve, new FixedRandomSource(7));
+
+        Assert.Throws<IdentityException>(() => store.LoadOrCreate(temp.Path));
+    }
+
+    [Fact]
+    public void KeyFileThatIsAFolderIsRefused()
+    {
+        Directory.CreateDirectory(Path.Combine(temp.Path, "signing.key"));
+        KeyStore store = new(Instances.Curve, new FixedRandomSource(7));
+
+        IdentityException error = Assert.Throws<IdentityException>(() => store.LoadOrCreate(temp.Path));
+
+        Assert.Equal("A key file is not a regular file.", error.Message);
+        Assert.True(Directory.Exists(Path.Combine(temp.Path, "signing.key")));
+    }
 }

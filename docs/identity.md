@@ -33,8 +33,20 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
   moved to its name. A missing folder is created.
 - macOS and Linux: the folder is made `0700` (an existing wider folder is narrowed). Each key file is created
   `0600` through `UnixCreateMode`, so it is owner-only from the first moment (never `chmod` after the write).
-- Loading refuses, with an `IdentityException`, a key file that is a symbolic link, one whose mode grants the group
-  or others any access, and one that is not exactly 32 bytes. The file is left as it is.
+- Loading (`OwnerOnlyFile.Read`, shared with `peers.json`) refuses, with an `IdentityException`, and leaves the
+  file as it is:
+
+  | Key file | Message |
+  |----------|---------|
+  | a symbolic link | A key file is a link. |
+  | a folder, or a handle that cannot seek | A key file is not a regular file. |
+  | not exactly 32 bytes; also a FIFO or device, which show 0 bytes before opening, so it is refused before an open could block | A key file does not have 32 bytes. |
+  | macOS and Linux: a mode that grants the group or others any access (checked on the open handle) | A key file grants access to group or others. |
+
+  The size is checked again on the open handle. The link check and the open are two steps; that only matters to
+  someone who can write the data folder, which is `0700`.
+- The data folder path comes from the app's own settings, not from a peer, so it is trusted as given: a linked
+  folder is followed and its owner is not checked (.NET has no API for the owner's uid).
 - Windows: no mode checks; the files get the user profile's default ACL. Windows ACLs are out of scope (701).
 - No rotation, revocation, backup or passphrase protection yet.
 - `InstanceKeys` never exposes a private key: no property, and `ToString()` names only the public signing key.
@@ -74,7 +86,11 @@ returns the peer or null.
 
 `Save` writes `peers.json.new` owner-only (`0600` on Unix, from creation) and moves it over `peers.json`. `Load(own)`
 gives an empty book when there is no file, reads each card through `PeerCard.Parse` and `PeerBook.Add`, and refuses
-a file over 1 MiB, any other shape, version or a bad card with `IdentityException`.
+an empty file or one over 1 MiB, any other shape, version or a bad card with `IdentityException`. The peer book is
+the trust anchor (only its keys can sign a message `Open` accepts), so `Load` refuses `peers.json` the same way as a
+key file when it is not a regular owner-only file: "The peer file is a link.", "The peer file is not a regular
+file." (a folder, or a handle that cannot seek), "The peer file is not valid." (a FIFO or device: 0 bytes before
+opening) and, on macOS and Linux, "The peer file grants access to group or others."
 
 ## Envelope (one message, one recipient)
 
@@ -130,6 +146,11 @@ decider's key signed it (deciders are named by that id). It throws `IdentityExce
 payload that is not exactly these three properties (no duplicates, strings, `reason` string or null), and
 `DecisionException` for another request id ("The verdict is for another request.") or any refusal of
 `GiveVerdict` (for example "Only a decider can give a verdict."). Nothing changes when it throws.
+
+The distinct `Open` messages ("addressed to another instance", "unknown key", "mismatched key") tell whoever reads
+them whether a signing key is in the peer book. Anyone who knows the sealing key can make such a blob, so when #5
+handles refusals it logs these texts locally and never sends them back to the sender (or merges them into one
+outward message).
 
 Message ordering and replay across messages (beyond the relay's request nonces), and the request and comment
 payloads, come with #5.
