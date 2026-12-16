@@ -1,0 +1,11 @@
+@* The mark after a verified peer's name (docs/desktop.md); renders nothing for any other name. *@
+
+@if (Verified)
+{
+    <span class="verified" title="Verified peer" aria-label="Verified peer">✓</span>
+}
+
+@code {
+    [Parameter]
+    public bool Verified { get; set; }
+}

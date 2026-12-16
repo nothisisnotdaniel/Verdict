@@ -13,7 +13,8 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
   - `IRandomSource` (`GetBytes(count)`) and `SystemRandomSource` (the system's cryptographic generator). Key
     generation and sealing take it; tests pass a fixed fake. It is separate from the relay's `INonceSource`, which
     gives fixed 32-byte nonces.
-  - `PublicIdentity`, `PeerCard`, `PeerBook`, `Envelope`, `OpenedMessage`, `SignedVerdicts`, `IdentityException`.
+  - `PublicIdentity`, `PeerCard`, `PeerBook`, `Fingerprint`, `Envelope`, `OpenedMessage`, `SignedVerdicts`,
+    `IdentityException`.
   - `ParticipantId.FromSigningKey(key)` (in `Verdict.Core`): the canonical base64url (no padding) of the 32-byte
     signing key, the same text as the peer's relay mailbox.
 - `src/Verdict.Identity/` (BouncyCastle.Cryptography 2.6.2, the relay's version): `BouncyCurve25519`,
@@ -106,20 +107,50 @@ The name is untrusted peer text: stored as given (1 to 100 UTF-8 bytes) and clea
 peer whose signing key or sealing key is already in the book; a refused add changes nothing. `Find(signingKey)`
 returns the peer or null.
 
-`PeerStore(folder)` keeps the book in `peers.json`:
+Each peer has a Verified flag (job 720). It is advisory: `Envelope.Open` and the desktop's inbound rules never read
+it, so a message from an Unverified peer is taken exactly as from a Verified one. A new peer is Unverified.
+`SetVerified(signingKey, bool)` sets or clears it (an unknown key: "The peer is not known.", nothing changes) and
+`IsVerified(signingKey)` reads it (false for an unknown key and the own one). `Add` of a card whose name equals
+(ordinal) a known peer's name, with other keys, adds it Unverified and clears the flag of every known peer of that
+name, so a lookalike card makes the user compare again; a refused add keeps every flag.
+
+### Fingerprint
+
+`Fingerprint.Of(signingKey)` is what two people compare out of band before marking each other Verified: the first
+9 bytes of SHA-256 over ASCII `verdict-fingerprint-v1\n` followed by the 32-byte signing key, base64url (12
+characters), grouped 4-4-4 with U+00B7 (`·`). The all-zero key gives `m3Vv·Ectq·HZ3O`; bytes 0, 1, …, 31 give
+`RgK3·uK4n·_3dc`. A key that is not 32 bytes: "A public key does not have 32 bytes.". 72 bits, domain-separated:
+enough for a human check, not a key identity.
+
+### peers.json
+
+`PeerStore(folder)` keeps the book in `peers.json` (version 2):
 
 ```json
 {
-  "version": 1,
-  "peers": ["verdict-peer-v1.…", "…"]
+  "version": 2,
+  "peers": [
+    { "card": "verdict-peer-v1.…", "verified": null },
+    { "card": "verdict-peer-v1.…", "verified": "RgK3·uK4n·_3dc" }
+  ]
 }
 ```
+
+`verified` is the fingerprint the flag was given for, or null. `Load` marks a peer Verified only when it equals the
+card's `Fingerprint.Of`, so a hand-edited or replaced card loads Unverified; flags are applied after every card is
+added (two peers of one name can both stay Verified). Each entry has exactly `card` (a string) and `verified` (a
+string or null), each once; any other entry (missing or extra property, duplicate, other type) is refused with "The
+peer file is not valid." and the file is left as it is.
+
+A version 1 file (`{"version":1,"peers":["verdict-peer-v1.…", …]}`) loads with every peer Unverified. The next `Save`
+first copies it owner-only to `peers.v1.json` (never over an existing copy), then writes version 2. Older builds
+refuse version 2 (a downgrade); `peers.v1.json` keeps the old file for them.
 
 `Load` first checks an existing data folder as `KeyStore` does (a link, not a folder or another owner is refused; a
 wider folder is narrowed to `0700`); `Save` checks it the same way and creates a missing one. `Save` writes
 `peers.json.new` owner-only (`0600` on Unix, from creation) and moves it over `peers.json`. `Load(own)` gives an
 empty book when there is no file, reads each card through `PeerCard.Parse` and `PeerBook.Add`, and refuses an empty
-file or one over 1 MiB, any other shape, version or a bad card with `IdentityException`. The peer book is the trust
+file or one over 1 MiB, any other shape, a version other than 1 or 2, or a bad card with `IdentityException`. The peer book is the trust
 anchor (only its keys can sign a message `Open` accepts), so `Load` reads `peers.json` through the same
 `OwnerOnlyFile.Read` as a key file, with every check on the open handle: "The peer file is a link.", "The peer file
 is not a regular file." (a folder, a FIFO or device), "The peer file is owned by another user." and "The peer file
