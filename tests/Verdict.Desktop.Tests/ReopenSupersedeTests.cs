@@ -351,9 +351,9 @@ public sealed class ReopenSupersedeTests : IDisposable
 
     private void Fill(IRenderedComponent<ProposePage> cut)
     {
-        cut.Find("input.question").Change("Which cache?");
-        cut.FindAll("input.option-title")[0].Change("Redis");
-        cut.FindAll("input.option-title")[1].Change("Memcached");
+        cut.Find("input.question").Input("Which cache?");
+        cut.FindAll("input.option-title")[0].Input("Redis");
+        cut.FindAll("input.option-title")[1].Input("Memcached");
         cut.Find($"li.person[data-id='{trio.B.OwnId}'] input.role-decides").Change(true);
     }
 

@@ -63,9 +63,9 @@ public sealed class ExchangeTests : IDisposable
         using Pages pages = new();
         IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
         IRenderedComponent<RequestList> inbox = pages.Render<RequestList>(trio.B, p => p.Add(x => x.Mine, false));
-        cut.Find("input.question").Change("Which cache?");
-        cut.FindAll("input.option-title")[0].Change("Redis");
-        cut.FindAll("input.option-title")[1].Change("Memcached");
+        cut.Find("input.question").Input("Which cache?");
+        cut.FindAll("input.option-title")[0].Input("Redis");
+        cut.FindAll("input.option-title")[1].Input("Memcached");
         cut.Find($"li.person[data-id='{trio.B.OwnId}'] input.role-decides").Change(true);
         cut.Find("button.send").Click();
         Assert.Empty(cut.FindAll(".error"));

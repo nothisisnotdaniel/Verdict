@@ -35,12 +35,12 @@ public sealed class RequestPageTests : IDisposable
         Assert.Equal(3, cut.FindAll(".option-draft").Count);
         cut.FindAll("button.remove-option")[2].Click();
 
-        cut.Find("input.question").Change("Which database?");
-        cut.Find("textarea.context").Change("We outgrow files.");
-        cut.FindAll("input.option-title")[0].Change("SQLite");
-        cut.FindAll("textarea.option-pros")[0].Change("small\nno server");
-        cut.FindAll("input.option-title")[1].Change("Postgres");
-        cut.FindAll("textarea.option-cons")[1].Change("a server");
+        cut.Find("input.question").Input("Which database?");
+        cut.Find("textarea.context").Input("We outgrow files.");
+        cut.FindAll("input.option-title")[0].Input("SQLite");
+        cut.FindAll("textarea.option-pros")[0].Input("small\nno server");
+        cut.FindAll("input.option-title")[1].Input("Postgres");
+        cut.FindAll("textarea.option-cons")[1].Input("a server");
         cut.FindAll("input.recommend")[1].Change(true);
         Row(cut, trio.B.OwnId).QuerySelector("input.role-decides")!.Change(true);
         Row(cut, trio.C.OwnId).QuerySelector("input.role-consulted")!.Change(true);
@@ -70,8 +70,8 @@ public sealed class RequestPageTests : IDisposable
     public void Propose_Refused_ShowsReasonKeepsForm()
     {
         IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
-        cut.Find("input.question").Change("Which database?");
-        cut.FindAll("input.option-title")[0].Change("SQLite");
+        cut.Find("input.question").Input("Which database?");
+        cut.FindAll("input.option-title")[0].Input("SQLite");
 
         Assert.True(cut.Find("button.send").HasAttribute("disabled"));
         IElement check = cut.Find("p.check");

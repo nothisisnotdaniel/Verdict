@@ -357,9 +357,9 @@ public sealed class LayoutTests : IDisposable
             cut.Find("p.rule-explanation").TextContent);
         Assert.Single(cut.FindAll("p.deadline-hint"));
 
-        cut.Find("input.question").Change("Which cache?");
-        cut.FindAll("input.option-title")[0].Change("Redis");
-        cut.FindAll("input.option-title")[1].Change("Memcached");
+        cut.Find("input.question").Input("Which cache?");
+        cut.FindAll("input.option-title")[0].Input("Redis");
+        cut.FindAll("input.option-title")[1].Input("Memcached");
         Assert.False(cut.Find("button.send").HasAttribute("disabled"));
         cut.Find("button.send").Click();
 
@@ -381,10 +381,10 @@ public sealed class LayoutTests : IDisposable
         Assert.Equal("Decider preview", preview.QuerySelector("h2")!.TextContent);
         Assert.Equal("Proposed by Alice · Single owner", cut.Find(".preview-meta").TextContent);
 
-        cut.Find("input.question").Change("Which cache?");
-        cut.FindAll("input.option-title")[0].Change("Redis");
-        cut.FindAll("textarea.option-pros")[0].Change("fast\n\nknown");
-        cut.FindAll("textarea.option-cons")[0].Change("memory");
+        cut.Find("input.question").Input("Which cache?");
+        cut.FindAll("input.option-title")[0].Input("Redis");
+        cut.FindAll("textarea.option-pros")[0].Input("fast\n\nknown");
+        cut.FindAll("textarea.option-cons")[0].Input("memory");
         cut.FindAll("input.recommend")[0].Change(true);
         cut.Find($"input.rule-option[value={nameof(DecisionRule.Majority)}]").Change(true);
 
@@ -399,7 +399,7 @@ public sealed class LayoutTests : IDisposable
         Assert.Equal("Recommended", options[0].QuerySelector(".recommended")!.TextContent);
         Assert.Null(options[1].QuerySelector(".recommended"));
 
-        cut.Find("input.question").Change("\u202E<b>Which</b>");
+        cut.Find("input.question").Input("\u202E<b>Which</b>");
         Assert.Equal(SafeText.Clean("\u202E<b>Which</b>"), cut.Find(".preview-question").TextContent);
         Assert.Empty(cut.FindAll("aside b"));
         Assert.DoesNotContain('\u202E', cut.Find("aside.decider-preview").OuterHtml);
@@ -410,12 +410,12 @@ public sealed class LayoutTests : IDisposable
     public void Propose_SendRefused_ShowsAlertKeepsForm()
     {
         IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
-        cut.Find("input.question").Change("Which database?");
-        cut.Find("textarea.context").Change(new string('x', 20_000));
-        cut.FindAll("input.option-title")[0].Change("SQLite");
-        cut.FindAll("textarea.option-pros")[0].Change(string.Join('\n', Enumerable.Repeat(new string('p', 900), 30)));
-        cut.FindAll("input.option-title")[1].Change("Postgres");
-        cut.FindAll("textarea.option-pros")[1].Change(string.Join('\n', Enumerable.Repeat(new string('q', 900), 30)));
+        cut.Find("input.question").Input("Which database?");
+        cut.Find("textarea.context").Input(new string('x', 20_000));
+        cut.FindAll("input.option-title")[0].Input("SQLite");
+        cut.FindAll("textarea.option-pros")[0].Input(string.Join('\n', Enumerable.Repeat(new string('p', 900), 30)));
+        cut.FindAll("input.option-title")[1].Input("Postgres");
+        cut.FindAll("textarea.option-pros")[1].Input(string.Join('\n', Enumerable.Repeat(new string('q', 900), 30)));
         Person(cut, trio.B.OwnId).QuerySelector("input.role-decides")!.Change(true);
         Assert.Empty(cut.FindAll("p.check"));
         Assert.False(cut.Find("button.send").HasAttribute("disabled"));
