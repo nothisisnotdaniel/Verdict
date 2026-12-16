@@ -86,5 +86,7 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   version, re-run and prune rules, pinned actions, attestations, unsigned macOS builds.
 - [Design mockup](docs/design/mockup.html): the approved look of the desktop app (all pages, light and dark); open it
   in a browser. Controls tagged DEMO exist only in the mockup.
+- [Themes](docs/themes.md): the desktop app's themes: choices, theme files shared with Context, limits, key-to-token
+  mapping, derived colours, contrast pairs and palette changes, the Appearance section.
 - [Self-update](docs/update.md): the desktop app's updates from the GitHub releases (Velopack): the loop, the
   update settings, channels, `update.log`, the trust model.

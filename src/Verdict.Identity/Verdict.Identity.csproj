@@ -13,9 +13,11 @@
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
   </ItemGroup>
 
-  <!-- The tests pass another owner uid to the stores' internal constructors (an owner they cannot chown to). -->
+  <!-- The tests pass another owner uid to the stores' internal constructors (an owner they cannot chown to); the
+       desktop tests do so for the theme store. -->
   <ItemGroup>
     <InternalsVisibleTo Include="Verdict.Core.Tests" />
+    <InternalsVisibleTo Include="Verdict.Desktop.Tests" />
   </ItemGroup>
 
   <ItemGroup>

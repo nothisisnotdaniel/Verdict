@@ -1,4 +1,7 @@
-@* The window: the sidebar and one page at a time (docs/desktop.md). *@
+@* The window: the sidebar and one page at a time (docs/desktop.md); applies the theme through verdictTheme on the
+   first render and after every theme change (docs/themes.md). *@
+@implements IDisposable
+@using Microsoft.JSInterop
 @if (Start.App is null)
 {
     <main class="start-error"><p class="error" role="alert">@Start.Error</p></main>
@@ -44,6 +47,46 @@ else
 
     [Inject]
     internal StartResult Start { get; set; } = null!;
+
+    [Inject]
+    private IJSRuntime Js { get; set; } = null!;
+
+    public void Dispose()
+    {
+        if (Start.App is { } app)
+        {
+            app.ThemeChanged -= OnThemeChanged;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        if (Start.App is { } app)
+        {
+            app.ThemeChanged += OnThemeChanged;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await ApplyTheme();
+        }
+    }
+
+    private void OnThemeChanged()
+    {
+        _ = InvokeAsync(ApplyTheme);
+    }
+
+    private async Task ApplyTheme()
+    {
+        if (Start.App is { } app)
+        {
+            await ThemeScript.Apply(Js, app.ThemeMaps);
+        }
+    }
 
     private void Show(NavPage target)
     {

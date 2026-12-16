@@ -4,21 +4,31 @@ using Verdict.Core.Messages;
 
 namespace Verdict.Identity;
 
-/// <summary>The instance's own display name, relay URL and update settings.</summary>
+/// <summary>The instance's own display name, relay URL, update settings and theme choice.</summary>
 public sealed class VerdictSettings
 {
+    /// <summary>The theme of a new install and of a version 1 or 2 file: the Verdict palette.</summary>
+    public const string DefaultTheme = "verdict";
+
     public VerdictSettings(string name, string? relayUrl)
         : this(name, relayUrl, UpdateSettings.Default)
     {
     }
 
     public VerdictSettings(string name, string? relayUrl, UpdateSettings updates)
+        : this(name, relayUrl, updates, DefaultTheme)
+    {
+    }
+
+    public VerdictSettings(string name, string? relayUrl, UpdateSettings updates, string theme)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(updates);
+        ArgumentNullException.ThrowIfNull(theme);
         Name = name;
         RelayUrl = relayUrl;
         Updates = updates;
+        Theme = theme;
     }
 
     /// <summary>The own display name ("" until the user sets one).</summary>
@@ -29,6 +39,10 @@ public sealed class VerdictSettings
 
     /// <summary>Whether, from which channel and how often the desktop app updates itself (docs/update.md).</summary>
     public UpdateSettings Updates { get; }
+
+    /// <summary>The stored theme choice (<c>appearance.theme</c>, docs/themes.md), kept as written: the desktop reads
+    /// a value it does not know as System.</summary>
+    public string Theme { get; }
 }
 
 /// <summary>The update settings (docs/update.md): on or off, the channel (<see cref="Release"/>,
@@ -84,11 +98,12 @@ public sealed class UpdateSettings
 }
 
 /// <summary>Keeps <see cref="VerdictSettings"/> in <c>settings.json</c> in the data folder (docs/desktop.md):
-/// <c>{"version":2,"name":"…","relayUrl":"…"|null,"updates":{"enabled":true,"channel":"release"|"develop"|null,
-/// "intervalHours":24}}</c>, read and written like <c>peers.json</c> (<see cref="JsonFile"/>). A version 1 file
-/// (no <c>updates</c>) loads with <see cref="UpdateSettings.Default"/>; the first save over it keeps it as
-/// <c>settings.v1.json</c> (owner-only, never over an existing one). The desktop checks the values before it saves
-/// them.</summary>
+/// <c>{"version":3,"name":"…","relayUrl":"…"|null,"updates":{"enabled":true,"channel":"release"|"develop"|null,
+/// "intervalHours":24},"appearance":{"theme":"…"}}</c>, read and written like <c>peers.json</c>
+/// (<see cref="JsonFile"/>). A version 1 file (no <c>updates</c>) loads with <see cref="UpdateSettings.Default"/>,
+/// and a version 1 or 2 file (no <c>appearance</c>) with the theme <see cref="VerdictSettings.DefaultTheme"/>; the
+/// first save over either keeps it as <c>settings.v1.json</c> or <c>settings.v2.json</c> (owner-only, never over an
+/// existing one). The desktop checks the values before it saves them.</summary>
 public sealed class SettingsStore
 {
     public const string FileName = "settings.json";
@@ -96,10 +111,14 @@ public sealed class SettingsStore
     /// <summary>The copy of a version 1 file, kept by the first save that writes version 2.</summary>
     public const string Version1FileName = "settings.v1.json";
 
+    /// <summary>The copy of a version 2 file, kept by the first save that writes version 3.</summary>
+    public const string Version2FileName = "settings.v2.json";
+
     private const long MaxFileBytes = 64 * 1024;
 
     private readonly JsonFile file;
     private readonly string version1Path;
+    private readonly string version2Path;
 
     public SettingsStore(string folder)
         : this(folder, NativeFile.EffectiveUser(), NativePlatform.Current)
@@ -112,6 +131,7 @@ public sealed class SettingsStore
     {
         file = new JsonFile(folder, FileName, "The settings file", MaxFileBytes, owner, platform);
         version1Path = Path.Combine(folder, Version1FileName);
+        version2Path = Path.Combine(folder, Version2FileName);
     }
 
     /// <summary>The saved settings, or an empty name, no relay and the update defaults when there is no file. Throws
@@ -127,8 +147,9 @@ public sealed class SettingsStore
         return Parse(bytes).Settings;
     }
 
-    /// <summary>Writes version 2. When the file there is a valid version 1 file and no <c>settings.v1.json</c>
-    /// exists, the old file is first copied there owner-only; a failed copy fails the save.</summary>
+    /// <summary>Writes version 3. When the file there is a valid version 1 or 2 file and no <c>settings.v1.json</c>
+    /// or <c>settings.v2.json</c> exists, the old file is first copied there owner-only; a failed copy fails the
+    /// save.</summary>
     public void Save(VerdictSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -136,7 +157,7 @@ public sealed class SettingsStore
         using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { Indented = true }))
         {
             writer.WriteStartObject();
-            writer.WriteNumber("version", 2);
+            writer.WriteNumber("version", 3);
             writer.WriteString("name", settings.Name);
             StrictJson.WriteStringOrNull(writer, "relayUrl", settings.RelayUrl);
             writer.WriteStartObject("updates");
@@ -144,14 +165,17 @@ public sealed class SettingsStore
             StrictJson.WriteStringOrNull(writer, "channel", settings.Updates.Channel);
             writer.WriteNumber("intervalHours", settings.Updates.IntervalHours);
             writer.WriteEndObject();
+            writer.WriteStartObject("appearance");
+            writer.WriteString("theme", settings.Theme);
+            writer.WriteEndObject();
             writer.WriteEndObject();
         }
 
-        KeepVersion1();
+        KeepOldVersion();
         file.Write(buffer.ToArray());
     }
 
-    private void KeepVersion1()
+    private void KeepOldVersion()
     {
         byte[]? old;
         long version;
@@ -167,16 +191,22 @@ public sealed class SettingsStore
         }
         catch (IdentityException)
         {
-            // A file that cannot be read or is not valid is replaced as before: there is no version 1 file to keep.
+            // A file that cannot be read or is not valid is replaced as before: there is no older file to keep.
             return;
         }
 
-        if (version != 1 || OwnerOnlyFile.Exists(version1Path))
+        string? copy = version switch
+        {
+            1 => version1Path,
+            2 => version2Path,
+            _ => null,
+        };
+        if (copy is null || OwnerOnlyFile.Exists(copy))
         {
             return;
         }
 
-        KeyStore.CreateOwnerOnly(version1Path, old);
+        KeyStore.CreateOwnerOnly(copy, old);
     }
 
     private (VerdictSettings Settings, long Version) Parse(byte[] bytes)
@@ -197,9 +227,11 @@ public sealed class SettingsStore
                     return (new VerdictSettings(json.String("name"), json.StringOrNull("relayUrl")), version);
                 }
 
-                if (version == 2)
+                if (version is 2 or 3)
                 {
-                    StrictJson json = StrictJson.Object(root, file.Invalid, "version", "name", "relayUrl", "updates");
+                    StrictJson json = version == 2
+                        ? StrictJson.Object(root, file.Invalid, "version", "name", "relayUrl", "updates")
+                        : StrictJson.Object(root, file.Invalid, "version", "name", "relayUrl", "updates", "appearance");
                     StrictJson updates = StrictJson.Object(
                         json.Value("updates"), file.Invalid, "enabled", "channel", "intervalHours");
                     bool enabled = updates.Bool("enabled");
@@ -212,7 +244,14 @@ public sealed class SettingsStore
                     }
 
                     UpdateSettings update = new(enabled, channel, (int)hours);
-                    return (new VerdictSettings(json.String("name"), json.StringOrNull("relayUrl"), update), version);
+                    string theme = VerdictSettings.DefaultTheme;
+                    if (version == 3)
+                    {
+                        theme = StrictJson.Object(json.Value("appearance"), file.Invalid, "theme").String("theme");
+                    }
+
+                    VerdictSettings loaded = new(json.String("name"), json.StringOrNull("relayUrl"), update, theme);
+                    return (loaded, version);
                 }
 
                 throw new IdentityException(file.Invalid);

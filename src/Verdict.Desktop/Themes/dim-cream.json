@@ -1,0 +1,17 @@
+{
+  "name": "Dim Cream",
+  "base": "cream",
+  "colours": {},
+  "cardColours": {
+    "background": "#eee9df",
+    "panel": "#e6e0d4",
+    "frame": "#e6e0d4",
+    "grey": "#5c5853",
+    "line": "#d9d2c4",
+    "accent": "#9f362d",
+    "accent-strong": "#9f362d",
+    "selected-row": "#e0d9cc",
+    "tag-bg": "#dde3ea",
+    "yellow": "#7a5600"
+  }
+}

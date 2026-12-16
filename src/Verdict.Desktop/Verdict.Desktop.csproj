@@ -27,6 +27,11 @@
     </Content>
   </ItemGroup>
 
+  <!-- The preset themes (docs/themes.md), byte for byte Context's files. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Themes\dim-cream.json" LogicalName="Verdict.Desktop.Themes.dim-cream.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Verdict.Desktop.Tests" />
   </ItemGroup>
