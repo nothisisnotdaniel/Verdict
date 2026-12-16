@@ -58,6 +58,20 @@ public sealed class ContextDropChannelTests : IDisposable
     }
 
     [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task AMissingFolderIs0700AndTheFileIs0600()
+    {
+        string folder = Path.Combine(temp.FullName, "drop");
+
+        await Channel(folder).PublishAsync(Records.Decided(), CancellationToken.None);
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+            File.GetUnixFileMode(folder));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite,
+            File.GetUnixFileMode(Path.Combine(folder, "request-1.json")));
+    }
+
+    [UnixFact]
     public async Task ALinkAtTheNameMeansPublishedAndNothingIsWrittenThroughIt()
     {
         string target = Path.Combine(temp.FullName, "elsewhere.txt");

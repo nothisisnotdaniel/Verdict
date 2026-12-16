@@ -5,8 +5,9 @@ namespace Verdict.Outputs;
 /// <summary>
 /// Hands each decision to Context: writes <c>&lt;folder&gt;/&lt;request-id&gt;.json</c> (the <see cref="DecisionJson"/>
 /// text) through a new temp file in the folder that is moved to that name without overwriting. A file or link
-/// already at that name counts as published, so publishing again writes nothing. Context reads the folder; Verdict
-/// never edits Context's notes. Behaviour: docs/outputs.md.
+/// already at that name counts as published, so publishing again writes nothing. On macOS and Linux a missing folder
+/// is created 0700 and each file 0600. Context reads the folder; Verdict never edits Context's notes. Behaviour:
+/// docs/outputs.md.
 /// </summary>
 public sealed class ContextDropChannel : IOutputChannel
 {
@@ -41,8 +42,19 @@ public sealed class ContextDropChannel : IOutputChannel
         string temp = Path.Combine(folder, record.Id + "." + Path.GetRandomFileName() + ".tmp");
         try
         {
-            Directory.CreateDirectory(folder);
             FileStreamOptions options = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(folder);
+            }
+            else
+            {
+                // Only the user: a missing folder is created 0700 and each decision file 0600.
+                Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite
+                    | UnixFileMode.UserExecute);
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+
             await using (FileStream stream = new(temp, options))
             {
                 await stream.WriteAsync(DecisionJson.Write(record), cancel);

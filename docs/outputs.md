@@ -70,7 +70,8 @@ an unknown type, a blank or duplicate name, a non-absolute repository, a bad fol
 a webhook URL that is not absolute, not https (or loopback http) or holds user info, a non-absolute secret file).
 `OutputChannels.Create(config, time, http)` builds the channels; webhook channels post with `http`, which should be
 `WebhookChannel.CreateHttpClient()` (a `SocketsHttpHandler` that follows no redirects, keeps no cookies and sends no
-default credentials).
+default credentials). The app wiring must pass that client, not a shared one: a client that follows a 307 or 308
+re-posts the signed body to the redirect target (the channel then still reports `Failed`, see Webhook).
 
 ## Decision JSON (`DecisionJson`)
 
@@ -125,6 +126,8 @@ copies it.
 3. Otherwise the folder is created when missing, the JSON is written to a new temp file in it
    (`<request-id>.<random>.tmp`, created, never reused) and moved to the name without overwriting. A folder that
    cannot be created or written: `RetryLater` "The Context folder could not be written."; the temp file is removed.
+   On macOS and Linux a folder the channel creates is 0700 and each decision file 0600 (only the user can read the
+   decisions); an existing folder keeps its mode.
 
 Context imports the files (its own backlog item): it records each as a numbered `!d` decision and, when
 `contextSource` is set, replaces that `?d` question. `ContextDecisionText.Render(record)` gives the paragraph to
@@ -157,12 +160,13 @@ checks it in constant time; the secret is the UTF-8 bytes of the trimmed secret 
 Before sending, on every attempt:
 
 1. A request id outside `[A-Za-z0-9._:-]{1,100}`: `Failed` "The request id cannot be used as a webhook delivery id.".
-2. The secret file is opened once; its mode and size are checked on that handle, never by path first. Missing or
-   unreadable (also a folder or invalid UTF-8): `RetryLater` "The webhook secret file cannot be read.". On macOS
+2. The secret file is opened once (on macOS and Linux with `O_NONBLOCK`, so a FIFO or device cannot hold the open);
+   its kind, mode and size are checked on that handle, never by path first. Missing, unreadable or not a regular file
+   (a folder, FIFO or device) or invalid UTF-8: `RetryLater` "The webhook secret file cannot be read.". On macOS
    and Linux, read or write access for group or others: `RetryLater` "The webhook secret file can be read by other
    users.". Over 4 KB, or trimmed text under 32 characters: `RetryLater` "The webhook secret is too short or too
    long.". Nothing is sent in these cases. Create it with, for example, `openssl rand -hex 32 > webhook.secret` and
-   `chmod 600 webhook.secret`.
+   `chmod 600 webhook.secret`. The secret's bytes are cleared from memory after signing.
 
 Results (each text is fixed and names the status class only; the URL, the response body and the secret never appear
 in a result or exception; the response body is never read):
@@ -172,7 +176,7 @@ in a result or exception; the response body is never read):
 | 2xx | `Published` |
 | 408 or 429 | `RetryLater` "The webhook asked to try again later (408 or 429)." |
 | 5xx | `RetryLater` "The webhook answered with a server error (5xx)." |
-| 3xx | `Failed` "The webhook answered with a redirect (3xx), which is not followed." |
+| 3xx, or an answer from another URL (a client that followed a redirect) | `Failed` "The webhook answered with a redirect (3xx), which is not followed." |
 | other 4xx | `Failed` "The webhook refused the decision (4xx)." |
 | anything else | `Failed` "The webhook answered with an unexpected status." |
 | connection error (`HttpRequestException`) | `RetryLater` "The webhook could not be reached." |

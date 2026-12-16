@@ -4,6 +4,8 @@
        config file and the JSON queue store. References Core only; no packages. -->
   <PropertyGroup>
     <RootNamespace>Verdict.Outputs</RootNamespace>
+    <!-- RegularFile.cs: LibraryImport passes the fstat buffer as a pointer. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

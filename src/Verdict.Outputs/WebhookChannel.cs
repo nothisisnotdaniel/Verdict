@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 using Verdict.Core.Outputs;
@@ -12,8 +13,9 @@ namespace Verdict.Outputs;
 /// (<see cref="WebhookSignature"/>), with <c>X-Verdict-Delivery</c>, <c>X-Verdict-Timestamp</c> and
 /// <c>X-Verdict-Signature</c>. The secret file is read on every attempt (opened once; size and mode checked on that
 /// handle). Every result text is fixed: it never holds the URL, the secret or the response body. Redirects are not
-/// followed when the <see cref="HttpClient"/> comes from <see cref="CreateHttpClient"/>; any 3xx is
-/// <see cref="PublishOutcome.Failed"/>. Behaviour: docs/outputs.md.
+/// followed when the <see cref="HttpClient"/> comes from <see cref="CreateHttpClient"/>; any 3xx, and an answer
+/// from another URL (a client that followed one), is <see cref="PublishOutcome.Failed"/>. Behaviour:
+/// docs/outputs.md.
 /// </summary>
 public sealed class WebhookChannel : IOutputChannel
 {
@@ -102,7 +104,14 @@ public sealed class WebhookChannel : IOutputChannel
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         request.Headers.Add(DeliveryHeader, record.Id);
         request.Headers.Add(TimestampHeader, timestamp.ToString(CultureInfo.InvariantCulture));
-        request.Headers.Add(SignatureHeader, WebhookSignature.Sign(secret.Bytes!, timestamp, body));
+        try
+        {
+            request.Headers.Add(SignatureHeader, WebhookSignature.Sign(secret.Bytes!, timestamp, body));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(secret.Bytes);
+        }
 
         using CancellationTokenSource limit = new(AnswerLimit, time);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, limit.Token);
@@ -126,6 +135,12 @@ public sealed class WebhookChannel : IOutputChannel
 
         using (response)
         {
+            // A client that follows redirects (not one from CreateHttpClient) answers for another URL: still a 3xx.
+            if (response.RequestMessage?.RequestUri is { } answered && answered != config.Url)
+            {
+                return PublishResult.Failed(Redirected);
+            }
+
             return Classify(response.StatusCode);
         }
     }
@@ -146,13 +161,13 @@ public sealed class WebhookChannel : IOutputChannel
         };
     }
 
-    /// <summary>Opens the secret file once and checks its mode (macOS and Linux) and size on that handle, then reads
-    /// it.</summary>
+    /// <summary>Opens the secret file once, without blocking on a FIFO or a device, and checks on that handle that it
+    /// is a regular file, its mode (macOS and Linux) and its size, then reads it.</summary>
     private static SecretRead ReadSecret(string path)
     {
         try
         {
-            using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using SafeFileHandle handle = RegularFile.OpenRead(path);
             if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(handle) & GroupOrOther) != 0)
             {
                 return new SecretRead(null, SecretShared);
@@ -177,8 +192,17 @@ public sealed class WebhookChannel : IOutputChannel
                 read += count;
             }
 
-            string text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes, 0, read)
-                .TrimStart('\uFEFF').Trim();
+            string text;
+            try
+            {
+                text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes, 0, read)
+                    .TrimStart('\uFEFF').Trim();
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+            }
+
             if (text.Length < MinSecretLength)
             {
                 return new SecretRead(null, SecretLength);
@@ -197,6 +221,11 @@ public sealed class WebhookChannel : IOutputChannel
         catch (ArgumentException)
         {
             // Invalid UTF-8 (DecoderFallbackException) or a path the OS refuses.
+            return new SecretRead(null, SecretUnreadable);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            // A Unix flavour RegularFile has no open flags for.
             return new SecretRead(null, SecretUnreadable);
         }
     }

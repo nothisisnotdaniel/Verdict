@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Runtime.Versioning;
 using System.Text;
@@ -89,6 +90,43 @@ public sealed class WebhookChannelTests : IDisposable
         FakeHttpHandler handler = new(_ => FakeHttpHandler.Status(HttpStatusCode.OK));
 
         PublishResult result = await Channel(handler).PublishAsync(Records.Decided(), CancellationToken.None);
+
+        Assert.Equal(WebhookChannel.SecretUnreadable, result.Error);
+        Assert.Equal(0, handler.Count);
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task AFifoAtTheSecretPathIsUnreadableWithoutBlocking()
+    {
+        File.Delete(SecretFile);
+        using (Process mkfifo = Process.Start("mkfifo", [SecretFile]))
+        {
+            await mkfifo.WaitForExitAsync().WaitAsync(Waits.BackgroundWorkLimit);
+            Assert.Equal(0, mkfifo.ExitCode);
+        }
+
+        FakeHttpHandler handler = new(_ => FakeHttpHandler.Status(HttpStatusCode.OK));
+
+        // The open runs before the first await, so a blocking open would hold this thread: run it on another.
+        PublishResult result = await Task.Run(
+                () => Channel(handler).PublishAsync(Records.Decided(), CancellationToken.None))
+            .WaitAsync(Waits.BackgroundWorkLimit);
+
+        Assert.Equal(PublishOutcome.RetryLater, result.Outcome);
+        Assert.Equal(WebhookChannel.SecretUnreadable, result.Error);
+        Assert.Equal(0, handler.Count);
+    }
+
+    [UnixFact]
+    public async Task ADeviceAtTheSecretPathIsUnreadable()
+    {
+        FakeHttpHandler handler = new(_ => FakeHttpHandler.Status(HttpStatusCode.OK));
+        WebhookChannelConfig config = new("hook", Url, "/dev/null");
+        WebhookChannel channel = new(config, clock, new HttpClient(handler));
+
+        PublishResult result = await Task.Run(() => channel.PublishAsync(Records.Decided(), CancellationToken.None))
+            .WaitAsync(Waits.BackgroundWorkLimit);
 
         Assert.Equal(WebhookChannel.SecretUnreadable, result.Error);
         Assert.Equal(0, handler.Count);
@@ -266,6 +304,22 @@ public sealed class WebhookChannelTests : IDisposable
         await cancel.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => publish.WaitAsync(Waits.BackgroundWorkLimit));
+    }
+
+    [Fact]
+    public async Task AnAnswerFromAnotherUrlIsAFollowedRedirectAndFails()
+    {
+        FakeHttpHandler handler = new(_ =>
+        {
+            HttpResponseMessage response = FakeHttpHandler.Status(HttpStatusCode.OK);
+            response.RequestMessage = new HttpRequestMessage(HttpMethod.Post, "https://elsewhere.test/hook");
+            return response;
+        });
+
+        PublishResult result = await Channel(handler).PublishAsync(Records.Decided(), CancellationToken.None);
+
+        Assert.Equal(PublishOutcome.Failed, result.Outcome);
+        Assert.Equal(WebhookChannel.Redirected, result.Error);
     }
 
     [Fact]
