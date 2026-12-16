@@ -106,16 +106,19 @@ public sealed class QuotaTests
         StoredMessage? old = host.Store.TryAdd(
             Relays.Ann.Mailbox,
             new byte[100],
+            null,
             Relays.Start.AddDays(-31),
             DateTimeOffset.MinValue,
             int.MaxValue,
+            long.MaxValue,
+            long.MaxValue,
             long.MaxValue,
             long.MaxValue,
             out _);
         Assert.NotNull(old);
         using HttpResponseMessage refused = await Relays.PostAsync(host.Client, Relays.Bob.Mailbox, [1]);
 
-        host.Store.Purge(Relays.Start.AddDays(-30), Relays.Start);
+        host.Store.Purge(Relays.Start.AddDays(-30), Relays.Start.AddDays(-7), Relays.Start);
         using HttpResponseMessage accepted = await Relays.PostAsync(host.Client, Relays.Bob.Mailbox, [1]);
 
         Assert.Equal(HttpStatusCode.InsufficientStorage, refused.StatusCode);
@@ -229,9 +232,12 @@ public sealed class QuotaTests
             StoredMessage? stored = host.Store.TryAdd(
                 Relays.Ann.Mailbox,
                 new byte[size],
+                null,
                 Relays.Start,
                 DateTimeOffset.MinValue,
                 int.MaxValue,
+                long.MaxValue,
+                long.MaxValue,
                 long.MaxValue,
                 long.MaxValue,
                 out _);

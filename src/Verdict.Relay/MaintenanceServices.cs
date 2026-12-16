@@ -3,7 +3,8 @@ using Microsoft.Extensions.Options;
 
 namespace Verdict.Relay;
 
-/// <summary>Deletes expired messages and stale nonces at start and every 24 h.</summary>
+/// <summary>Deletes expired messages (those of unclaimed mailboxes after <c>UnclaimedRetentionDays</c>) and stale
+/// nonces at start and every 24 h.</summary>
 internal sealed class PurgeService : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromHours(24);
@@ -33,7 +34,7 @@ internal sealed class PurgeService : BackgroundService
             try
             {
                 DateTimeOffset now = time.GetUtcNow();
-                PurgeResult result = store.Purge(now - options.Retention, now);
+                PurgeResult result = store.Purge(now - options.Retention, now - options.UnclaimedRetention, now);
                 log.LogInformation(
                     "Purge removed {Messages} expired messages and {Nonces} stale nonces",
                     result.Messages,

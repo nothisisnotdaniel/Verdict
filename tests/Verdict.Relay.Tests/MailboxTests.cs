@@ -34,9 +34,12 @@ public sealed class MailboxTests
             host.Store.TryAdd(
                 Relays.Ann.Mailbox,
                 [(byte)i],
+                null,
                 Relays.Start.AddSeconds(i - 200),
                 DateTimeOffset.MinValue,
                 int.MaxValue,
+                long.MaxValue,
+                long.MaxValue,
                 long.MaxValue,
                 long.MaxValue,
                 out _);

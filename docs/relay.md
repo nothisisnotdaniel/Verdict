@@ -11,7 +11,8 @@ spikes #3/#13 (job 679): self-hosted, by default behind Tailscale.
   (43 characters). Any other length, alphabet or a non-canonical last character is malformed (400).
 - **Posting** is anonymous: anyone who knows a key can leave a blob in its mailbox. The blob is sealed end to end
   (#2); the relay sees only its size, the key and the time.
-- **Fetching and deleting** are signed by the mailbox's own key. Headers:
+- **Fetching and deleting** are signed by the mailbox's own key. The first such request that passes the checks
+  below **claims** the mailbox (see "Quotas, retention and backup"). Headers:
   - `X-Verdict-Timestamp`: Unix seconds; accepted within 300 s of the relay clock (exactly 300 s off is accepted,
     301 s is refused).
   - `X-Verdict-Nonce`: base64url (no padding) of 16 to 64 random bytes, never reused for the same mailbox.
@@ -29,9 +30,9 @@ spikes #3/#13 (job 679): self-hosted, by default behind Tailscale.
 
 | Request | Answer |
 |---------|--------|
-| `POST /mailboxes/{key}`, body `application/octet-stream` | `201` `{"id": "..."}`; `400` malformed key or empty body; `413` over 65536 bytes; `429` mailbox full or client over its rate; `507` relay full (`MaxTotalBytes`) |
-| `GET /mailboxes/{key}` (signed) | `200` JSON list of `{"id", "receivedAt", "blob"}` (base64), oldest first, at most 100, only unexpired; `400` malformed key; `401` |
-| `DELETE /mailboxes/{key}/messages/{id}` (signed) | `204` deleted; `404` missing or in another mailbox (which stays untouched); `400`; `401` |
+| `POST /mailboxes/{key}`, body `application/octet-stream` | `201` `{"id": "..."}`; `400` malformed key or empty body; `413` over 65536 bytes; `429` `mailbox full`, `client full` (`ClientMaxBytes`) or `too many requests` (client over its rate); `507` `relay full` (`MaxTotalBytes`, or `UnclaimedMaxBytes` for an unclaimed mailbox) |
+| `GET /mailboxes/{key}` (signed) | Claims the mailbox. `200` JSON list of `{"id", "receivedAt", "blob"}` (base64), oldest first, at most 100, only unexpired; `400` malformed key; `401` |
+| `DELETE /mailboxes/{key}/messages/{id}` (signed) | Claims the mailbox (also on `404`). `204` deleted; `404` missing or in another mailbox (which stays untouched); `400`; `401` |
 | `GET /health` | `200` `ok` (not rate limited) |
 
 Error bodies are fixed short texts. The body limit is enforced before the blob is buffered: a declared length over
@@ -45,19 +46,32 @@ the limit is refused at once, a chunked body is read at most to the limit plus o
 
 | Setting | Default | Meaning |
 |---------|---------|---------|
-| `DataFolder` | empty = `data` next to the executable | Folder of `relay.db` (messages and nonces). |
+| `DataFolder` | empty = `data` next to the executable | Folder of `relay.db` (messages, nonces and claimed mailboxes). |
 | `RetentionDays` | 30 | Messages older than this are never returned and are purged. |
 | `MaxBlobBytes` | 65536 | Largest blob. |
 | `MailboxMaxMessages` | 1000 | Unexpired messages one mailbox may hold. |
 | `MailboxMaxBytes` | 10485760 (10 MB) | Unexpired bytes one mailbox may hold. |
 | `MaxTotalBytes` | 1073741824 (1 GB) | Blob bytes all mailboxes together may hold, expired messages included until the purge. |
+| `ClientMaxBytes` | 67108864 (64 MB) | Blob bytes the messages of one client (an IPv4 address or an IPv6 /64) may hold, expired messages included until the purge. |
+| `UnclaimedMaxBytes` | 268435456 (256 MB) | Blob bytes all unclaimed mailboxes together may hold, expired messages included until the purge. |
+| `UnclaimedRetentionDays` | 7 | Messages of an unclaimed mailbox older than this are purged. |
 | `RequestsPerMinute` | 120 | Requests to `/mailboxes` per client IP in a fixed one-minute window. |
 | `TrustForwardedFor` | false | Count the last `X-Forwarded-For` address instead of the connection's, only for connections from loopback. |
 | `BackupFolder` | empty = off | Folder for daily SQLite copies. |
 | `BackupsKept` | 7 | Newest copies kept. |
 
+The relay refuses to start when `ClientMaxBytes`, `UnclaimedMaxBytes` or `UnclaimedRetentionDays` is zero or
+negative; the error is the setting's name. A `ClientMaxBytes` or `UnclaimedMaxBytes` above `MaxTotalBytes` is
+allowed: it then never binds before `MaxTotalBytes` does.
+
 ## Quotas, retention and backup
 
+- A post is checked in this order, and the first check that fails gives the answer: body size (`413` `too large`),
+  `MaxTotalBytes` (`507` `relay full`), `UnclaimedMaxBytes` for an unclaimed mailbox (`507` `relay full`),
+  `ClientMaxBytes` (`429` `client full`), then the mailbox quotas (`429` `mailbox full`). So a post that breaks
+  both the unclaimed pool and its client's share gets `507`. The checks run on the declared `Content-Length` before
+  the body is read, and all of them again under the store lock when storing, so two posts at the same time cannot
+  overshoot a cap together. A refused post stores nothing.
 - A mailbox at 1000 messages, or one that the next blob would take over 10 MB, refuses the post with `429` and
   stores nothing. Only unexpired messages count.
 - The relay as a whole holds at most `MaxTotalBytes` of blobs. A post that would take it over (counted from the
@@ -66,17 +80,43 @@ the limit is refused at once, a chunked body is read at most to the limit plus o
   Clients retry a `507` later like any 5xx. Set it below the free disk space of the data folder (and leave room for
   the backups).
 - A client over 120 requests in its minute gets `429` until the minute has passed.
+- **Claimed mailboxes.** A mailbox is claimed by the first signed `GET` or `DELETE` that passes the signature
+  checks (even when the mailbox is empty or the message is missing); a request that gets `401` claims nothing. The
+  claim is kept in the `claimed` table of `relay.db` (mailbox key and time) and survives a restart; claims are never
+  pruned. A Verdict instance polls its mailbox at start, so it claims its mailbox at once.
+- **Unclaimed pool.** The messages of all mailboxes that are not claimed may hold at most `UnclaimedMaxBytes`
+  together; a post to an unclaimed mailbox that would take the pool over it gets `507`, while posts to claimed
+  mailboxes still go through. Once a mailbox is claimed, its bytes leave the pool at once. The purge deletes
+  messages of unclaimed mailboxes after `UnclaimedRetentionDays` (7), so a message posted to a mailbox that has not
+  been polled yet lives only that long.
+- **Client share.** The messages of one client may hold at most `ClientMaxBytes`, expired ones included until the
+  purge; a post over it gets `429` `client full`. The relay keeps these counts in memory (rebuilt from `relay.db` at
+  start and after each purge), so a post never scans the client's rows. A client is the address the rate limit counts (with
+  `TrustForwardedFor`, the forwarded one); an IPv6 address counts by its /64 prefix, an IPv4 address by itself.
+  `relay.db` stores no address: each message keeps HMAC-SHA256 of the address (or /64) under a key of 32 random
+  bytes made at start and held only in memory (never logged), so the file and its backups cannot be traced back to
+  a client. The trade-off: after a restart the key is new, so messages stored before it count for no client (all
+  other counts are read back from `relay.db`). Messages from a `relay.db` written before this column existed count
+  for no client either, and toward the unclaimed pool while their mailbox is unclaimed.
+- **What this does not stop.** With the defaults, junk in unclaimed mailboxes can take at most 25% of the 1 GB cap
+  and needs 4 or more client addresses (or /64s) to get there; the rest stays free for mailboxes that real
+  instances poll. An attacker with many addresses can still make its own keys, claim their mailboxes with signed
+  `GET`s and fill the claimed room up to `MaxTotalBytes`; posts then get `507` until messages are fetched or expire.
+  Claiming its own junk mailboxes also moves their bytes out of the unclaimed pool, so such an attacker can fill the
+  pool again; only its client share bounds how much each address adds.
+  These limits narrow that hole, they do not close it. Set `MaxTotalBytes` well below the free disk space.
 - `TrustForwardedFor`: turn it on when a proxy on the same machine forwards to the relay (`tailscale serve`, Caddy):
   both connect from loopback, so without it every client counts as one. The relay then uses the last address of
   `X-Forwarded-For` (the one the proxy added). It is ignored for any connection that is not from loopback, so a
   client cannot pick its own address. Leave it off in the container (the proxy is not on its loopback).
 - Retention: a message older than `RetentionDays` is not returned by `GET` even before a purge. The purge runs at
-  start and every 24 h and deletes expired messages and nonces outside the timestamp window.
+  start and every 24 h and deletes expired messages, messages of unclaimed mailboxes older than
+  `UnclaimedRetentionDays`, and nonces outside the timestamp window.
 - Backup: with `BackupFolder` set, the relay writes `relay-backup-<UTC time>.db` with SQLite `VACUUM INTO` (a
   consistent copy that opens as a normal database) at start when the newest copy is a day old or missing, then
   every 24 h, and deletes all but the newest `BackupsKept`. Without it no file is written.
 - Make the data and backup folders readable by the relay's account only (`chmod 700`; the systemd unit sets
-  `StateDirectoryMode=0700` and `UMask=0077`): `relay.db` holds mailbox keys, times and sealed blobs.
+  `StateDirectoryMode=0700` and `UMask=0077`): `relay.db` holds mailbox keys, times, sealed blobs and hashed senders.
 - Disk encryption at rest for the data and backup folders is recommended (FileVault, LUKS, BitLocker): blobs are
   sealed, but keys and times are visible.
 
@@ -102,9 +142,10 @@ the limit is refused at once, a chunked body is read at most to the limit plus o
 2. **Port forward + dynamic DNS + Caddy.** For deciders without Tailscale: a dynamic DNS name for the home
    connection, a router port forward of 443 to the host, and Caddy as TLS proxy
    (`relay.example.org { reverse_proxy 127.0.0.1:5480 }`). Turn on `TrustForwardedFor`. The relay is then on the
-   internet: keep the host patched, and set `MaxTotalBytes` well below the free disk space: many addresses posting
-   to fresh mailboxes can fill the relay up to that cap (new posts then get `507` until messages are fetched or
-   expire).
+   internet: keep the host patched, and set `MaxTotalBytes` well below the free disk space. `ClientMaxBytes` and
+   `UnclaimedMaxBytes` keep junk posted to fresh mailboxes to a share of the cap, but an attacker with many
+   addresses can still claim its own mailboxes and fill the relay up to `MaxTotalBytes` (new posts then get `507`
+   until messages are fetched or expire; see "What this does not stop").
 3. **LAN only.** For one site: set `Urls` to `http://<lan address>:5480`; no TLS (the blobs are sealed, the
    signatures stop replays), `TrustForwardedFor` off.
    Without TLS, anyone on the LAN can still see the metadata: mailbox keys, sizes and polling times.

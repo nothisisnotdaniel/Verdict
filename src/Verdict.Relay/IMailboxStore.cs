@@ -12,21 +12,52 @@ internal interface IMailboxStore
     /// <summary>Blob bytes of every stored message, expired or not (what the relay holds on disk).</summary>
     public long TotalBytes { get; }
 
+    /// <summary>Blob bytes of every stored message in a mailbox that is not claimed, expired or not.</summary>
+    public long UnclaimedBytes { get; }
+
     /// <summary>Messages and bytes of a mailbox received at or after <paramref name="notBefore"/>.</summary>
     public MailboxUsage Usage(string mailbox, DateTimeOffset notBefore);
 
-    /// <summary>Stores the blob unless the mailbox would then exceed a quota (counted as in
-    /// <see cref="Usage"/>) or the store would hold more than <paramref name="maxTotalBytes"/>
-    /// (<paramref name="storeFull"/> is then true).</summary>
+    /// <summary>Blob bytes of every stored message of this sender, expired or not (rows without a sender count for
+    /// no one).</summary>
+    public long SenderBytes(string sender);
+
+    /// <summary>Marks the mailbox as claimed by its owner (a signed request passed); its bytes leave
+    /// <see cref="UnclaimedBytes"/>. Claiming twice changes nothing.</summary>
+    public void Claim(string mailbox, DateTimeOffset now);
+
+    public bool IsClaimed(string mailbox);
+
+    /// <summary>The first limit a blob of <paramref name="size"/> bytes would break, checked as in
+    /// <see cref="TryAdd"/> in one pass under the store lock, without storing anything.</summary>
+    public AddRefusal Check(
+        string mailbox,
+        long size,
+        string? sender,
+        DateTimeOffset notBefore,
+        int maxMessages,
+        long maxBytes,
+        long maxTotalBytes,
+        long maxUnclaimedBytes,
+        long maxClientBytes);
+
+    /// <summary>Stores the blob unless a limit refuses it, checked in this order under the store lock: the store
+    /// would hold more than <paramref name="maxTotalBytes"/>, the unclaimed mailboxes (for an unclaimed mailbox) more
+    /// than <paramref name="maxUnclaimedBytes"/>, the sender (when not null) more than
+    /// <paramref name="maxClientBytes"/>, or the mailbox would exceed a quota (counted as in <see cref="Usage"/>).
+    /// <paramref name="refusal"/> names the first limit that refused, or <see cref="AddRefusal.None"/>.</summary>
     public StoredMessage? TryAdd(
         string mailbox,
         byte[] blob,
+        string? sender,
         DateTimeOffset receivedAt,
         DateTimeOffset notBefore,
         int maxMessages,
         long maxBytes,
         long maxTotalBytes,
-        out bool storeFull);
+        long maxUnclaimedBytes,
+        long maxClientBytes,
+        out AddRefusal refusal);
 
     /// <summary>The oldest messages received at or after <paramref name="notBefore"/>, at most
     /// <paramref name="limit"/>.</summary>
@@ -38,9 +69,10 @@ internal interface IMailboxStore
     /// <summary>Records a nonce for a mailbox; false when it was used before and is still kept.</summary>
     public bool TryUseNonce(string mailbox, string nonce, DateTimeOffset keepUntil);
 
-    /// <summary>Deletes messages received before <paramref name="messagesBefore"/> and nonces kept until before
-    /// <paramref name="now"/>.</summary>
-    public PurgeResult Purge(DateTimeOffset messagesBefore, DateTimeOffset now);
+    /// <summary>Deletes messages received before <paramref name="messagesBefore"/>, messages of unclaimed mailboxes
+    /// received before <paramref name="unclaimedBefore"/> and nonces kept until before <paramref name="now"/>; then
+    /// reads <see cref="TotalBytes"/> and <see cref="UnclaimedBytes"/> back from the file.</summary>
+    public PurgeResult Purge(DateTimeOffset messagesBefore, DateTimeOffset unclaimedBefore, DateTimeOffset now);
 
     /// <summary>Writes a consistent copy of the whole store to <paramref name="file"/> (which must not
     /// exist).</summary>
@@ -87,4 +119,14 @@ internal sealed class PurgeResult
     public int Messages { get; }
 
     public int Nonces { get; }
+}
+
+/// <summary>Why <see cref="IMailboxStore.TryAdd"/> stored nothing.</summary>
+internal enum AddRefusal
+{
+    None,
+    StoreFull,
+    UnclaimedFull,
+    ClientFull,
+    MailboxFull,
 }
