@@ -107,6 +107,9 @@ allowed: it then never binds before `MaxTotalBytes` does.
   Claiming its own junk mailboxes also moves their bytes out of the unclaimed pool, so such an attacker can fill the
   pool again; only its client share bounds how much each address adds.
   These limits narrow that hole, they do not close it. Set `MaxTotalBytes` well below the free disk space.
+  Clients that share one IPv6 /64 (one household or office, some VPS hosts and carrier NATs) count as one client:
+  they share the 120 requests a minute as they share `ClientMaxBytes`, so one of them can use up the budget of all.
+  A client with a larger allocation (/48) can still use many /64s.
 - `TrustForwardedFor`: turn it on when a proxy on the same machine forwards to the relay (`tailscale serve`, Caddy):
   both connect from loopback, so without it every client counts as one. The relay then uses the last address of
   `X-Forwarded-For` (the one the proxy added). It is ignored for any connection that is not from loopback, so a
