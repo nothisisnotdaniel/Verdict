@@ -44,4 +44,13 @@ public sealed class RequestRecord
 
     /// <summary>True when the asker decided the escalated request.</summary>
     public required bool DecidedByAsker { get; init; }
+
+    /// <summary>The current decision round: 1 for a new request, raised by each reopen.</summary>
+    public int Round { get; init; } = 1;
+
+    /// <summary>The decided rounds before <see cref="Round"/>, numbered 1 to Round - 1 in order.</summary>
+    public IReadOnlyList<DecisionRound> PastRounds { get; init; } = [];
+
+    /// <summary>The earlier decision this request supersedes, or null.</summary>
+    public DecisionRef? Supersedes { get; init; }
 }

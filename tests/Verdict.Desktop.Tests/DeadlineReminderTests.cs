@@ -397,20 +397,23 @@ public sealed class DeadlineReminderTests : IDisposable
     }
 
     // AC-12: a version 1 requests.json loads unchanged (no reminder, not escalated, not decided by the asker); the
-    // next save writes version 2 with the new fields; version 3 is refused with the fixed text.
+    // next save writes the current version (3, job 709) with the new fields; version 4 is refused with the fixed text.
     [Fact]
-    public async Task RequestsFile_Version1_LoadsThenSavesVersion2()
+    public async Task RequestsFile_Version1_LoadsThenSavesCurrentVersion()
     {
         string key = await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.Escalate));
         string folder = net.FolderOf("Alice");
         string path = Path.Combine(folder, RequestStore.FileName);
         StoredRequest original = StoredAt("Alice");
         JsonObject file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(2, (int)file["version"]!);
+        Assert.Equal(3, (int)file["version"]!);
         file["version"] = 1;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
             Assert.True(entry!.AsObject().Remove("reminded"));
+            Assert.True(entry["record"]!.AsObject().Remove("round"));
+            Assert.True(entry["record"]!.AsObject().Remove("pastRounds"));
+            Assert.True(entry["record"]!.AsObject().Remove("supersedes"));
             Assert.True(entry["record"]!.AsObject().Remove("escalatedAt"));
             Assert.True(entry["record"]!.AsObject().Remove("decidedByAsker"));
         }
@@ -428,13 +431,13 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Equal(RequestStatus.Open, reopened.Find(key)!.Status);
         Assert.Null(reopened.Comment(key, "Still open."));
         JsonObject saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(2, (int)saved["version"]!);
+        Assert.Equal(3, (int)saved["version"]!);
         JsonObject request = saved["requests"]![0]!.AsObject();
         Assert.True(request.ContainsKey("reminded"));
         Assert.True(request["record"]!.AsObject().ContainsKey("escalatedAt"));
         Assert.True(request["record"]!.AsObject().ContainsKey("decidedByAsker"));
 
-        saved["version"] = 3;
+        saved["version"] = 4;
         File.WriteAllText(path, saved.ToJsonString());
         IdentityException refused = Assert.Throws<IdentityException>(() => new RequestStore(folder).Load());
         Assert.Equal("The request file is not valid.", refused.Message);

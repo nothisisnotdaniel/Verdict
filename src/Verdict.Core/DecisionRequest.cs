@@ -13,6 +13,7 @@ public sealed class DecisionRequest
     private readonly TimeProvider time;
     private readonly List<Comment> comments = [];
     private readonly List<Verdict> verdicts = [];
+    private readonly List<DecisionRound> pastRounds = [];
     private IReadOnlyList<DecisionOption> options = [];
     private IReadOnlyList<ParticipantId> deciders = [];
     private IReadOnlyList<ParticipantId> consulted = [];
@@ -73,6 +74,15 @@ public sealed class DecisionRequest
     /// <summary>The Context note and <c>?d</c> question this request came from, or null when it did not come from
     /// Context.</summary>
     public ContextSource? ContextSource { get; private set; }
+
+    /// <summary>The current decision round: 1 for a new request, raised by each <see cref="Reopen"/>.</summary>
+    public int Round { get; private set; } = 1;
+
+    /// <summary>The decided rounds before <see cref="Round"/>, oldest first.</summary>
+    public IReadOnlyList<DecisionRound> PastRounds => pastRounds.AsReadOnly();
+
+    /// <summary>The earlier decision (request id and round) this request supersedes, or null.</summary>
+    public DecisionRef? Supersedes { get; private set; }
 
     public void SetQuestion(string question)
     {
@@ -158,6 +168,19 @@ public sealed class DecisionRequest
     {
         RequireDraft();
         ContextSource = source;
+    }
+
+    /// <summary>Sets the earlier decision this request supersedes, or clears it with null. A request cannot
+    /// supersede itself.</summary>
+    public void SetSupersedes(DecisionRef? supersedes)
+    {
+        RequireDraft();
+        if (supersedes is not null && string.Equals(supersedes.RequestId, Id, StringComparison.Ordinal))
+        {
+            throw new DecisionException("A request cannot supersede itself.");
+        }
+
+        Supersedes = supersedes;
     }
 
     public void SetDeadlineOutcome(DeadlineOutcome outcome)
@@ -309,6 +332,35 @@ public sealed class DecisionRequest
         DecidedByAsker = true;
     }
 
+    /// <summary>
+    /// Reopens a <see cref="RequestStatus.Decided"/> request for a new round: the decided round goes to
+    /// <see cref="PastRounds"/>, <see cref="Round"/> rises by 1, the verdicts, decision and escalation are cleared and
+    /// the deadline becomes <paramref name="deadline"/> (null for none, else after <paramref name="now"/>). Comments,
+    /// options, participants and rule stay.
+    /// </summary>
+    public void Reopen(DateTimeOffset now, DateTimeOffset? deadline)
+    {
+        if (Status != RequestStatus.Decided || DecidedOption is null || DecidedAt is null)
+        {
+            throw new DecisionException("Only a decided request can be reopened.");
+        }
+
+        if (deadline is { } due && due <= now)
+        {
+            throw new DecisionException("The deadline must be in the future.");
+        }
+
+        pastRounds.Add(new DecisionRound(Round, DecidedOption.Id, DecidedAt.Value, verdicts));
+        Round++;
+        verdicts.Clear();
+        DecidedOption = null;
+        DecidedAt = null;
+        EscalatedAt = null;
+        DecidedByAsker = false;
+        Deadline = deadline;
+        Status = RequestStatus.Open;
+    }
+
     /// <summary>Everything this request holds, as plain data (copies of the lists).</summary>
     public RequestRecord ToRecord()
     {
@@ -332,6 +384,9 @@ public sealed class DecisionRequest
             DecidedAt = DecidedAt,
             EscalatedAt = EscalatedAt,
             DecidedByAsker = DecidedByAsker,
+            Round = Round,
+            PastRounds = pastRounds.ToArray(),
+            Supersedes = Supersedes,
         };
     }
 
@@ -341,6 +396,8 @@ public sealed class DecisionRequest
     /// must come from participants, its verdicts from deciders naming known options, and only a decided record names
     /// a decided option (a known one). <see cref="EscalatedAt"/> needs an <see cref="DeadlineOutcome.Escalate"/>
     /// deadline at or before it, and <see cref="DecidedByAsker"/> a decided, escalated record; a draft holds neither.
+    /// The round is 1 or more (1 for a draft), <see cref="PastRounds"/> are numbered 1 to Round - 1 in order and name
+    /// known options and deciders, and <see cref="Supersedes"/> never names the request itself.
     /// A refused record throws <see cref="DecisionException"/> with a fixed text.
     /// </summary>
     public static DecisionRequest FromRecord(RequestRecord record, TimeProvider time)
@@ -356,6 +413,8 @@ public sealed class DecisionRequest
             || record.Consulted is null
             || record.Comments is null
             || record.Verdicts is null
+            || record.PastRounds is null
+            || record.Round < 1
             || !Enum.IsDefined(record.Status)
             || !Enum.IsDefined(record.Rule)
             || !Enum.IsDefined(record.DeadlineOutcome))
@@ -381,12 +440,21 @@ public sealed class DecisionRequest
             throw new DecisionException(InvalidRecord);
         }
 
+        if (record.Supersedes is not null
+            && string.Equals(record.Supersedes.RequestId, record.Id, StringComparison.Ordinal))
+        {
+            throw new DecisionException(InvalidRecord);
+        }
+
+        request.Supersedes = record.Supersedes;
+
         bool decided = record.Status == RequestStatus.Decided;
         if (record.Status == RequestStatus.Draft)
         {
             if (record.Comments.Count > 0 || record.Verdicts.Count > 0
                 || record.DecidedOptionId is not null || record.DecidedAt is not null
-                || record.EscalatedAt is not null || record.DecidedByAsker)
+                || record.EscalatedAt is not null || record.DecidedByAsker
+                || record.Round != 1 || record.PastRounds.Count > 0)
             {
                 throw new DecisionException(InvalidRecord);
             }
@@ -412,7 +480,8 @@ public sealed class DecisionRequest
                 && (record.DeadlineOutcome != DeadlineOutcome.Escalate
                     || record.Deadline is not { } deadline
                     || escalated < deadline))
-            || (record.DecidedByAsker && (!decided || record.EscalatedAt is null)))
+            || (record.DecidedByAsker && (!decided || record.EscalatedAt is null))
+            || !request.ValidPastRounds(record.Round, record.PastRounds))
         {
             throw new DecisionException(InvalidRecord);
         }
@@ -424,6 +493,8 @@ public sealed class DecisionRequest
         request.DecidedAt = record.DecidedAt;
         request.EscalatedAt = record.EscalatedAt;
         request.DecidedByAsker = record.DecidedByAsker;
+        request.Round = record.Round;
+        request.pastRounds.AddRange(record.PastRounds);
         return request;
     }
 
@@ -524,6 +595,32 @@ public sealed class DecisionRequest
         }
 
         return null;
+    }
+
+    /// <summary>True when the past rounds are numbered 1 to <paramref name="round"/> - 1 in order, each names a
+    /// known option, and each verdict comes from a decider (one per decider) naming a known option.</summary>
+    private bool ValidPastRounds(int round, IReadOnlyList<DecisionRound> rounds)
+    {
+        if (rounds.Count != round - 1)
+        {
+            return false;
+        }
+
+        for (int index = 0; index < rounds.Count; index++)
+        {
+            DecisionRound past = rounds[index];
+            if (past is null
+                || past.Round != index + 1
+                || FindOption(past.DecidedOptionId) is null
+                || past.Verdicts.Any(verdict => !deciders.Contains(verdict.Decider)
+                    || FindOption(verdict.OptionId) is null)
+                || past.Verdicts.Select(verdict => verdict.Decider).Distinct().Count() != past.Verdicts.Count)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private bool IsParticipant(ParticipantId participant)

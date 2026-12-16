@@ -1,6 +1,6 @@
 @* The Ask form: question, context, two or more options with pros and cons, a recommendation, deciders and consulted
-   people from the peers and "me", the rule, an optional deadline and its outcome (docs/desktop.md). A refused send
-   shows the fixed message and keeps the form. *@
+   people from the peers and "me", the rule, an optional deadline and its outcome, and the decided request of this
+   instance it supersedes, if any (docs/desktop.md). A refused send shows the fixed message and keeps the form. *@
 @inherits LiveComponent
 
 <h1>Ask</h1>
@@ -68,6 +68,15 @@
         <option value="@DeadlineOutcome.Escalate">Escalate</option>
     </select>
 </label>
+<label>Supersedes
+    <select class="supersedes" @bind="supersedes">
+        <option value="">None</option>
+        @foreach (RequestView decided in decidedRequests)
+        {
+            <option value="@SupersedesValue(decided)">@SafeText.OneLine(decided.Question)</option>
+        }
+    </select>
+</label>
 <button class="send" @onclick="Send">Send</button>
 @if (message is not null)
 {
@@ -79,6 +88,8 @@
     private List<PeerView> people = [];
     private string deadline = "";
     private string? message;
+    private List<RequestView> decidedRequests = [];
+    private string supersedes = "";
 
     [Parameter]
     public EventCallback<string> OnSent { get; set; }
@@ -86,6 +97,13 @@
     protected override void Refresh()
     {
         people = [new PeerView { Id = App.OwnId, Name = "me" }, .. App.Peers];
+        decidedRequests = App.Sent.Where(request => request.Status == RequestStatus.Decided).ToList();
+    }
+
+    /// <summary>The select value of a decided request: its round, ':' and its key (the round has no ':').</summary>
+    private static string SupersedesValue(RequestView request)
+    {
+        return request.Round.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + request.Key;
     }
 
     private static void Toggle(List<string> list, string id, ChangeEventArgs change)
@@ -128,12 +146,26 @@
             draft.Deadline = null;
         }
 
+        int split = supersedes.IndexOf(':', StringComparison.Ordinal);
+        if (split > 0 && int.TryParse(supersedes[..split], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out int round))
+        {
+            draft.Supersedes = supersedes[(split + 1)..];
+            draft.SupersedesRound = round;
+        }
+        else
+        {
+            draft.Supersedes = null;
+            draft.SupersedesRound = 0;
+        }
+
         (string? key, string? error) = App.Send(draft);
         message = error;
         if (key is not null)
         {
             draft = new AskDraft();
             deadline = "";
+            supersedes = "";
             await OnSent.InvokeAsync(key);
         }
     }

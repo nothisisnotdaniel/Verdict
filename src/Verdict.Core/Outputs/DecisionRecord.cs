@@ -20,7 +20,9 @@ public sealed class DecisionRecord
         IEnumerable<Verdict> verdicts,
         string decidedOptionId,
         DateTimeOffset decidedAt,
-        ContextSource? contextSource = null)
+        ContextSource? contextSource = null,
+        int round = 1,
+        DecisionRef? supersedes = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(asker);
@@ -31,6 +33,7 @@ public sealed class DecisionRecord
         ArgumentNullException.ThrowIfNull(consulted);
         ArgumentNullException.ThrowIfNull(verdicts);
         ArgumentNullException.ThrowIfNull(decidedOptionId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(round);
         Id = id;
         Asker = asker;
         Question = question;
@@ -46,6 +49,8 @@ public sealed class DecisionRecord
             ?? throw new ArgumentException("The decided option is not one of the options.", nameof(decidedOptionId));
         DecidedAt = decidedAt;
         ContextSource = contextSource;
+        Round = round;
+        Supersedes = supersedes;
     }
 
     public string Id { get; }
@@ -78,6 +83,19 @@ public sealed class DecisionRecord
     /// <see cref="Context"/>, the request's context text.</summary>
     public ContextSource? ContextSource { get; }
 
+    /// <summary>The decision round of the request this record publishes (1 unless the request was reopened).</summary>
+    public int Round { get; }
+
+    /// <summary>The decision this one supersedes: for round N of 2 or more the request's own round N - 1, for round
+    /// 1 the request's <see cref="DecisionRequest.Supersedes"/>; null for none.</summary>
+    public DecisionRef? Supersedes { get; }
+
+    /// <summary>The id this round is published under: <see cref="Id"/> for round 1, <c>&lt;id&gt;@&lt;N&gt;</c> for
+    /// round N of 2 or more ('@' is never part of a request id, so it never collides with another request).</summary>
+    public string PublicationId => Round == 1
+        ? Id
+        : Id + "@" + Round.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>Copies a <see cref="RequestStatus.Decided"/> request; any other status is refused.</summary>
     public static DecisionRecord From(DecisionRequest request)
     {
@@ -100,7 +118,9 @@ public sealed class DecisionRecord
             request.Verdicts,
             request.DecidedOption.Id,
             request.DecidedAt.Value,
-            request.ContextSource);
+            request.ContextSource,
+            request.Round,
+            request.Round >= 2 ? new DecisionRef(request.Id, request.Round - 1) : request.Supersedes);
     }
 
     private static IReadOnlyList<T> Copy<T>(IEnumerable<T> items, string name)

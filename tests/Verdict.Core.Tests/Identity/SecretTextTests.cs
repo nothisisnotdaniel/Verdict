@@ -35,7 +35,7 @@ public sealed class SecretTextTests : IDisposable
             keys,
             book,
             Instances.Envelope.Seal(
-                peer, keys.Identity("own"), "verdict", SignedVerdicts.Payload("request-1", "a", null),
+                peer, keys.Identity("own"), "verdict", SignedVerdicts.Payload("request-1", 1, "a", null),
                 new FixedRandomSource(6)));
 
         List<string> texts = [keys.ToString(), store.ToString()!];

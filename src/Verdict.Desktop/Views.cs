@@ -132,6 +132,26 @@ internal sealed class RequestView
 
     /// <summary>True when this instance asked the request, it is open and escalated: the asker decides.</summary>
     public required bool CanDecideAsAsker { get; init; }
+
+    /// <summary>The request's decision round (1 until it is reopened).</summary>
+    public required int Round { get; init; }
+
+    /// <summary>The decided rounds before the current one, oldest first.</summary>
+    public required IReadOnlyList<PastRoundView> PastRounds { get; init; }
+
+    /// <summary>True when this instance asked the request and it is decided: the asker may reopen it.</summary>
+    public required bool CanReopen { get; init; }
+}
+
+/// <summary>One decided round of a reopened request.</summary>
+internal sealed class PastRoundView
+{
+    public required int Round { get; init; }
+
+    /// <summary>The title of the option decided in that round.</summary>
+    public required string Title { get; init; }
+
+    public required DateTimeOffset DecidedAt { get; init; }
 }
 
 /// <summary>What the Ask page sends: the form's fields as typed.</summary>
@@ -156,6 +176,13 @@ internal sealed class AskDraft
     public DateTimeOffset? Deadline { get; set; }
 
     public DeadlineOutcome Outcome { get; set; } = DeadlineOutcome.CloseUndecided;
+
+    /// <summary>The key of the decided request (asked by this instance) this one supersedes, or null.</summary>
+    public string? Supersedes { get; set; }
+
+    /// <summary>The round of <see cref="Supersedes"/> that was chosen; <see cref="VerdictApp.Send"/> refuses when
+    /// that request is no longer decided in this round.</summary>
+    public int SupersedesRound { get; set; }
 }
 
 /// <summary>One option on the Ask page; pros and cons one per line.</summary>

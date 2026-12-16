@@ -7,7 +7,9 @@ namespace Verdict.Core.Messages;
 /// the desktop keeps each request this way in <c>requests.json</c>. The reader refuses unknown, missing or duplicate
 /// properties, wrong types and unknown enum names with <see cref="IdentityException"/> ("The request record is not
 /// valid."); <see cref="DecisionRequest.FromRecord"/> then checks the content. <see cref="ReadVersion1"/> reads a
-/// record as <c>requests.json</c> version 1 wrote it (without <c>escalatedAt</c> and <c>decidedByAsker</c>).</summary>
+/// record as <c>requests.json</c> version 1 wrote it (without <c>escalatedAt</c> and <c>decidedByAsker</c>), and
+/// <see cref="ReadVersion2"/> one as version 2 wrote it (without <c>round</c>, <c>pastRounds</c> and
+/// <c>supersedes</c>).</summary>
 public static class RequestRecords
 {
     public const string Error = "The request record is not valid.";
@@ -16,9 +18,12 @@ public static class RequestRecords
     [
         "id", "asker", "status", "question", "context", "options", "recommendation", "deciders", "consulted", "rule",
         "deadline", "outcome", "comments", "verdicts", "decidedOption", "decidedAt", "escalatedAt", "decidedByAsker",
+        "round", "pastRounds", "supersedes",
     ];
 
-    private static readonly string[] Version1Names = Names[..^2];
+    private static readonly string[] Version2Names = Names[..^3];
+
+    private static readonly string[] Version1Names = Names[..^5];
 
     public static void Write(Utf8JsonWriter writer, RequestRecord record)
     {
@@ -38,22 +43,40 @@ public static class RequestRecords
         StrictJson.WriteTime(writer, "deadline", record.Deadline);
         writer.WriteString("outcome", record.DeadlineOutcome.ToString());
         WriteComments(writer, record.Comments);
-        writer.WriteStartArray("verdicts");
-        foreach (Verdict verdict in record.Verdicts)
-        {
-            writer.WriteStartObject();
-            writer.WriteString("decider", verdict.Decider.Value);
-            writer.WriteString("optionId", verdict.OptionId);
-            StrictJson.WriteTime(writer, "at", verdict.At);
-            StrictJson.WriteStringOrNull(writer, "reason", verdict.Reason);
-            writer.WriteEndObject();
-        }
-
-        writer.WriteEndArray();
+        WriteVerdicts(writer, record.Verdicts);
         StrictJson.WriteStringOrNull(writer, "decidedOption", record.DecidedOptionId);
         StrictJson.WriteTime(writer, "decidedAt", record.DecidedAt);
         StrictJson.WriteTime(writer, "escalatedAt", record.EscalatedAt);
         writer.WriteBoolean("decidedByAsker", record.DecidedByAsker);
+        writer.WriteNumber("round", record.Round);
+        writer.WriteStartArray("pastRounds");
+        foreach (DecisionRound past in record.PastRounds)
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("round", past.Round);
+            writer.WriteString("decidedOption", past.DecidedOptionId);
+            StrictJson.WriteTime(writer, "decidedAt", past.DecidedAt);
+            WriteVerdicts(writer, past.Verdicts);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        WriteRef(writer, "supersedes", record.Supersedes);
+        writer.WriteEndObject();
+    }
+
+    /// <summary>Writes a decision ref as <c>{"id","round"}</c>, or null.</summary>
+    internal static void WriteRef(Utf8JsonWriter writer, string name, DecisionRef? reference)
+    {
+        if (reference is null)
+        {
+            writer.WriteNull(name);
+            return;
+        }
+
+        writer.WriteStartObject(name);
+        writer.WriteString("id", reference.RequestId);
+        writer.WriteNumber("round", reference.Round);
         writer.WriteEndObject();
     }
 
@@ -72,28 +95,49 @@ public static class RequestRecords
     /// <summary>Reads one record object (shape and types only).</summary>
     public static RequestRecord Read(JsonElement element)
     {
-        return Read(element, version1: false);
+        return Read(element, 3);
     }
 
-    /// <summary>Reads one record object without <c>escalatedAt</c> and <c>decidedByAsker</c> (as
-    /// <c>requests.json</c> version 1 wrote it): not escalated, not decided by the asker.</summary>
+    /// <summary>Reads one record object without <c>escalatedAt</c>, <c>decidedByAsker</c>, <c>round</c>,
+    /// <c>pastRounds</c> and <c>supersedes</c> (as <c>requests.json</c> version 1 wrote it): not escalated, not
+    /// decided by the asker, round 1, no past rounds, superseding nothing.</summary>
     public static RequestRecord ReadVersion1(JsonElement element)
     {
-        return Read(element, version1: true);
+        return Read(element, 1);
     }
 
-    private static RequestRecord Read(JsonElement element, bool version1)
+    /// <summary>Reads one record object without <c>round</c>, <c>pastRounds</c> and <c>supersedes</c> (as
+    /// <c>requests.json</c> version 2 wrote it): round 1, no past rounds, superseding nothing.</summary>
+    public static RequestRecord ReadVersion2(JsonElement element)
     {
-        StrictJson json = StrictJson.Object(element, Error, version1 ? Version1Names : Names);
-        List<Verdict> verdicts = [];
-        foreach (JsonElement item in json.Array("verdicts"))
+        return Read(element, 2);
+    }
+
+    private static RequestRecord Read(JsonElement element, int version)
+    {
+        StrictJson json = StrictJson.Object(
+            element, Error, version switch { 1 => Version1Names, 2 => Version2Names, _ => Names });
+        List<DecisionRound> pastRounds = [];
+        if (version >= 3)
         {
-            StrictJson verdict = StrictJson.Object(item, Error, "decider", "optionId", "at", "reason");
-            verdicts.Add(new Verdict(
-                verdict.ParticipantOf("decider"),
-                verdict.String("optionId"),
-                verdict.Time("at"),
-                verdict.StringOrNull("reason")));
+            foreach (JsonElement item in json.Array("pastRounds"))
+            {
+                StrictJson past = StrictJson.Object(item, Error, "round", "decidedOption", "decidedAt", "verdicts");
+                int number = past.Int("round");
+                string option = past.String("decidedOption");
+                if (number < 1 || string.IsNullOrWhiteSpace(option))
+                {
+                    throw new IdentityException(Error);
+                }
+
+                pastRounds.Add(new DecisionRound(number, option, past.Time("decidedAt"), ReadVerdicts(past)));
+            }
+        }
+
+        int round = version >= 3 ? json.Int("round") : 1;
+        if (round < 1)
+        {
+            throw new IdentityException(Error);
         }
 
         return new RequestRecord
@@ -111,12 +155,66 @@ public static class RequestRecords
             Deadline = json.TimeOrNull("deadline"),
             DeadlineOutcome = json.Enum<DeadlineOutcome>("outcome"),
             Comments = ReadComments(json, Error),
-            Verdicts = verdicts,
+            Verdicts = ReadVerdicts(json),
             DecidedOptionId = json.StringOrNull("decidedOption"),
             DecidedAt = json.TimeOrNull("decidedAt"),
-            EscalatedAt = version1 ? null : json.TimeOrNull("escalatedAt"),
-            DecidedByAsker = !version1 && json.Bool("decidedByAsker"),
+            EscalatedAt = version == 1 ? null : json.TimeOrNull("escalatedAt"),
+            DecidedByAsker = version > 1 && json.Bool("decidedByAsker"),
+            Round = round,
+            PastRounds = pastRounds,
+            Supersedes = version >= 3 ? ReadRef(json, "supersedes", Error) : null,
         };
+    }
+
+    /// <summary>Reads a decision ref <c>{"id","round"}</c> (a request id and a round of 1 or more), or null.</summary>
+    internal static DecisionRef? ReadRef(StrictJson json, string name, string error)
+    {
+        JsonElement value = json.Value(name);
+        if (value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        StrictJson reference = StrictJson.Object(value, error, "id", "round");
+        int round = reference.Int("round");
+        if (round < 1)
+        {
+            throw new IdentityException(error);
+        }
+
+        return new DecisionRef(reference.Id("id"), round);
+    }
+
+    private static void WriteVerdicts(Utf8JsonWriter writer, IEnumerable<Verdict> verdicts)
+    {
+        writer.WriteStartArray("verdicts");
+        foreach (Verdict verdict in verdicts)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("decider", verdict.Decider.Value);
+            writer.WriteString("optionId", verdict.OptionId);
+            StrictJson.WriteTime(writer, "at", verdict.At);
+            StrictJson.WriteStringOrNull(writer, "reason", verdict.Reason);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static List<Verdict> ReadVerdicts(StrictJson json)
+    {
+        List<Verdict> verdicts = [];
+        foreach (JsonElement item in json.Array("verdicts"))
+        {
+            StrictJson verdict = StrictJson.Object(item, Error, "decider", "optionId", "at", "reason");
+            verdicts.Add(new Verdict(
+                verdict.ParticipantOf("decider"),
+                verdict.String("optionId"),
+                verdict.Time("at"),
+                verdict.StringOrNull("reason")));
+        }
+
+        return verdicts;
     }
 
     /// <summary>Reads a record from UTF-8 JSON bytes (shape and types only).</summary>

@@ -5,18 +5,20 @@ using Verdict.Core.Messages;
 namespace Verdict.Identity;
 
 /// <summary>Keeps every <see cref="StoredRequest"/> in <c>requests.json</c> in the data folder (docs/desktop.md):
-/// <c>{"version":2,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
+/// <c>{"version":3,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
 /// "reminded"}]}</c>, the record as <see cref="RequestRecords"/> writes it; read and written like <c>peers.json</c>
 /// (<see cref="JsonFile"/>). A version 1 file (no <c>reminded</c>, records without <c>escalatedAt</c> and
-/// <c>decidedByAsker</c>) still loads: no reminder, not escalated, not decided by the asker. Load checks the shape
-/// only; the desktop checks each record with <c>DecisionRequest.FromRecord</c>.</summary>
+/// <c>decidedByAsker</c>) still loads: no reminder, not escalated, not decided by the asker. A version 1 or 2 file
+/// (records without <c>round</c>, <c>pastRounds</c> and <c>supersedes</c>) loads as round 1, no past rounds,
+/// superseding nothing. Load checks the shape only; the desktop checks each record with
+/// <c>DecisionRequest.FromRecord</c>.</summary>
 public sealed class RequestStore
 {
     public const string FileName = "requests.json";
 
     private const long MaxFileBytes = 64L * 1024 * 1024;
 
-    public const int Version = 2;
+    public const int Version = 3;
 
     private static readonly string[] Names =
     [
@@ -56,7 +58,7 @@ public sealed class RequestStore
             {
                 StrictJson json = StrictJson.Object(root, error, "version", "requests");
                 long version = json.Long("version");
-                if (version != 1 && version != Version)
+                if (version < 1 || version > Version)
                 {
                     throw new IdentityException(error);
                 }
@@ -64,7 +66,7 @@ public sealed class RequestStore
                 List<StoredRequest> requests = [];
                 foreach (JsonElement element in json.Array("requests"))
                 {
-                    requests.Add(Read(element, error, version == 1));
+                    requests.Add(Read(element, error, version));
                 }
 
                 return requests;
@@ -125,8 +127,9 @@ public sealed class RequestStore
         file.Write(buffer.ToArray());
     }
 
-    private static StoredRequest Read(JsonElement element, string error, bool version1)
+    private static StoredRequest Read(JsonElement element, string error, long version)
     {
+        bool version1 = version == 1;
         StrictJson json = StrictJson.Object(element, error, version1 ? Version1Names : Names);
         List<CommentKey> commentIds = [];
         foreach (JsonElement item in json.Array("commentIds"))
@@ -156,9 +159,12 @@ public sealed class RequestStore
 
         return new StoredRequest
         {
-            Record = version1
-                ? RequestRecords.ReadVersion1(json.Value("record"))
-                : RequestRecords.Read(json.Value("record")),
+            Record = version switch
+            {
+                1 => RequestRecords.ReadVersion1(json.Value("record")),
+                2 => RequestRecords.ReadVersion2(json.Value("record")),
+                _ => RequestRecords.Read(json.Value("record")),
+            },
             At = json.Time("at"),
             Revision = revision,
             CommentIds = commentIds,

@@ -119,6 +119,19 @@ internal static class Requests
         text.AppendLine($"decided={request.DecidedOption?.Id} at={request.DecidedAt:O}");
         text.AppendLine($"escalated={request.EscalatedAt:O} byAsker={request.DecidedByAsker}");
         text.AppendLine($"source={request.ContextSource?.Note}|{request.ContextSource?.QuestionKey}");
+        text.AppendLine(
+            $"round={request.Round} supersedes={request.Supersedes?.RequestId}@{request.Supersedes?.Round}");
+        foreach (DecisionRound past in request.PastRounds)
+        {
+            text.Append($"past={past.Round}|{past.DecidedOptionId}|{past.DecidedAt:O}");
+            foreach (Verdict verdict in past.Verdicts)
+            {
+                text.Append($"|{verdict.Decider}:{verdict.OptionId}:{verdict.At:O}:{verdict.Reason}");
+            }
+
+            text.AppendLine();
+        }
+
         return text.ToString();
     }
 

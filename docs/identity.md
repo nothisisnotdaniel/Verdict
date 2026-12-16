@@ -167,17 +167,22 @@ Blob bytes:
 
 ## Signed verdicts
 
-A verdict travels as kind `verdict` with the UTF-8 JSON payload `SignedVerdicts.Payload(requestId, optionId,
+A verdict travels as kind `verdict` with the UTF-8 JSON payload `SignedVerdicts.Payload(requestId, round, optionId,
 reason)`:
 
 ```json
-{"requestId":"request-1","optionId":"b","reason":"cheaper"}
+{"requestId":"request-1","round":1,"optionId":"b","reason":"cheaper"}
 ```
+
+`round` (an integer, 1 or more) is the round the decider answered, so a delayed or replayed verdict of an earlier
+round cannot decide a reopened request: `Apply` throws `DecisionException` "The verdict is for another round." when
+it is not the request's current round, and `RoundOf` reads it before applying.
 
 `reason` may be `null`. The payload names no decider. `SignedVerdicts.Apply(request, opened)` gives the verdict on
 `request` as `ParticipantId.FromSigningKey(opened.Sender.SigningKey)`, so a verdict counts only when a named
 decider's key signed it (deciders are named by that id). It throws `IdentityException` for another kind or a
-payload that is not exactly these three properties (no duplicates, strings, `reason` string or null), and
+payload that is not exactly these four properties (no duplicates, strings, `round` an integer of 1 or more,
+`reason` string or null), and
 `DecisionException` for another request id ("The verdict is for another request.") or any refusal of
 `GiveVerdict` (for example "Only a decider can give a verdict."). Nothing changes when it throws.
 

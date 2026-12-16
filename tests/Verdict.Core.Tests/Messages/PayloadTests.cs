@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Verdict.Core.Identity;
 using Verdict.Core.Messages;
 
@@ -134,6 +135,79 @@ public sealed class PayloadTests
     [InlineData("\"answered\":[]", "\"answered\":[1]")]
     [InlineData("\"requestId\":\"request-1\"", "\"requestId\":\"request-1\",\"requestId\":\"request-2\"")]
     public void Update_Refused(string valid, string broken)
+    {
+        DecisionRequest open = Requests.Open(clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve]);
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(open, 2));
+        Assert.Contains(valid, json, StringComparison.Ordinal);
+        byte[] payload = Encoding.UTF8.GetBytes(ReplaceFirst(json, valid, broken));
+
+        Refused(UpdateMessages.Error, () => UpdateMessages.Read(payload));
+    }
+
+    // Job 709 AC-12: an update carries the round, the past rounds (without verdicts) and the deadline; a
+    // participant's copy takes the new round and the earlier decision, with no verdicts.
+    [Fact]
+    public void Update_NewRound_Applies()
+    {
+        DecisionRequest asker = Requests.Open(
+            clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve], Requests.Start.AddHours(1));
+        DecisionRequest copy = RequestMessages.Read(Requests.Asker, RequestMessages.Payload(asker), clock);
+        asker.GiveVerdict(Requests.Ann, "b", "cheaper");
+        copy = UpdateMessages.Read(UpdateMessages.Payload(asker, 1)).ApplyTo(copy, clock);
+        asker.Reopen(Requests.Start.AddMinutes(30), Requests.Start.AddDays(3));
+
+        byte[] payload = UpdateMessages.Payload(asker, 2);
+        using (JsonDocument document = JsonDocument.Parse(payload))
+        {
+            JsonElement past = Assert.Single(document.RootElement.GetProperty("pastRounds").EnumerateArray().ToList());
+            Assert.Equal(
+                ["round", "decidedOption", "decidedAt"], past.EnumerateObject().Select(property => property.Name));
+            Assert.Equal(2, document.RootElement.GetProperty("round").GetInt32());
+        }
+
+        UpdatePayload update = UpdateMessages.Read(payload);
+        DecisionRequest applied = update.ApplyTo(copy, clock);
+
+        Assert.Equal(2, applied.Round);
+        Assert.Equal(RequestStatus.Open, applied.Status);
+        Assert.Equal(Requests.Start.AddDays(3), applied.Deadline);
+        DecisionRound round = Assert.Single(applied.PastRounds);
+        Assert.Equal((1, "b"), (round.Round, round.DecidedOptionId));
+        Assert.Empty(round.Verdicts);
+        Assert.Empty(applied.Verdicts);
+        Assert.Null(applied.DecidedOption);
+    }
+
+    // Job 709 AC-12: an update for an older round than the copy holds is refused.
+    [Fact]
+    public void Update_OlderRound_Refused()
+    {
+        DecisionRequest asker = Requests.Open(clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve]);
+        byte[] roundOne = UpdateMessages.Payload(asker, 1);
+        asker.GiveVerdict(Requests.Ann, "b", null);
+        asker.Reopen(Requests.Start.AddMinutes(30), null);
+        DecisionRequest copy = RequestMessages.Read(
+            Requests.Asker, RequestMessages.Payload(Requests.Open(
+                clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve])), clock);
+        copy = UpdateMessages.Read(UpdateMessages.Payload(asker, 2)).ApplyTo(copy, clock);
+
+        DecisionException error = Assert.Throws<DecisionException>(
+            () => UpdateMessages.Read(roundOne).ApplyTo(copy, clock));
+
+        Assert.Equal("The update is for an older round.", error.Message);
+    }
+
+    // Job 709 AC-12: the update reader needs the round fields with the right shapes.
+    [Theory]
+    [InlineData("\"round\":1", "\"round\":0")]
+    [InlineData("\"round\":1", "\"round\":\"1\"")]
+    [InlineData(",\"round\":1", "")]
+    [InlineData(",\"pastRounds\":[]", "")]
+    [InlineData("\"pastRounds\":[]", "\"pastRounds\":[{\"round\":1}]")]
+    [InlineData(
+        "\"pastRounds\":[]",
+        "\"pastRounds\":[{\"round\":0,\"decidedOption\":\"a\",\"decidedAt\":\"2026-12-15T09:00:00Z\"}]")]
+    public void Update_Rounds_Refused(string valid, string broken)
     {
         DecisionRequest open = Requests.Open(clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve]);
         string json = Encoding.UTF8.GetString(UpdateMessages.Payload(open, 2));

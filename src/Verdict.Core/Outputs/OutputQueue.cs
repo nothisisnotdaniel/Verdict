@@ -44,7 +44,8 @@ public sealed class OutputQueue
 
     /// <summary>
     /// Adds one item per channel for the record; they run with the next <see cref="RunDueAsync"/>. A channel that
-    /// already has an item for this request keeps it (no second item).
+    /// already has an item for this request and round (<see cref="DecisionRecord.PublicationId"/>) keeps it (no second
+    /// item); a later round of the same request gets new items.
     /// </summary>
     public IReadOnlyList<OutputItem> Enqueue(DecisionRecord record)
     {
@@ -52,7 +53,7 @@ public sealed class OutputQueue
         List<OutputItem> items = [];
         foreach (IOutputChannel channel in order)
         {
-            OutputItem? existing = store.Find(channel.Name, record.Id);
+            OutputItem? existing = store.Find(channel.Name, record.PublicationId);
             if (existing is not null)
             {
                 items.Add(existing);

@@ -22,7 +22,7 @@ public sealed class DecisionJsonTests
             "recommendation":"a","deciders":["ann"],"consulted":["eve"],"rule":"single-owner",
             "verdicts":[{"decider":"ann","option":"b","at":"2026-12-15T09:00:00Z","reason":"cheaper"}],
             "decidedOption":"b","decidedAt":"2026-12-15T09:00:00Z",
-            "contextSource":{"note":"Projects/Queue.md","question":"q-12"}}
+            "contextSource":{"note":"Projects/Queue.md","question":"q-12"},"round":1,"supersedes":null}
             """.Replace("\r", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal);
         Assert.Equal(expected, json);
     }
