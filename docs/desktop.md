@@ -202,6 +202,11 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   follows every field (below the form in a window narrower than 900px). Send is disabled while the page's check returns a text, shown next to it (`role="status"`):
   "The deadline is not a time." for a deadline field that does not parse, else `CheckDraft`. A refusal from `Send`
   itself (too large) shows with `role="alert"` and the form stays filled in.
+  Opened with the key of a draft that is gone (sent or discarded; `FindDraft` finds only this instance's
+  drafts), it shows the status notice `DraftGone` ("This draft is gone: ...") above an empty form, with no error
+  and no "From Context" line. When the shown draft goes while the page is open, `Refresh` shows
+  `DraftGoneWhileOpen`, hides the "From Context" line and keeps what was typed; either way Send then starts a new
+  request without a Context source. The page's own send of the draft shows no notice.
 - **Peers**: card sections. "Your card": the own card with a Copy button (`verdict.js` writes the clipboard; the
   only script besides Blazor's) and "Your fingerprint" (also before a name is set). "Add a peer": a box to paste a
   peer's card. "Your peers": each peer's name, its fingerprint (`<code class="fingerprint">`, monospace) and its

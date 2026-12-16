@@ -88,6 +88,11 @@ internal sealed class VerdictApp : IDisposable
     public const string ReminderTaken = "The reminder was already taken.";
     public const string DraftUnknown = "The draft is not known.";
     public const string ParticipantNotPeer = "Every participant must be a peer or this instance.";
+    public const string DraftGone =
+        "This draft is gone: it was sent or discarded. The form below starts a new request, not linked to Context.";
+    public const string DraftGoneWhileOpen =
+        "This draft was sent or discarded after you opened it. Sending now starts a new request, not linked to "
+        + "Context.";
     public const string UpdateIntervalRefused = "The update interval must be between 1 hour and 7 days.";
     public const string AskerFull = "The asker has too many open requests here.";
     public const string InboxFull = "Too many open requests are waiting here.";
@@ -385,6 +390,19 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
+    /// <summary>The view of the draft (a <see cref="RequestStatus.Draft"/> request this instance asked) under
+    /// <paramref name="key"/>, or null when there is none (unknown key, sent or discarded draft, received
+    /// request).</summary>
+    public RequestView? FindDraft(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        lock (gate)
+        {
+            StoredRequest? stored = FindStoredDraft(key);
+            return stored is null ? null : View(stored);
+        }
+    }
+
     /// <summary>Saves the name and relay URL (blank: none). Refuses a blank name, a name over 100 bytes and a relay
     /// URL that is not https://, or http:// to a loopback host; then (re)starts polling.</summary>
     public string? SaveSettings(string name, string relayUrl)
@@ -564,7 +582,7 @@ internal sealed class VerdictApp : IDisposable
             StoredRequest? stored = null;
             if (draft.DraftKey is not null)
             {
-                stored = FindDraft(draft.DraftKey);
+                stored = FindStoredDraft(draft.DraftKey);
                 if (stored is null)
                 {
                     return (null, DraftUnknown);
@@ -629,7 +647,7 @@ internal sealed class VerdictApp : IDisposable
             StoredRequest? stored = null;
             if (draft.DraftKey is not null)
             {
-                stored = FindDraft(draft.DraftKey);
+                stored = FindStoredDraft(draft.DraftKey);
                 if (stored is null)
                 {
                     return DraftUnknown;
@@ -646,7 +664,7 @@ internal sealed class VerdictApp : IDisposable
         ArgumentNullException.ThrowIfNull(key);
         lock (gate)
         {
-            StoredRequest? stored = FindDraft(key);
+            StoredRequest? stored = FindStoredDraft(key);
             if (stored is null)
             {
                 return DraftUnknown;
@@ -1659,7 +1677,7 @@ internal sealed class VerdictApp : IDisposable
     }
 
     /// <summary>The stored draft this instance holds under <paramref name="key"/>, or null.</summary>
-    private StoredRequest? FindDraft(string key)
+    private StoredRequest? FindStoredDraft(string key)
     {
         StoredRequest? stored = FindByKey(key);
         return stored is not null && stored.Record.Asker == own && stored.Record.Status == RequestStatus.Draft

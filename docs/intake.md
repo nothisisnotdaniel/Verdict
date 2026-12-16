@@ -68,4 +68,7 @@ with or without a relay URL.
 
 The Drafts page lists drafts; Open fills the Ask form (`AskDraft.From`, texts cleaned with `SafeText`), and Send
 with `AskDraft.DraftKey` opens that draft in place (same id and source) instead of creating a request; Discard
-(`DiscardDraft`) removes it. The source stays on this instance: the `request` message to peers has no source field.
+(`DiscardDraft`) removes it. When the Ask page is opened for a draft that has since been sent or discarded, or
+the draft goes while the page shows it, the page says so in a status notice (`DraftGone`, `DraftGoneWhileOpen`)
+and Send starts a new request that is not linked to Context (docs/desktop.md). The source stays on this
+instance: the `request` message to peers has no source field.
