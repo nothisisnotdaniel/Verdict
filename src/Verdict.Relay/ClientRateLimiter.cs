@@ -3,7 +3,8 @@ using Microsoft.Extensions.Options;
 
 namespace Verdict.Relay;
 
-/// <summary>A fixed one-minute window of requests per client IP, on the injected clock.</summary>
+/// <summary>A fixed one-minute window of requests per client, on the injected clock. A client is counted by
+/// <see cref="ClientShare.PrefixOf"/>: an IPv4 address by itself, an IPv6 address by its /64 prefix.</summary>
 internal sealed class ClientRateLimiter
 {
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
@@ -23,9 +24,11 @@ internal sealed class ClientRateLimiter
         this.options = options.Value;
     }
 
-    /// <summary>Counts one request of the client; false once the client is over the limit in this window.</summary>
+    /// <summary>Counts one request of the client (an address as given by <see cref="ClientOf"/>) under its prefix
+    /// key; false once that key is over the limit in this window.</summary>
     public bool TryAcquire(string client)
     {
+        string key = ClientShare.PrefixOf(client);
         DateTimeOffset now = time.GetUtcNow();
         lock (gate)
         {
@@ -36,10 +39,10 @@ internal sealed class ClientRateLimiter
                 lastPrune = now;
             }
 
-            if (!windows.TryGetValue(client, out WindowCount? window) || now - window.Start >= Window)
+            if (!windows.TryGetValue(key, out WindowCount? window) || now - window.Start >= Window)
             {
                 window = new WindowCount(now);
-                windows[client] = window;
+                windows[key] = window;
             }
 
             window.Count++;

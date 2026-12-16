@@ -55,7 +55,7 @@ the limit is refused at once, a chunked body is read at most to the limit plus o
 | `ClientMaxBytes` | 67108864 (64 MB) | Blob bytes the messages of one client (an IPv4 address or an IPv6 /64) may hold, expired messages included until the purge. |
 | `UnclaimedMaxBytes` | 268435456 (256 MB) | Blob bytes all unclaimed mailboxes together may hold, expired messages included until the purge. |
 | `UnclaimedRetentionDays` | 7 | Messages of an unclaimed mailbox older than this are purged. |
-| `RequestsPerMinute` | 120 | Requests to `/mailboxes` per client IP in a fixed one-minute window. |
+| `RequestsPerMinute` | 120 | Requests to `/mailboxes` per client (IPv6 by /64, IPv4 by address) in a fixed one-minute window. |
 | `TrustForwardedFor` | false | Count the last `X-Forwarded-For` address instead of the connection's, only for connections from loopback. |
 | `BackupFolder` | empty = off | Folder for daily SQLite copies. |
 | `BackupsKept` | 7 | Newest copies kept. |
@@ -79,7 +79,9 @@ allowed: it then never binds before `MaxTotalBytes` does.
   nothing, whatever the mailbox. Deleted and purged messages free the room; the sum is read from `relay.db` at start.
   Clients retry a `507` later like any 5xx. Set it below the free disk space of the data folder (and leave room for
   the backups).
-- A client over 120 requests in its minute gets `429` until the minute has passed.
+- A client over 120 requests in its minute gets `429` until the minute has passed. The limit counts an IPv6 client
+  by its /64 prefix and an IPv4 client (also IPv4-mapped IPv6) by its address, the same key as `ClientMaxBytes`, so
+  rotating through the addresses of one /64 does not give a fresh budget.
 - **Claimed mailboxes.** A mailbox is claimed by the first signed `GET` or `DELETE` that passes the signature
   checks (even when the mailbox is empty or the message is missing); a request that gets `401` claims nothing. The
   claim is kept in the `claimed` table of `relay.db` (mailbox key and time) and survives a restart; claims are never
