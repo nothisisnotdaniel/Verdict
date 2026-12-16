@@ -71,7 +71,8 @@ Actions return null or a fixed text (never peer text):
   Until then the control shows "Your verdict is sent; the asker has not taken it yet." and, while the rule allows a
   verdict on the decider's clock, a "Send again" button that sends the same option again (a different one is
   refused). So a verdict the asker dropped, for example because its clock had not yet passed the deadline, is not
-  stuck; a copy the asker already took is dropped there as a repeat.
+  stuck; a copy the asker already took is dropped there as an identical repeat (job 729): deleted from the relay,
+  nothing changed or answered, and not counted as refused, so a good-faith resend does not look like a forged one.
 
 - `Reopen(key, deadline)` (job 709): only the asker ("Only the asker can reopen a request."; an unknown key: "The
   request is not known."); the model's refusals as text ("Only a decided request can be reopened.", "The deadline
@@ -111,9 +112,12 @@ update still goes out; after an `Escalate` deadline they are taken on the escala
 - `comment`: it is for a request this instance asked, from a participant, with a comment id not taken from that
   author before;
 - `verdict`: it is for a request this instance asked, for its current round ("The verdict is for another round."),
-  from a decider who has no verdict on it yet ("The decider
-  has already given a verdict."): a verdict is final, because its payload has no id or counter and a replayed
-  older verdict must not replace a newer one;
+  from a decider who has no verdict on it yet: a verdict is final, because its payload has no id or counter and a
+  replayed older verdict must not replace a newer one. When the decider already has one (job 729), an identical
+  repeat (same decider, current round, same option, any reason; options compared ordinally) is dropped quietly: it
+  is deleted from the relay, changes nothing, is never answered and is not counted, even when the request is decided
+  by then. A verdict with another option is a changed verdict, refused ("The decider has already given a verdict.")
+  and counted;
 - `reminder`: it comes from the asker of a known request ("The reminder is for an unknown request."), this instance
   decides it ("The reminder is for a request this instance does not decide."), the request is open ("The reminder
   is for a request that is not open."), this instance has not sent its verdict ("The reminder is for a request this
@@ -122,7 +126,8 @@ update still goes out; after an `Escalate` deadline they are taken on the escala
 - any other kind is refused.
 
 Every other blob is dropped: it changes nothing, is never answered, is deleted from the relay (accepted, so 100
-dropped blobs cannot hide newer ones) and raises the refused count. Settings shows the count (since start) and the
+dropped blobs cannot hide newer ones) and raises the refused count; the one exception is an identical repeat of a
+verdict already held, dropped the same way without counting (see `verdict` above). Settings shows the count (since start) and the
 last fixed reason ("The update is not newer than the one held.", "The message kind is not known.", the envelope's
 own texts, ...). Only a failed save leaves a blob on the relay for the next poll.
 

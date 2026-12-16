@@ -221,6 +221,8 @@ The distinct `Open` messages ("addressed to another instance", "unknown key", "m
 them whether a signing key is in the peer book. Anyone who knows the sealing key can make such a blob, so the desktop
 app only counts these texts locally (Settings shows the last one) and never sends anything back to the sender.
 
-`SignedVerdicts.RequestIdOf` reads a verdict's request id before it is applied. The request,
+`SignedVerdicts.RequestIdOf` reads a verdict's request id before it is applied, and `OptionIdOf` its option id (job
+729), so the asker can tell an identical repeat from a changed verdict; both throw `IdentityException` as `Apply`
+does for another kind or a bad payload. The request,
 comment and update payloads, and the replay rules across messages (known request ids, comment ids, update
 revisions), are in [messages.md](messages.md) and [desktop.md](desktop.md).
