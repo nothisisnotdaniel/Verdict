@@ -63,9 +63,10 @@ Each pushed file becomes a new draft; Verdict never matches it against an existi
   in place, and one flag for a refused folder. A remembered file is skipped without opening it, is not counted again
   and does not count towards the 100; once its length or write time changes, or it is gone, it is looked at anew.
   The folder flag clears when a scan finds the folder owner-only again.
-  Under a capped listing, a remembered file is forgotten only when its name is listed with a changed length or write
-  time; a name missing from a capped listing stays remembered (it may simply not have been listed), so it is never
-  counted again or made into a second draft.
+  Under a capped listing, a remembered file is forgotten when its name is listed with a changed length or write
+  time, or when nothing is at that name any more. A name missing from a capped listing that is still on disk stays
+  remembered (it may simply not have been listed), so it is never counted again or made into a second draft; one
+  that is gone is dropped, so names that come and go cannot grow the memory.
 
 ## Drafts
 
