@@ -24,7 +24,7 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `peers.json` | `PeerStore` | the peer book with each peer's Verified flag; version 2 (version 1, cards only, loads every peer Unverified, and the next save first keeps it as `peers.v1.json`, owner-only, never overwriting an existing copy) ([identity.md](identity.md)) |
 | `settings.json` | `SettingsStore` | `{"version":2,"name","relayUrl","updates":{"enabled","channel","intervalHours"}}`; no file: no name, no relay, update defaults; version 1 (without `updates`) loads with the update defaults, and the next save first keeps it as `settings.v1.json`, owner-only, never overwriting an existing copy ([update.md](update.md)) |
 | `update.log` | `UpdateLog` | one line per update check, the newest 100 ([update.md](update.md)) |
-| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant `reminded` (when the reminder was sent or taken, else null) and `reopened` (asker only: when the asker reopened the request into its current round, else null; job 724); version 5 (version 4, without `reopened`, loads with no reopen time; version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 5, after it first keeps the older file as it is in `requests.v4.json`, `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy) |
+| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant `reminded` (when the reminder was sent or taken, else null) and `reopened` (asker only: when the asker reopened the request into its current round, else null; job 724); version 5 (version 4, without `reopened`, loads with no reopen time; version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 5, after it first keeps the older file as it is in `requests.v4.json`, `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy); at most 64 MiB, and a received change is saved only while the file stays within the inbound byte budget (`Save(requests, maxBytes)` refuses a larger file with `RequestFileFullException` before writing anything) |
 | `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
 
@@ -125,6 +125,22 @@ Every other blob is dropped: it changes nothing, is never answered, is deleted f
 dropped blobs cannot hide newer ones) and raises the refused count. Settings shows the count (since start) and the
 last fixed reason ("The update is not newer than the one held.", "The message kind is not known.", the envelope's
 own texts, ...). Only a failed save leaves a blob on the relay for the next poll.
+
+Peers cannot fill the request store (job 725). `VerdictAppOptions` sets three limits; the counts use the asker of the
+verified envelope, never a payload field:
+
+- `InboundOpenPerAsker` (default 50): a new `request` from an asker who already has that many stored requests with
+  status `Open` is dropped with "The asker has too many open requests here.";
+- `InboundOpenTotal` (default 500): a new `request` while that many stored requests asked by other instances are
+  `Open` is dropped with "Too many open requests are waiting here."; requests this instance asked count toward
+  neither cap, and a request that is decided, undecided or withdrawn frees its place;
+- `InboundStoreBytes` (default 48 MiB): every change `Receive` takes (`request`, `update`, `comment`, `verdict`,
+  `reminder`) is saved only while `requests.json` stays within it; a larger one is dropped with "The request file has
+  no room for received messages." and the file is left byte-for-byte as it was. The rest of the 64 MiB file cap stays
+  free for the user's own Send, Comment and Verdict, which save up to 64 MiB.
+
+These drops behave like every other: deleted from the relay, counted, the last reason shown in Settings. An update
+that reopens a request is not checked against the open caps (only against the byte budget).
 
 ## Pages
 
