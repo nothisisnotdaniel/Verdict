@@ -102,9 +102,14 @@ internal sealed class Network : IDisposable
 
     /// <summary>A new instance on the data folder <paramref name="name"/> (created on first use), named
     /// <paramref name="name"/> with the relay URL set.</summary>
-    public VerdictApp Open(string name, byte seed, IRandomSource? random = null, TimeProvider? time = null)
+    public VerdictApp Open(
+        string name,
+        byte seed,
+        IRandomSource? random = null,
+        TimeProvider? time = null,
+        RelaySwitch? relaySwitch = null)
     {
-        HttpClient http = relay.CreateClient();
+        HttpClient http = relaySwitch is null ? relay.CreateClient() : relay.CreateDefaultClient(relaySwitch);
         clients.Add(http);
         VerdictApp app = new(new VerdictAppOptions
         {
@@ -231,18 +236,71 @@ internal sealed class Trio : IDisposable
     }
 }
 
+/// <summary>A fake network between an instance and the relay (job 721): while <see cref="Down"/> is on, every
+/// request it lets through <see cref="Fails"/> ends in a connection failure (<see cref="HttpRequestException"/>),
+/// as an unreachable relay does; otherwise the request reaches the relay.</summary>
+internal sealed class RelaySwitch : DelegatingHandler
+{
+    private volatile bool down;
+    private volatile bool getsOnly;
+
+    /// <summary>On: the relay cannot be reached.</summary>
+    public bool Down
+    {
+        get => down;
+        set => down = value;
+    }
+
+    /// <summary>On: only GET requests (the fetch) fail while <see cref="Down"/>; posts reach the relay.</summary>
+    public bool GetsOnly
+    {
+        get => getsOnly;
+        set => getsOnly = value;
+    }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    {
+        if (Fails(request))
+        {
+            throw new HttpRequestException("Connection refused (fake network).");
+        }
+
+        return base.SendAsync(request, cancel);
+    }
+
+    private bool Fails(HttpRequestMessage request)
+    {
+        return down && (!getsOnly || request.Method == HttpMethod.Get);
+    }
+}
+
 /// <summary>An HTTP handler that counts every request and answers 500: an instance without a relay must not call
 /// it.</summary>
 internal sealed class CountingHandler : HttpMessageHandler
 {
     private int calls;
 
+    private volatile string? body;
+
     public int Calls => Volatile.Read(ref calls);
+
+    /// <summary>A body for the 500 answers (job 721: a relay that answers with markup); none by default.</summary>
+    public string? Body
+    {
+        get => body;
+        set => body = value;
+    }
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
     {
         Interlocked.Increment(ref calls);
-        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError));
+        HttpResponseMessage response = new(System.Net.HttpStatusCode.InternalServerError);
+        if (body is { } text)
+        {
+            response.Content = new StringContent(text, System.Text.Encoding.UTF8, "text/html");
+        }
+
+        return Task.FromResult(response);
     }
 }
 

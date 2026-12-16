@@ -104,6 +104,8 @@ internal sealed class VerdictApp : IDisposable
     private List<StoredRequest> requests;
     private RelayPoller? poller;
     private string? pollerUrl;
+    private RelayState relayState = RelayState.Checking;
+    private DateTimeOffset? lastContact;
     private CancellationTokenSource? running;
     private CancellationTokenSource? loops;
     private Task? deadlineLoop;
@@ -185,6 +187,46 @@ internal sealed class VerdictApp : IDisposable
             lock (gate)
             {
                 return settings.RelayUrl;
+            }
+        }
+    }
+
+    /// <summary>Whether the app reaches its relay (docs/desktop.md, "Relay state"): <see cref="RelayState.NotSet"/>
+    /// without a relay URL, <see cref="RelayState.Checking"/> until the first poll since start or since the URL
+    /// changed has finished, then <see cref="RelayState.Connected"/> or <see cref="RelayState.Offline"/> after each
+    /// poll.</summary>
+    public RelayState RelayState
+    {
+        get
+        {
+            lock (gate)
+            {
+                return settings.RelayUrl is null ? RelayState.NotSet : relayState;
+            }
+        }
+    }
+
+    /// <summary>The host of the relay URL (<see cref="Uri.Host"/>), or null without one.</summary>
+    public string? RelayHost
+    {
+        get
+        {
+            lock (gate)
+            {
+                return settings.RelayUrl is null ? null : new Uri(settings.RelayUrl).Host;
+            }
+        }
+    }
+
+    /// <summary>The clock's time at the end of the last poll that reached the relay, since start or since the URL
+    /// changed; in memory only.</summary>
+    public DateTimeOffset? LastContact
+    {
+        get
+        {
+            lock (gate)
+            {
+                return lastContact;
             }
         }
     }
@@ -358,7 +400,14 @@ internal sealed class VerdictApp : IDisposable
                 return SaveFailed;
             }
 
-            restart = started && !string.Equals(settings.RelayUrl, url, StringComparison.Ordinal);
+            bool urlChanged = !string.Equals(settings.RelayUrl, url, StringComparison.Ordinal);
+            restart = started && urlChanged;
+            if (urlChanged)
+            {
+                relayState = RelayState.Checking;
+                lastContact = null;
+            }
+
             settings = next;
         }
 
@@ -1548,11 +1597,36 @@ internal sealed class VerdictApp : IDisposable
         {
             RelayClient client = new(http, new Uri(settings.RelayUrl), keys, time, nonces);
             RelayOutbox relayOutbox = new(client, new NotifyingOutbox(outbox, RaiseChanged), time);
-            poller = new RelayPoller(client, new MessageInbox(this), relayOutbox, time, pollInterval);
+            RelayPoller created = new(client, new MessageInbox(this), relayOutbox, time, pollInterval);
+            created.PollFinished += reached => OnPollFinished(created, reached);
+            poller = created;
             pollerUrl = settings.RelayUrl;
         }
 
         return poller;
+    }
+
+    /// <summary>A poll finished: Connected (with the clock's time as the last contact) when it reached the relay,
+    /// Offline otherwise. A poll of a poller for an earlier relay URL changes nothing.</summary>
+    private void OnPollFinished(RelayPoller from, bool reached)
+    {
+        lock (gate)
+        {
+            if (!ReferenceEquals(from, poller)
+                || settings.RelayUrl is null
+                || !string.Equals(pollerUrl, settings.RelayUrl, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            relayState = reached ? RelayState.Connected : RelayState.Offline;
+            if (reached)
+            {
+                lastContact = time.GetUtcNow();
+            }
+        }
+
+        RaiseChanged();
     }
 
     private List<RequestView> Views(bool mine, bool drafts)
@@ -1762,4 +1836,20 @@ internal sealed class VerdictApp : IDisposable
     private sealed class StoreException : Exception
     {
     }
+}
+
+/// <summary>Whether the app reaches its relay (<see cref="VerdictApp.RelayState"/>).</summary>
+internal enum RelayState
+{
+    /// <summary>No relay URL in the settings.</summary>
+    NotSet,
+
+    /// <summary>A relay URL, but no poll has finished since start or since the URL changed.</summary>
+    Checking,
+
+    /// <summary>The last poll reached the relay.</summary>
+    Connected,
+
+    /// <summary>The last poll did not reach the relay; polling goes on.</summary>
+    Offline,
 }
