@@ -30,14 +30,18 @@ spikes #3/#13 (job 679): self-hosted, by default behind Tailscale.
 
 | Request | Answer |
 |---------|--------|
-| `POST /mailboxes/{key}`, body `application/octet-stream` | `201` `{"id": "..."}`; `400` malformed key or empty body; `413` over 65536 bytes; `429` `mailbox full`, `client full` (`ClientMaxBytes`) or `too many requests` (client over its rate); `507` `relay full` (`MaxTotalBytes`, or `UnclaimedMaxBytes` for an unclaimed mailbox) |
+| `POST /mailboxes/{key}`, body `application/octet-stream` | `201` `{"id": "..."}`; `400` malformed key or empty body; `413` over 65536 bytes; `415` `unsupported media type` when the Content-Type is not `application/octet-stream` (case-insensitive, parameters ignored; a missing header is refused too); `429` `mailbox full`, `client full` (`ClientMaxBytes`) or `too many requests` (client over its rate); `507` `relay full` (`MaxTotalBytes`, or `UnclaimedMaxBytes` for an unclaimed mailbox) |
 | `GET /mailboxes/{key}` (signed) | Claims the mailbox. `200` JSON list of `{"id", "receivedAt", "blob"}` (base64), oldest first, at most 100, only unexpired; `400` malformed key; `401` |
 | `DELETE /mailboxes/{key}/messages/{id}` (signed) | Claims the mailbox (also on `404`). `204` deleted; `404` missing or in another mailbox (which stays untouched); `400`; `401` |
 | `GET /health` | `200` `ok` (not rate limited) |
 
-Error bodies are fixed short texts. The body limit is enforced before the blob is buffered: a declared length over
-the limit is refused at once, a chunked body is read at most to the limit plus one byte, and Kestrel's
+Error bodies are fixed short texts. The body limit is enforced before the blob is buffered: a declared length over the
+limit is refused at once, a chunked body is read at most to the limit plus one byte, and Kestrel's
 `MaxRequestBodySize` is the same limit.
+
+Only `application/octet-stream` posts are taken because a browser page can send `text/plain`, form or multipart posts
+as simple requests without a CORS preflight; an octet-stream post needs a preflight, which the relay never answers, so
+a web page open on the relay host cannot fill mailboxes.
 
 ## Settings
 
@@ -75,7 +79,9 @@ is the setting's name) and by the error line. No rule relates two settings: a `C
 
 ## Quotas, retention and backup
 
-- A post is checked in this order, and the first check that fails gives the answer: body size (`413` `too large`),
+- A post is checked in this order, and the first check that fails gives the answer: the client's rate (`429`
+  `too many requests`; every post counts, refused ones too), the mailbox key (`400`), the Content-Type (`415`
+  `unsupported media type`, before the body is read or any quota is checked), body size (`413` `too large`),
   `MaxTotalBytes` (`507` `relay full`), `UnclaimedMaxBytes` for an unclaimed mailbox (`507` `relay full`),
   `ClientMaxBytes` (`429` `client full`), then the mailbox quotas (`429` `mailbox full`). So a post that breaks
   both the unclaimed pool and its client's share gets `507`. The checks run on the declared `Content-Length` before
