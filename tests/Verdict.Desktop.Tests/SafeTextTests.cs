@@ -24,6 +24,27 @@ public sealed class SafeTextTests : IDisposable
         Assert.Equal("", SafeText.Clean(null));
     }
 
+    [Theory]
+    [InlineData('\u200B')]
+    [InlineData('\u200E')]
+    [InlineData('\u200F')]
+    [InlineData('\u202A')]
+    [InlineData('\u202E')]
+    [InlineData('\u2060')]
+    [InlineData('\u2066')]
+    [InlineData('\u2069')]
+    [InlineData('\uFEFF')]
+    public void Clean_ReplacesBidiAndInvisibleSpacers(char hidden)
+    {
+        Assert.Equal("Ali\uFFFDce", SafeText.OneLine("Ali" + hidden + "ce"));
+    }
+
+    [Fact]
+    public void Clean_KeepsJoiners()
+    {
+        Assert.Equal("a\u200Cb\u200Dc", SafeText.Clean("a\u200Cb\u200Dc"));
+    }
+
     [Fact]
     public async Task PeerText_RendersLiterally()
     {

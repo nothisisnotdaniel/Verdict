@@ -71,20 +71,6 @@ public static class SignedVerdicts
         return Read(opened.Payload).RequestId;
     }
 
-    /// <summary>The option id and reason a verdict message names (the asker drops a replayed verdict that repeats
-    /// the decider's current one). A wrong kind or payload throws <see cref="IdentityException"/>.</summary>
-    public static (string OptionId, string? Reason) ChoiceOf(OpenedMessage opened)
-    {
-        ArgumentNullException.ThrowIfNull(opened);
-        if (!string.Equals(opened.Kind, Kind, StringComparison.Ordinal))
-        {
-            throw new IdentityException("The message is not a verdict.");
-        }
-
-        (string _, string optionId, string? reason) = Read(opened.Payload);
-        return (optionId, reason);
-    }
-
     private static (string RequestId, string OptionId, string? Reason) Read(byte[] payload)
     {
         try

@@ -49,7 +49,8 @@ Actions return null or a fixed text (never peer text):
   send.".
 - `Comment(key, text)` and `GiveVerdict(key, option, reason)`: the model checks them on a copy first. The asker
   applies them at once and sends an update; any other participant sends a `comment` or signed `verdict` message to
-  the asker (and keeps its own verdict choice to show). The asker is the authority: participants see comments and
+  the asker (and keeps its own verdict choice to show). A verdict is final: once given, `GiveVerdict` refuses
+  ("Your verdict is already given.") and the Request page disables the control with that text. The asker is the authority: participants see comments and
   the decision once the asker's update arrives.
 
 ## Inbound rules
@@ -61,8 +62,9 @@ Actions return null or a fixed text (never peer text):
 - `update`: it comes from the asker of a known request and its revision is above the stored one;
 - `comment`: it is for a request this instance asked, from a participant, with a comment id not taken from that
   author before;
-- `verdict`: it is for a request this instance asked, from a decider, and differs from that decider's current
-  verdict;
+- `verdict`: it is for a request this instance asked, from a decider who has no verdict on it yet ("The decider
+  has already given a verdict."): a verdict is final, because its payload has no id or counter and a replayed
+  older verdict must not replace a newer one;
 - any other kind is refused.
 
 Every other blob is dropped: it changes nothing, is never answered, is deleted from the relay (accepted, so 100
@@ -72,16 +74,19 @@ own texts, ...). Only a failed save leaves a blob on the relay for the next poll
 
 ## Pages
 
-A left navigation switches between Inbox, Sent, Ask, Peers and Settings; a request opens from Inbox or Sent.
+A left navigation switches between Inbox, Sent, Ask, Peers and Settings (the current one has
+`aria-current="page"`); a request opens from Inbox or Sent, and its Back button returns there. Errors have
+`role="alert"`, notes ("Saved.", "Copied.", why the verdict is disabled) `role="status"`; form fields without a
+visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
 
-- **Inbox / Sent**: requests, newest first, with status ("Decided: <option>" once decided). Sent adds per
+- **Inbox / Sent**: requests, newest first (an empty Inbox without a relay URL points to Settings), with status ("Decided: <option>" once decided). Sent adds per
   participant a row: role (Decider or Consulted), delivery state of the request message (not yet delivered,
   delivered, failed), comment count, and for a decider "Waiting" or the option title.
 - **Request**: question, asker, rule, deadline, context, options with pros and cons (the recommendation marked),
   the participant rows (participants other than the asker see only "Answered" or "Waiting", no delivery state),
-  comments and the comment box. A decider gets the verdict control (option and optional reason); while the rule
-  does not allow a verdict yet (consult then owner, before every consulted person commented and before the
-  deadline) it is disabled and shows why.
+  comments and the comment box. A decider gets the verdict control (option and optional reason); once the verdict
+  is given, or while the rule does not allow a verdict yet (consult then owner, before every consulted person
+  commented and before the deadline), it is disabled and shows why.
 - **Ask**: question, context, two or more options (title, pros and cons one per line, add and remove), the
   recommendation, deciders and consulted people from the peers and "me", the rule, an optional deadline (local time
   of the clock's time zone) and what happens at it. A refusal shows next to Send and the form stays filled in.
@@ -92,7 +97,9 @@ A left navigation switches between Inbox, Sent, Ask, Peers and Settings; a reque
 ## Peer text
 
 Every peer text (names, questions, context, options, pros, cons, comments) goes through `SafeText.Clean` (multi-line)
-or `SafeText.OneLine` (newlines to spaces) before it renders: control characters become U+FFFD, and Razor encodes
+or `SafeText.OneLine` (newlines to spaces) before it renders: control characters, bidi marks, embeddings, overrides
+and isolates and invisible spacers (U+200B, U+2060, U+FEFF; the joiners U+200C and U+200D stay) become U+FFFD, so
+text cannot show reversed or pass for another name, and Razor encodes
 the rest, so markup shows as literal text. One-line fields are cut with an ellipsis by CSS and carry the full text in
 `title`. No page uses `MarkupString` (a test checks the sources). The page's CSP is `default-src 'none'` with
 `script-src 'self'` and `style-src 'self'`.

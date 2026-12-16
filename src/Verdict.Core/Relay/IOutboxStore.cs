@@ -1,6 +1,7 @@
 namespace Verdict.Core.Relay;
 
-/// <summary>Keeps outbox items: <see cref="InMemoryOutboxStore"/> here, the desktop's <c>FileOutboxStore</c> on disk.</summary>
+/// <summary>Keeps outbox items: <see cref="InMemoryOutboxStore"/> here, the desktop's <c>FileOutboxStore</c> on
+/// disk.</summary>
 public interface IOutboxStore
 {
     public void Add(OutboxItem item);

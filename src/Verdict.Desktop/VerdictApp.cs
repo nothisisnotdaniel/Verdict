@@ -44,6 +44,8 @@ internal sealed class VerdictApp : IDisposable
     public const string SaveFailed = "The change could not be saved.";
     public const string ConsultPending =
         "The owner can decide only after every consulted person has commented or the deadline has passed.";
+    public const string VerdictGiven = "Your verdict is already given.";
+    public const string VerdictKnown = "The decider has already given a verdict.";
 
     /// <summary>The name used for the own key in the peer book until the user sets one.</summary>
     private const string UnsetName = "Verdict";
@@ -427,6 +429,11 @@ internal sealed class VerdictApp : IDisposable
             }
 
             DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+            if (OwnChoice(stored, request) is not null)
+            {
+                return VerdictGiven;
+            }
+
             try
             {
                 request.GiveVerdict(own, optionId, why);
@@ -723,12 +730,10 @@ internal sealed class VerdictApp : IDisposable
             return "The verdict is for a request this instance did not ask.";
         }
 
-        (string optionId, string? reason) = SignedVerdicts.ChoiceOf(opened);
-        if (stored.Record.Verdicts.Any(verdict => verdict.Decider == sender
-            && string.Equals(verdict.OptionId, optionId, StringComparison.Ordinal)
-            && string.Equals(verdict.Reason, reason, StringComparison.Ordinal)))
+        // A verdict is final: the payload has no id or counter, so a relay could otherwise replay an older one.
+        if (stored.Record.Verdicts.Any(verdict => verdict.Decider == sender))
         {
-            return "The verdict is already recorded.";
+            return VerdictKnown;
         }
 
         DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
@@ -909,6 +914,14 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
+    /// <summary>The option this instance chose as decider, or null.</summary>
+    private string? OwnChoice(StoredRequest stored, DecisionRequest request)
+    {
+        return request.Asker == own
+            ? request.Verdicts.FirstOrDefault(verdict => verdict.Decider == own)?.OptionId
+            : stored.OwnVerdict;
+    }
+
     private RequestView View(StoredRequest stored)
     {
         DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
@@ -925,9 +938,12 @@ internal sealed class VerdictApp : IDisposable
             blocked = ConsultPending;
         }
 
-        string? ownChoice = mine
-            ? request.Verdicts.FirstOrDefault(verdict => verdict.Decider == own)?.OptionId
-            : stored.OwnVerdict;
+        string? ownChoice = OwnChoice(stored, request);
+        if (blocked is null && ownChoice is not null)
+        {
+            blocked = VerdictGiven;
+        }
+
         List<ParticipantView> participants = [];
         foreach (ParticipantId decider in request.Deciders)
         {

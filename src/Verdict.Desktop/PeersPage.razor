@@ -15,7 +15,7 @@
         <button class="copy" @onclick="CopyAsync">Copy</button>
         @if (copied is not null)
         {
-            <span class="note">@copied</span>
+            <span class="note" role="status">@copied</span>
         }
     }
 </section>
@@ -25,7 +25,7 @@
     <button class="add" @onclick="Add">Add</button>
     @if (message is not null)
     {
-        <p class="error">@message</p>
+        <p class="error" role="alert">@message</p>
     }
 </section>
 <ul class="peers">

@@ -163,12 +163,44 @@ public sealed class InboundTests : IDisposable
         await ExpectDroppedAsync(trio.B, bobKeys, "The verdict is for a request this instance did not ask.", key);
     }
 
+    // Review round 1: a verdict has no id or counter, so once a decider's verdict is taken every later verdict
+    // from that decider (a replay of it, or another option) is dropped, and the asker keeps the first.
+    [Fact]
+    public async Task Verdict_ReplayedOrChanged_Dropped()
+    {
+        AskDraft draft = trio.Draft();
+        draft.Rule = DecisionRule.AllAgree;
+        draft.Consulted.Clear();
+        draft.Deciders.Add(trio.C.OwnId);
+        (string? key, string? error) = trio.A.Send(draft);
+        Assert.Null(error);
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        Assert.Null(trio.B.GiveVerdict(key!, "o1", "First."));
+        await Network.PollAsync(trio.B, trio.A, trio.B, trio.C);
+        Assert.Equal(RequestStatus.Open, trio.A.Find(key!)!.Status);
+        Assert.Equal("SQLite", Bob(key!).Answer);
+        string id = trio.A.Find(key!)!.Id;
+
+        await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, "o2", null));
+        await ExpectDroppedAsync(trio.A, aliceKeys, VerdictApp.VerdictKnown, key);
+        await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, "o1", "First."));
+        await ExpectDroppedAsync(trio.A, aliceKeys, VerdictApp.VerdictKnown, key);
+
+        Assert.Equal("SQLite", Bob(key!).Answer);
+        Assert.Equal(RequestStatus.Open, trio.A.Find(key!)!.Status);
+    }
+
     [Fact]
     public async Task UnknownKind_Dropped()
     {
         await SealAndPostAsync(aliceKeys, bobKeys, "gossip", [1]);
 
         await ExpectDroppedAsync(trio.B, bobKeys, "The message kind is not known.");
+    }
+
+    private ParticipantView Bob(string key)
+    {
+        return trio.A.Find(key)!.Participants.Single(person => person.Id == trio.B.OwnId);
     }
 
     private InstanceKeys Keys(string name)

@@ -6,6 +6,10 @@
 @if (items.Count == 0)
 {
     <p class="empty">@(Mine ? "You have not asked anything yet." : "No requests yet.")</p>
+    @if (!Mine && App.RelayUrl is null)
+    {
+        <p class="hint no-relay">Set a relay URL in Settings to receive requests.</p>
+    }
 }
 <ul class="requests">
     @foreach (RequestView item in items)

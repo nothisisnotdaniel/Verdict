@@ -13,10 +13,13 @@
         int at = index;
         OptionDraft option = draft.Options[at];
         <div class="option-draft">
-            <input class="option-title" placeholder="Title" @bind="option.Title" />
-            <textarea class="option-pros" placeholder="Pros, one per line" @bind="option.Pros"></textarea>
-            <textarea class="option-cons" placeholder="Cons, one per line" @bind="option.Cons"></textarea>
+            <input class="option-title" placeholder="Title" aria-label="@($"Option {at + 1} title")" @bind="option.Title" />
+            <textarea class="option-pros" placeholder="Pros, one per line" aria-label="@($"Option {at + 1} pros")"
+                      @bind="option.Pros"></textarea>
+            <textarea class="option-cons" placeholder="Cons, one per line" aria-label="@($"Option {at + 1} cons")"
+                      @bind="option.Cons"></textarea>
             <label><input type="radio" name="recommended" class="recommend" checked="@(draft.Recommended == at)"
+                          aria-label="@($"Recommend option {at + 1}")"
                           @onchange="() => draft.Recommended = at" /> Recommended</label>
             @if (draft.Options.Count > 2)
             {
@@ -37,8 +40,10 @@
                 <tr class="person" data-id="@id">
                     <td class="line" title="@SafeText.OneLine(person.Name)">@SafeText.OneLine(person.Name)</td>
                     <td><input type="checkbox" class="decider" checked="@draft.Deciders.Contains(id)"
+                               aria-label="@($"Decides: {SafeText.OneLine(person.Name)}")"
                                @onchange="e => Toggle(draft.Deciders, id, e)" /></td>
                     <td><input type="checkbox" class="consulted" checked="@draft.Consulted.Contains(id)"
+                               aria-label="@($"Consulted: {SafeText.OneLine(person.Name)}")"
                                @onchange="e => Toggle(draft.Consulted, id, e)" /></td>
                 </tr>
             }
@@ -64,7 +69,7 @@
 <button class="send" @onclick="Send">Send</button>
 @if (message is not null)
 {
-    <p class="error">@message</p>
+    <p class="error" role="alert">@message</p>
 }
 
 @code {

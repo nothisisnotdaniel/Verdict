@@ -8,7 +8,7 @@
 <button class="save" @onclick="Save">Save</button>
 @if (message is not null)
 {
-    <p class="@(saved ? "note" : "error")">@message</p>
+    <p class="@(saved ? "note" : "error")" role="@(saved ? "status" : "alert")">@message</p>
 }
 <section class="refused">
     <h2>Refused messages</h2>

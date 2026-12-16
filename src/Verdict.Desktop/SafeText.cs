@@ -16,8 +16,11 @@ internal static class SafeText
 
     /// <summary>
     /// Keeps <c>\n</c>, turns <c>\r\n</c> into <c>\n</c> and <c>\t</c> into 4 spaces, and replaces every other C0
-    /// control (U+0000 to U+001F, including a lone <c>\r</c>), DEL (U+007F) and C1 control (U+0080 to U+009F) with
-    /// one <see cref="Placeholder"/>. All other characters are kept.
+    /// control (U+0000 to U+001F, including a lone <c>\r</c>), DEL (U+007F), C1 control (U+0080 to U+009F), bidi
+    /// mark, embedding, override and isolate (U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) and invisible
+    /// spacer (U+200B, U+2060, U+FEFF) with one <see cref="Placeholder"/>, so text cannot show reversed or pass for
+    /// another name. All other characters are kept (the zero-width joiners U+200C and U+200D too: emoji and some
+    /// scripts need them).
     /// </summary>
     public static string Clean(string? text)
     {
@@ -82,6 +85,12 @@ internal static class SafeText
 
     private static bool IsControl(char c)
     {
-        return c <= '\u001F' || (c >= '\u007F' && c <= '\u009F');
+        return c <= '\u001F'
+            || (c >= '\u007F' && c <= '\u009F')
+            || c == '\u200B' || c == '\u200E' || c == '\u200F'
+            || (c >= '\u202A' && c <= '\u202E')
+            || c == '\u2060'
+            || (c >= '\u2066' && c <= '\u2069')
+            || c == '\uFEFF';
     }
 }

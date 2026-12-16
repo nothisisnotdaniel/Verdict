@@ -151,6 +151,31 @@ public sealed class ExchangeTests : IDisposable
         }
     }
 
+    // Review round 1: a verdict is final; a second one is refused and the control shows why.
+    [Fact]
+    public async Task Verdict_Given_IsFinal()
+    {
+        AskDraft draft = trio.Draft();
+        draft.Rule = DecisionRule.AllAgree;
+        draft.Consulted.Clear();
+        draft.Deciders.Add(trio.C.OwnId);
+        draft.Deciders.Add(trio.A.OwnId);
+        (string? key, string? error) = trio.A.Send(draft);
+        Assert.Null(error);
+        await Network.PollAsync(trio.A, trio.B);
+
+        Assert.Null(trio.B.GiveVerdict(key!, "o1", null));
+        Assert.Equal(VerdictApp.VerdictGiven, trio.B.GiveVerdict(key!, "o2", null));
+        Assert.Equal(VerdictApp.VerdictGiven, trio.B.Find(key!)!.VerdictBlocked);
+        Assert.Equal("SQLite", trio.B.Find(key!)!.OwnVerdictTitle);
+        Assert.Equal(1, trio.B.Undelivered);
+
+        Assert.Null(trio.A.GiveVerdict(key!, "o2", null));
+        Assert.Equal(VerdictApp.VerdictGiven, trio.A.GiveVerdict(key!, "o1", null));
+        Assert.Equal(VerdictApp.VerdictGiven, trio.A.Find(key!)!.VerdictBlocked);
+        Assert.Equal("Postgres", trio.A.Find(key!)!.OwnVerdictTitle);
+    }
+
     // AC-5: before the consulted person commented, the owner's verdict is refused (control disabled with reason).
     [Fact]
     public async Task Verdict_BeforeConsulted_Refused()

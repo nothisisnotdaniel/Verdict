@@ -3,6 +3,10 @@ body { margin: 0; font-family: system-ui, sans-serif; font-size: 14px; color: #1
 .nav { display: flex; flex-direction: column; width: 160px; padding: 12px; gap: 4px; background: #f3f3f5; }
 .nav button { text-align: left; padding: 8px; border: none; background: none; border-radius: 6px; cursor: pointer; }
 .nav button.active { background: #dfe3ea; font-weight: 600; }
+.nav button:hover { background: #e8eaef; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid #0a62d0; outline-offset: 2px;
+}
 .page { flex: 1; padding: 16px 24px; overflow: auto; }
 label { display: block; margin: 8px 0; }
 input, textarea, select { font: inherit; }
@@ -12,6 +16,13 @@ textarea { width: 100%; min-height: 60px; }
 .request { padding: 8px 0; border-bottom: 1px solid #e5e5ea; }
 .request .open { border: none; background: none; font-weight: 600; cursor: pointer; padding: 0; }
 .status, .at { margin-left: 12px; color: #6e6e73; }
+.request-detail .status { margin-left: 0; }
+.back { margin-bottom: 8px; }
+input.question, input.option-title, input.verdict-reason, input.relay, input.name { width: 100%; max-width: 60ch; }
+input:not([type=checkbox]):not([type=radio]), textarea, select { box-sizing: border-box; padding: 4px 6px; border: 1px solid #c7c7cc; border-radius: 4px; }
+fieldset { border: 1px solid #e5e5ea; border-radius: 6px; margin: 12px 0; padding: 8px 12px; }
+.option-draft { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid #e5e5ea; }
+.option-draft label { margin: 0; }
 .context, .comment .text { white-space: pre-wrap; }
 .recommended { margin-left: 8px; font-size: 12px; padding: 2px 6px; border-radius: 4px; background: #e3f1e5; }
 .participants { border-collapse: collapse; margin: 8px 0; }
