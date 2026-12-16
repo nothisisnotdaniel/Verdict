@@ -385,7 +385,8 @@ public sealed class PeersSettingsPageTests : IDisposable
     public void Peers_FocusFailureKeepsCompareStepWithoutError()
     {
         (BunitContext context, IRenderedComponent<PeersPage> cut, string bob, _) = FocusPage();
-        context.JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true).SetException(new Microsoft.JSInterop.JSException("x"));
+        context.JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true)
+            .SetException(new Microsoft.JSInterop.JSException("x"));
 
         Row(cut, bob).QuerySelector("button.verify")!.Click();
 
@@ -398,7 +399,8 @@ public sealed class PeersSettingsPageTests : IDisposable
     private static string? FocusedReference(BunitContext context, int index)
     {
         return context.JSInterop.Invocations
-            .Where(call => call.Identifier.EndsWith("focus")).ElementAt(index).Arguments[0] is Microsoft.AspNetCore.Components.ElementReference reference ? reference.Id : null;
+            .Where(call => call.Identifier.EndsWith("focus")).ElementAt(index).Arguments[0]
+            is Microsoft.AspNetCore.Components.ElementReference reference ? reference.Id : null;
     }
 
     private static IElement Row(IRenderedComponent<PeersPage> cut, string id)

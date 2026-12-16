@@ -102,6 +102,7 @@
         card = App.OwnCard;
         ownFingerprint = App.OwnFingerprint;
         peers = App.Peers.ToList();
+        verifyButtons.Clear(); // refilled by the next render; drops removed peers
     }
 
     private void Compare(string id)

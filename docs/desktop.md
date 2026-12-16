@@ -220,7 +220,8 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   opens the compare step inline under that peer (one at a time): "Your fingerprint" and "<name>'s fingerprint" side
   by side, with "They match: mark verified" (marks the peer Verified and saves) and "Cancel" (changes and saves
   nothing). The compare box is a labelled group ("Compare fingerprints", `tabindex="-1"`): Verify moves focus into it
-  and Cancel puts focus back on that peer's Verify button; Confirm moves none (job 736). A Verified peer has "Remove verification". The user compares the two fingerprints with the peer out of
+  and Cancel puts focus back on that peer's Verify button; Confirm moves none (job 736). A Verified peer has
+  "Remove verification". The user compares the two fingerprints with the peer out of
   band (in person or on a call); the flag is advisory and changes no inbound rule.
 - **Verified mark**: `VerifiedMark` puts `<span class="verified" title="Verified peer" aria-label="Verified peer">✓`
   after a Verified peer's name on the Peers list, the Inbox asker, the Request page asker ("Asked by …"), the
