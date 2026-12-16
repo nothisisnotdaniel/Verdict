@@ -5,6 +5,7 @@ using Verdict.Core.Identity;
 using Verdict.Core.Relay;
 using Verdict.Core.Tests.Relay;
 using Verdict.Identity;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Core.Tests.Identity;
 
@@ -16,7 +17,8 @@ public sealed class RelaySigningTests : IDisposable
 
     public void Dispose()
     {
-        temp.Dispose();
+        // temp holds the relay's data folder (relay.db); the relay is disposed in the test, before this runs.
+        TempFolders.Delete(temp.Path);
     }
 
     [Fact]
