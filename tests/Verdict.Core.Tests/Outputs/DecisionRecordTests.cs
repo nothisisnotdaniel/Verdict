@@ -75,4 +75,55 @@ public sealed class DecisionRecordTests
 
         Assert.Equal("Only a decided request can be published.", error.Message);
     }
+
+    [Fact]
+    public void CarriesTheContextSourceOrNull()
+    {
+        FakeTimeProvider clock = new(Requests.Start);
+        DecisionRequest request = Requests.Draft(clock);
+        request.SetContextSource(new ContextSource("Projects/Queue.md", "q-12"));
+        request.Open(Requests.Start);
+        request.GiveVerdict(Requests.Ann, "b");
+
+        DecisionRecord record = DecisionRecord.From(request);
+        DecisionRecord plain = Records.Decided();
+
+        Assert.Equal("Projects/Queue.md", record.ContextSource?.Note);
+        Assert.Equal("q-12", record.ContextSource?.QuestionKey);
+        Assert.Null(plain.ContextSource);
+    }
+
+    public static TheoryData<string, string> BadSources()
+    {
+        return new TheoryData<string, string>
+        {
+            { "", "q-1" },
+            { "   ", "q-1" },
+            { new string('n', 256), "q-1" },
+            { "Note\nwith a break", "q-1" },
+            { "Note\u0007", "q-1" },
+            { "Note.md", "" },
+            { "Note.md", "q 1" },
+            { "Note.md", "q/1" },
+            { "Note.md", "q\n1" },
+            { "Note.md", new string('k', 101) },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(BadSources))]
+    public void ContextSourceRefusesABadNoteOrKey(string note, string key)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => new ContextSource(note, key));
+    }
+
+    [Fact]
+    public void ContextSourceTakesTheLongestNoteAndKey()
+    {
+        ContextSource source = new(new string('n', 255), new string('k', 100));
+
+        Assert.Equal(255, source.Note.Length);
+        Assert.Equal(100, source.QuestionKey.Length);
+        Assert.Equal("A.b_c:d-9", new ContextSource("Projekte/Ü note.md", "A.b_c:d-9").QuestionKey);
+    }
 }

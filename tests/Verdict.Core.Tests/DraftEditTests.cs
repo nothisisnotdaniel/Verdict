@@ -8,6 +8,7 @@ public sealed class DraftEditTests
     public static TheoryData<string> Edits => new()
     {
         "question", "context", "options", "recommendation", "deciders", "consulted", "rule", "deadline", "outcome",
+        "context source",
     };
 
     public static TheoryData<RequestStatus, string> ClosedEdits()
@@ -90,6 +91,21 @@ public sealed class DraftEditTests
     }
 
     [Fact]
+    public void DraftSetsAndClearsTheContextSource()
+    {
+        FakeTimeProvider clock = new(Requests.Start);
+        DecisionRequest request = Requests.Draft(clock);
+        Assert.Null(request.ContextSource);
+
+        request.SetContextSource(new ContextSource("Projects/Queue.md", "q-12"));
+        Assert.Equal("Projects/Queue.md", request.ContextSource?.Note);
+        Assert.Equal("q-12", request.ContextSource?.QuestionKey);
+
+        request.SetContextSource(null);
+        Assert.Null(request.ContextSource);
+    }
+
+    [Fact]
     public void DraftEditsCanClearRecommendationAndDeadline()
     {
         FakeTimeProvider clock = new(Requests.Start);
@@ -154,6 +170,9 @@ public sealed class DraftEditTests
                 break;
             case "outcome":
                 request.SetDeadlineOutcome(DeadlineOutcome.Escalate);
+                break;
+            case "context source":
+                request.SetContextSource(new ContextSource("Notes/Other.md", "q-2"));
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(edit));

@@ -4,13 +4,16 @@ namespace Verdict.Core.Outputs;
 
 /// <summary>
 /// The output channels configured in the user's JSON file:
-/// <c>{"channels":[{"type":"adr-git","name":..,"repository":..,"folder":..,"branch":..}]}</c>.
+/// <c>{"channels":[{"type":"adr-git","name":..,"repository":..,"folder":..,"branch":..}]}</c>, plus
+/// <c>{"type":"context","name":..,"folder":..}</c> and <c>{"type":"webhook","name":..,"url":..,"secretFile":..}</c>.
 /// <see cref="Parse"/> refuses a bad file with <see cref="OutputConfigException"/> and a fixed text. Format:
 /// docs/outputs.md.
 /// </summary>
 public sealed class OutputConfig
 {
     public const string AdrGitType = "adr-git";
+    public const string ContextType = "context";
+    public const string WebhookType = "webhook";
     public const string DefaultAdrFolder = "docs/adr";
 
     public const string InvalidJson = "The output config is not valid JSON.";
@@ -22,6 +25,12 @@ public sealed class OutputConfig
     public const string DuplicateName = "Channel names must be unique.";
     public const string RepositoryNotAbsolute = "An adr-git channel needs an absolute repository path.";
     public const string BadFolder = "The ADR folder must be a relative path without \"..\".";
+    public const string ContextFolderNotAbsolute = "A context channel needs an absolute folder path.";
+    public const string WebhookUrlNotAbsolute = "A webhook channel needs an absolute URL.";
+    public const string WebhookUrlNotHttps =
+        "A webhook URL must use https (http only for localhost, 127.0.0.1 or [::1]).";
+    public const string WebhookUrlUserInfo = "A webhook URL must not hold a user name or password.";
+    public const string WebhookSecretNotAbsolute = "A webhook channel needs an absolute secretFile path.";
 
     public OutputConfig(IEnumerable<OutputChannelConfig> channels)
     {
@@ -82,7 +91,7 @@ public sealed class OutputConfig
         }
 
         string? type = Text(channel, "type");
-        if (!string.Equals(type, AdrGitType, StringComparison.Ordinal))
+        if (type is not (AdrGitType or ContextType or WebhookType))
         {
             throw new OutputConfigException(UnknownType);
         }
@@ -93,6 +102,16 @@ public sealed class OutputConfig
             throw new OutputConfigException(BlankName);
         }
 
+        return type switch
+        {
+            ContextType => ParseContext(channel, name.Trim()),
+            WebhookType => ParseWebhook(channel, name.Trim()),
+            _ => ParseAdrGit(channel, name.Trim()),
+        };
+    }
+
+    private static AdrGitChannelConfig ParseAdrGit(JsonElement channel, string name)
+    {
         string? repository = Text(channel, "repository");
         if (string.IsNullOrWhiteSpace(repository) || !Path.IsPathFullyQualified(repository))
         {
@@ -114,10 +133,53 @@ public sealed class OutputConfig
 
         string? branch = Text(channel, "branch");
         return new AdrGitChannelConfig(
-            name.Trim(),
+            name,
             repository,
             folder,
             string.IsNullOrWhiteSpace(branch) ? null : branch.Trim());
+    }
+
+    private static ContextChannelConfig ParseContext(JsonElement channel, string name)
+    {
+        string? folder = Text(channel, "folder");
+        if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder) || folder.Any(char.IsControl))
+        {
+            throw new OutputConfigException(ContextFolderNotAbsolute);
+        }
+
+        return new ContextChannelConfig(name, folder);
+    }
+
+    private static WebhookChannelConfig ParseWebhook(JsonElement channel, string name)
+    {
+        string? url = Text(channel, "url");
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri? uri))
+        {
+            throw new OutputConfigException(WebhookUrlNotAbsolute);
+        }
+
+        bool https = string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal);
+        bool loopbackHttp = string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal)
+            && WebhookChannelConfig.IsLoopbackName(uri.Host);
+        if (!https && !loopbackHttp)
+        {
+            throw new OutputConfigException(WebhookUrlNotHttps);
+        }
+
+        if (uri.UserInfo.Length > 0)
+        {
+            throw new OutputConfigException(WebhookUrlUserInfo);
+        }
+
+        string? secretFile = Text(channel, "secretFile");
+        if (string.IsNullOrWhiteSpace(secretFile)
+            || !Path.IsPathFullyQualified(secretFile)
+            || secretFile.Any(char.IsControl))
+        {
+            throw new OutputConfigException(WebhookSecretNotAbsolute);
+        }
+
+        return new WebhookChannelConfig(name, uri, secretFile);
     }
 
     /// <summary>A string setting, null when missing or JSON null; any other value kind is refused.</summary>
@@ -175,6 +237,50 @@ public sealed class AdrGitChannelConfig : OutputChannelConfig
 
     /// <summary>The branch HEAD must be on, or null for any.</summary>
     public string? Branch { get; }
+}
+
+/// <summary>A <c>context</c> channel: one decision JSON file per request in <see cref="Folder"/>, which Context
+/// reads.</summary>
+public sealed class ContextChannelConfig : OutputChannelConfig
+{
+    public ContextChannelConfig(string name, string folder)
+        : base(OutputConfig.ContextType, name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        Folder = folder;
+    }
+
+    /// <summary>The absolute path of the drop folder.</summary>
+    public string Folder { get; }
+}
+
+/// <summary>A <c>webhook</c> channel: a signed POST of the decision JSON to <see cref="Url"/>, keyed with the secret in
+/// <see cref="SecretFile"/>.</summary>
+public sealed class WebhookChannelConfig : OutputChannelConfig
+{
+    public WebhookChannelConfig(string name, Uri url, string secretFile)
+        : base(OutputConfig.WebhookType, name)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        ArgumentException.ThrowIfNullOrWhiteSpace(secretFile);
+        Url = url;
+        SecretFile = secretFile;
+    }
+
+    /// <summary>The absolute https URL (http only for a loopback host), without user info.</summary>
+    public Uri Url { get; }
+
+    /// <summary>The absolute path of the file that holds the shared secret.</summary>
+    public string SecretFile { get; }
+
+    /// <summary>True for the host names plain http may use: <c>localhost</c>, <c>127.0.0.1</c> and
+    /// <c>[::1]</c>.</summary>
+    public static bool IsLoopbackName(string host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+            || host is "127.0.0.1" or "[::1]";
+    }
 }
 
 /// <summary>A refused output config. The message is a fixed text from <see cref="OutputConfig"/>.</summary>

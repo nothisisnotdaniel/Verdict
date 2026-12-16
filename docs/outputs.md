@@ -1,9 +1,9 @@
 # Output channels
 
 Every decided request is published on each configured output channel. Code: `src/Verdict.Core/Outputs/` (the
-interface, the queue, the ADR text and the config parser; no file or process access) and `src/Verdict.Outputs/` (the
-ADR-in-git channel, the config file and the JSON queue store). The desktop service wires them up with #5; the Context
-and webhook channels follow with #8.
+interface, the queue, the ADR text, the decision JSON, the Context `!d` text, the webhook signature and the config
+parser; no file or process access) and `src/Verdict.Outputs/` (the ADR-in-git, Context drop and webhook channels, the
+config file and the JSON queue store). The desktop service wires them up with #5.
 
 ## Pipeline
 
@@ -23,7 +23,8 @@ and webhook channels follow with #8.
   - `Failures` lists the items whose last attempt failed (pending a retry or failed for good), with attempts and last
     error, until they are published.
 - Stores: `InMemoryOutputStore` (tests) and `JsonOutputStore(path)`: one JSON file with every item and its record,
-  rewritten on each change through a new temp file (`<path>.<random>.tmp`, created, never reused) renamed over it, so a restart keeps pending items. An
+  rewritten on each change through a new temp file (`<path>.<random>.tmp`, created, never reused) renamed over it, so
+  a restart keeps pending items (with each record's `ContextSource`). An
   unreadable file throws `InvalidDataException` "The output queue file cannot be read.".
 
 ## Config file
@@ -40,23 +41,153 @@ config file is larger than 1 MB."). `OutputConfig.Parse(json)`:
       "repository": "/Users/me/src/team-decisions",
       "folder": "docs/adr",
       "branch": "main"
+    },
+    { "type": "context", "name": "context", "folder": "/Users/me/Context/verdict-inbox" },
+    {
+      "type": "webhook",
+      "name": "chat bot",
+      "url": "https://hooks.example.com/verdict",
+      "secretFile": "/Users/me/.config/verdict/webhook.secret"
     }
   ]
 }
 ```
 
-| Key | Rule |
-|-----|------|
-| `type` | `adr-git` (the only type so far) |
-| `name` | non-blank, unique (case-insensitive) |
-| `repository` | absolute path of a git work tree |
-| `folder` | relative, no `..` segment; default `docs/adr` |
-| `branch` | optional; when set, commits happen only while HEAD is on it |
+| Type | Key | Rule |
+|------|-----|------|
+| all | `type` | `adr-git`, `context` or `webhook` |
+| all | `name` | non-blank, unique across all channels (case-insensitive) |
+| `adr-git` | `repository` | absolute path of a git work tree |
+| `adr-git` | `folder` | relative, no `..` segment; default `docs/adr` |
+| `adr-git` | `branch` | optional; when set, commits happen only while HEAD is on it |
+| `context` | `folder` | absolute path of the drop folder Context reads |
+| `webhook` | `url` | absolute URL; `https`, or `http` only for `localhost`, `127.0.0.1` or `[::1]`; no user info |
+| `webhook` | `secretFile` | absolute path of the file that holds the shared secret |
 
 Unknown keys are ignored. A refused file throws `OutputConfigException` with one of the fixed texts in
 `OutputConfig` (invalid JSON, no `channels` list, a channel that is not an object, a setting that is not a string,
-an unknown type, a blank or duplicate name, a non-absolute repository, a bad folder).
-`OutputChannels.Create(config, time)` builds the channels.
+an unknown type, a blank or duplicate name, a non-absolute repository, a bad folder, a non-absolute Context folder,
+a webhook URL that is not absolute, not https (or loopback http) or holds user info, a non-absolute secret file).
+`OutputChannels.Create(config, time, http)` builds the channels; webhook channels post with `http`, which should be
+`WebhookChannel.CreateHttpClient()` (a `SocketsHttpHandler` that follows no redirects, keeps no cookies and sends no
+default credentials). The app wiring must pass that client, not a shared one: a client that follows a 307 or 308
+re-posts the signed body to the redirect target (the channel then still reports `Failed`, see Webhook).
+
+## Decision JSON (`DecisionJson`)
+
+`DecisionJson.Write(record)` gives UTF-8 bytes (no BOM, no indentation) of version 1:
+
+```json
+{
+  "version": 1,
+  "id": "request-1",
+  "asker": "<participant id>",
+  "question": "Which database?",
+  "context": "<the request's context text>",
+  "options": [{ "id": "a", "title": "Option A", "pros": ["fast"], "cons": ["costly"] }],
+  "recommendation": "a",
+  "deciders": ["<participant id>"],
+  "consulted": [],
+  "rule": "single-owner",
+  "verdicts": [{ "decider": "<participant id>", "option": "b", "at": "2026-12-15T09:00:00Z", "reason": "cheaper" }],
+  "decidedOption": "b",
+  "decidedAt": "2026-12-15T09:00:00Z",
+  "contextSource": { "note": "Projects/Queue.md", "question": "q-12" }
+}
+```
+
+- `context` is the request's context **text**; `contextSource` is where the question came from in Context (the note
+  and the key of its `?d` question), or `null` when it did not come from Context. The two are unrelated.
+- `rule` is `single-owner`, `all-agree`, `majority` or `consult-then-owner`.
+- `recommendation`, a verdict's `reason` and `contextSource` may be `null`; every field is always present.
+- Times are UTC, ISO 8601, ending in `Z`, with up to seven fraction digits (none when zero).
+- Peer text is stored as given, JSON-escaped (the framework's default encoder also escapes `<`, `>`, `&`, `'`, `"`,
+  `+` and non-ASCII characters as `\uXXXX`); receivers clean it where they show it.
+
+`DecisionJson.Read(bytes)` gives the record back (unknown fields are ignored) or throws `DecisionJsonException` with a
+fixed text: "The decision JSON is not valid JSON.", "The decision JSON has an unsupported version.", "The decision
+JSON has a missing field or a field of the wrong kind." (also a bad rule name or a time without `Z`), "The decision
+JSON does not describe a valid decision." (for example a decided option that is not one of the options, a blank id
+or a bad `contextSource`) or "The decision JSON is larger than 1 MB.".
+
+## Context decision (`context` channel)
+
+`ContextSource(note, questionKey)` (namespace `Verdict.Core`) names the Context note (1 to 255 characters, no control
+characters) and the key of its open `?d` question (`[A-Za-z0-9._:-]{1,100}`); other values throw `ArgumentException`.
+`DecisionRequest.SetContextSource(source?)` sets it while `Draft` (intake from Context, #10); `DecisionRecord.From`
+copies it.
+
+`ContextDropChannel` writes `<folder>/<request-id>.json` (the decision JSON) and never touches Context's notes:
+
+1. A request id outside `[A-Za-z0-9._:-]{1,100}` (and, on Windows, one with `:`, which names a file stream there):
+   `Failed` "The request id cannot be used as a file name.", nothing written.
+2. A file or link (even a dangling one) already at that name: `Published`, nothing written. So a second publish never
+   writes again, and a link at the name is never written through.
+3. Otherwise the folder is created when missing, the JSON is written to a new temp file in it
+   (`<request-id>.<random>.tmp`, created, never reused) and moved to the name without overwriting. A folder that
+   cannot be created or written: `RetryLater` "The Context folder could not be written."; the temp file is removed.
+   On macOS and Linux a folder the channel creates is 0700 and each decision file 0600 (only the user can read the
+   decisions); an existing folder keeps its mode.
+
+Context imports the files (its own backlog item): it records each as a numbered `!d` decision and, when
+`contextSource` is set, replaces that `?d` question. `ContextDecisionText.Render(record)` gives the paragraph to
+insert, one paragraph with LF line ends and no blank line:
+
+```text
+!d <question>: <chosen title>
+Chosen: "<chosen title>" (rule: <single owner | all agree | majority | consult, then owner>).
+- <decider>: "<option title>", because <reason>     (one per verdict; ", because …" only with a reason)
+Verdict request <id>, decided <yyyy-MM-dd>.
+```
+
+Every peer field goes through `AdrDocument.SingleLine` and is trimmed, so peer text never starts a line and the only
+line that starts with `!d` is the first. Peer text is not escaped: `#tags`, `[[links]]` or `#!d` references in it
+become Context tags, links or references when Context imports it.
+
+## Webhook (`webhook` channel)
+
+`WebhookChannel` POSTs the decision JSON to the URL with `Content-Type: application/json` and:
+
+| Header | Value |
+|--------|-------|
+| `X-Verdict-Delivery` | the request id (receivers deduplicate by it: a resend after a lost answer delivers twice) |
+| `X-Verdict-Timestamp` | unix seconds from the `TimeProvider` |
+| `X-Verdict-Signature` | `sha256=` + lowercase hex HMAC-SHA256 of `<timestamp>.<body bytes>`, keyed with the secret |
+
+`WebhookSignature.Sign(secret, timestamp, body)` makes the signature and `Verify(secret, timestamp, body, signature)`
+checks it in constant time; the secret is the UTF-8 bytes of the trimmed secret file text. The signature alone
+does not expire: receivers should also refuse an `X-Verdict-Timestamp` far from their own clock (for example more
+than 5 minutes) and deduplicate by `X-Verdict-Delivery`; Verdict itself has no receiver-side replay window.
+
+Before sending, on every attempt:
+
+1. A request id outside `[A-Za-z0-9._:-]{1,100}`: `Failed` "The request id cannot be used as a webhook delivery id.".
+2. The secret file is opened once (on macOS and Linux with `O_NONBLOCK`, so a FIFO or device cannot hold the open);
+   its kind, mode and size are checked on that handle, never by path first. A symbolic link at the path is followed
+   (the path is the user's own config); the checks apply to the file it leads to. Missing, unreadable or not a
+   regular file (a folder, FIFO or device) or invalid UTF-8: `RetryLater` "The webhook secret file cannot be
+   read.". On macOS and Linux, read or write access for group or others: `RetryLater` "The webhook secret file
+   can be read by other users.". Over 4 KB, or trimmed text under 32 characters: `RetryLater` "The webhook secret is
+   too short or too long.". Nothing is sent in these cases. Create it with, for example,
+   `openssl rand -hex 32 > webhook.secret` and `chmod 600 webhook.secret`. The secret's bytes are cleared from
+   memory after signing.
+
+Results (each text is fixed and names the status class only; the URL, the response body and the secret never appear
+in a result or exception; the response body is never read):
+
+| Answer | Result |
+|--------|--------|
+| 2xx | `Published` |
+| 408 or 429 | `RetryLater` "The webhook asked to try again later (408 or 429)." |
+| 5xx | `RetryLater` "The webhook answered with a server error (5xx)." |
+| 3xx, or an answer from another URL (a client that followed a redirect) | `Failed` "The webhook answered with a redirect (3xx), which is not followed." |
+| other 4xx | `Failed` "The webhook refused the decision (4xx)." |
+| anything else | `Failed` "The webhook answered with an unexpected status." |
+| connection error (`HttpRequestException`) | `RetryLater` "The webhook could not be reached." |
+| no answer within 30 s on the `TimeProvider` | `RetryLater` "The webhook did not answer within 30 seconds." |
+
+Retries are the queue's (30 s doubling, capped at 1 h); there is no replay window on Verdict's side (receivers can
+refuse an old `X-Verdict-Timestamp`).
 
 ## ADR layout (`AdrDocument.Render`)
 
