@@ -6,7 +6,7 @@
   <title>Verdict</title>
   <style>
     /* ==========================================================================
-       1. DESIGN TOKENS (CSS Custom Properties — Ready for Blazor Single Stylesheet)
+       1. DESIGN TOKENS (CSS custom properties; the restyle copies them into wwwroot/app.css)
        ========================================================================== */
     :root {
       /* Typography */
@@ -1880,11 +1880,6 @@
       user-select: none;
     }
 
-    .verdict-rule-toggle input {
-      accent-color: var(--accent-primary);
-      margin: 0;
-      cursor: pointer;
-    }
 
     .verdict-controls {
       display: grid;
@@ -2936,7 +2931,6 @@ Pick one.</div>
 
             <label for="verdict-rule-blocked" class="demo-control verdict-rule-toggle" title="Preview disabled state when rule blocks voting">
               <span class="demo-tag">demo</span>
-              <input type="checkbox" onclick="document.getElementById('verdict-rule-blocked').checked = this.checked;">
               <span>Simulate rule lock</span>
             </label>
           </div>
