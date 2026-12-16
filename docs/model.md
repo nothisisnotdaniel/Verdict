@@ -16,6 +16,7 @@ reopen/supersede come with later backlog items; this page covers only what the m
 | `DecisionRule` | `SingleOwner`, `AllAgree`, `Majority`, `ConsultThenOwner` (below). |
 | `DeadlineOutcome` | `CloseUndecided` (default) or `Escalate` (below). |
 | `RequestStatus` | `Draft`, `Open`, `Decided`, `Undecided`, `Withdrawn`. |
+| `ContextSource` | Where a question came from in Context: the `Note` (1 to 255 characters, no control characters) and the `QuestionKey` of its open `?d` question (`[A-Za-z0-9._:-]{1,100}`); other values throw `ArgumentException`. Output channels hand it back ([outputs.md](outputs.md)). |
 | `DecisionException` | The one exception for a refused action. Its message is a fixed text naming the failed condition and never contains participant text. A refused action leaves the request unchanged. |
 
 All text (question, context, option titles, pros, cons, comments, reasons) is stored exactly as given and never
@@ -25,14 +26,15 @@ value) throw the usual `ArgumentException` family; refused actions throw `Decisi
 `DecisionRequest` exposes `Id`, `Asker`, `Status`, `Question` and `Context` (both `""` at first), `Options`,
 `Recommendation` (an option id or null), `Deciders`, `Consulted`, `Rule` (default `SingleOwner`), `Deadline`
 (or null), `DeadlineOutcome`, `Comments` (in the order added), `Verdicts` (the current verdict of each decider who
-gave one), once decided `DecidedOption` and `DecidedAt`, `EscalatedAt` (when an `Escalate` deadline passed, else
-null) and `DecidedByAsker` (true when the asker decided after escalation).
+gave one), `ContextSource` (null unless the question came from Context), once decided `DecidedOption` and
+`DecidedAt`, `EscalatedAt` (when an `Escalate` deadline passed, else null) and `DecidedByAsker` (true when the asker
+decided after escalation).
 
 ## Draft edits
 
 While `Draft`: `SetQuestion`, `SetContext`, `SetOptions` (replaces all options; option ids must be unique, ordinal,
 or it throws), `SetRecommendation` (null clears), `SetDeciders`, `SetConsulted`, `SetRule`, `SetDeadline` (null
-clears) and `SetDeadlineOutcome`. In any other status each of them throws
+clears), `SetDeadlineOutcome` and `SetContextSource` (null clears). In any other status each of them throws
 "The request can be changed only while it is a draft."
 
 ## Opening

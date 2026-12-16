@@ -70,6 +70,10 @@ public sealed class DecisionRequest
     /// <summary>True when the asker decided the escalated request (<see cref="DecideAsAsker"/>).</summary>
     public bool DecidedByAsker { get; private set; }
 
+    /// <summary>The Context note and <c>?d</c> question this request came from, or null when it did not come from
+    /// Context.</summary>
+    public ContextSource? ContextSource { get; private set; }
+
     public void SetQuestion(string question)
     {
         ArgumentNullException.ThrowIfNull(question);
@@ -146,6 +150,14 @@ public sealed class DecisionRequest
     {
         RequireDraft();
         Deadline = deadline;
+    }
+
+    /// <summary>Sets where in Context the question came from, or clears it with null (set on intake from
+    /// Context).</summary>
+    public void SetContextSource(ContextSource? source)
+    {
+        RequireDraft();
+        ContextSource = source;
     }
 
     public void SetDeadlineOutcome(DeadlineOutcome outcome)

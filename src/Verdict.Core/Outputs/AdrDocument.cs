@@ -256,7 +256,9 @@ public static partial class AdrDocument
         return string.Join(", ", participants.Select(participant => SingleLine(participant.Value)));
     }
 
-    private static string RuleText(DecisionRule rule)
+    /// <summary>The rule as the ADR and the Context decision text name it ("single owner", "consult, then
+    /// owner").</summary>
+    internal static string RuleText(DecisionRule rule)
     {
         return rule switch
         {

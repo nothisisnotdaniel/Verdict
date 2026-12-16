@@ -118,6 +118,7 @@ internal static class Requests
 
         text.AppendLine($"decided={request.DecidedOption?.Id} at={request.DecidedAt:O}");
         text.AppendLine($"escalated={request.EscalatedAt:O} byAsker={request.DecidedByAsker}");
+        text.AppendLine($"source={request.ContextSource?.Note}|{request.ContextSource?.QuestionKey}");
         return text.ToString();
     }
 

@@ -153,6 +153,13 @@ public sealed class JsonOutputStore : IOutputStore
                 }).ToList(),
                 DecidedOptionId = record.DecidedOption.Id,
                 DecidedAt = record.DecidedAt,
+                ContextSource = record.ContextSource is null
+                    ? null
+                    : new StoredContextSource
+                    {
+                        Note = record.ContextSource.Note,
+                        Question = record.ContextSource.QuestionKey,
+                    },
             },
         };
     }
@@ -176,7 +183,8 @@ public sealed class JsonOutputStore : IOutputStore
                 verdict.At,
                 verdict.Reason)),
             r.DecidedOptionId!,
-            r.DecidedAt);
+            r.DecidedAt,
+            r.ContextSource is null ? null : new ContextSource(r.ContextSource.Note!, r.ContextSource.Question!));
         return new OutputItem(
             stored.Channel!,
             record,
@@ -239,6 +247,15 @@ public sealed class JsonOutputStore : IOutputStore
         public string? DecidedOptionId { get; set; }
 
         public DateTimeOffset DecidedAt { get; set; }
+
+        public StoredContextSource? ContextSource { get; set; }
+    }
+
+    private sealed class StoredContextSource
+    {
+        public string? Note { get; set; }
+
+        public string? Question { get; set; }
     }
 
     private sealed class StoredOption
