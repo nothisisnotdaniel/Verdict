@@ -1,0 +1,135 @@
+# Identity, peers, signing and sealing
+
+Each Verdict instance has its own keys, knows its peers by their peer card, signs every message and seals it to one
+recipient (architecture: trust and privacy). The relay sees only sealed blobs and can neither read nor forge them.
+
+## Where the code lives
+
+- `src/Verdict.Core/Identity/` (namespace `Verdict.Core.Identity`, no packages, no file access):
+  - `ICurve25519`: Ed25519 public key from private, sign, verify; X25519 public key from private, agree. .NET 10
+    has no Ed25519 or X25519 API, and Core takes no package, so Core asks for this interface.
+  - `IIdentityKeys`: the own instance's keys (public signing and sealing keys, `Sign`, `Agree`); private keys stay
+    inside the implementation.
+  - `IRandomSource` (`GetBytes(count)`) and `SystemRandomSource` (the system's cryptographic generator). Key
+    generation and sealing take it; tests pass a fixed fake. It is separate from the relay's `INonceSource`, which
+    gives fixed 32-byte nonces.
+  - `PublicIdentity`, `PeerCard`, `PeerBook`, `Envelope`, `OpenedMessage`, `SignedVerdicts`, `IdentityException`.
+  - `ParticipantId.FromSigningKey(key)` (in `Verdict.Core`): the canonical base64url (no padding) of the 32-byte
+    signing key, the same text as the peer's relay mailbox.
+- `src/Verdict.Identity/` (BouncyCastle.Cryptography 2.6.2, the relay's version): `BouncyCurve25519`,
+  `InstanceKeys` (implements `IIdentityKeys` and the relay client's `IRelaySigner`), `KeyStore`, `PeerStore`.
+  Desktop references it with #5; Context can reference it too.
+
+## Keys on disk
+
+`new KeyStore(curve, random).LoadOrCreate(folder)` returns the `InstanceKeys` of a data folder:
+
+| File | Content |
+|------|---------|
+| `signing.key` | the Ed25519 private key (seed): exactly 32 raw bytes |
+| `sealing.key` | the X25519 private key: exactly 32 raw bytes |
+
+- A missing key file is created with 32 new random bytes: written to `<file>.new` (created with `CreateNew`), then
+  moved to its name. A missing folder is created.
+- macOS and Linux: the folder is made `0700` (an existing wider folder is narrowed). Each key file is created
+  `0600` through `UnixCreateMode`, so it is owner-only from the first moment (never `chmod` after the write).
+- Loading refuses, with an `IdentityException`, a key file that is a symbolic link, one whose mode grants the group
+  or others any access, and one that is not exactly 32 bytes. The file is left as it is.
+- Windows: no mode checks; the files get the user profile's default ACL. Windows ACLs are out of scope (701).
+- No rotation, revocation, backup or passphrase protection yet.
+- `InstanceKeys` never exposes a private key: no property, and `ToString()` names only the public signing key.
+  `InstanceKeys.Generate(curve, random)` makes in-memory keys (tests, tools).
+
+## Peer card
+
+One line a user pastes to add a peer:
+
+```
+verdict-peer-v1.<name>.<signKey>.<sealKey>.<check>
+```
+
+Every part after the prefix is base64url without padding: `name` the UTF-8 bytes of the display name, `signKey`
+the 32-byte Ed25519 public key, `sealKey` the 32-byte X25519 public key, `check` the first 4 bytes of SHA-256 over
+the ASCII text before the last dot. `PeerCard.Format(identity)` writes it; `PeerCard.Parse(text)` ignores outer
+white space and refuses (in this order) a card over 512 characters, a part count other than five, a wrong prefix,
+a part that is not canonical base64url, a wrong check, a key that is not 32 bytes, a name over 100 UTF-8 bytes,
+a name that is not valid UTF-8 and a blank name.
+
+The name is untrusted peer text: stored as given (1 to 100 UTF-8 bytes) and cleaned where #5 shows it.
+
+## Peer book and peers.json
+
+`PeerBook(own)` holds the peers in the order added. `Add` refuses a peer with the own signing or sealing key and a
+peer whose signing key or sealing key is already in the book; a refused add changes nothing. `Find(signingKey)`
+returns the peer or null.
+
+`PeerStore(folder)` keeps the book in `peers.json`:
+
+```json
+{
+  "version": 1,
+  "peers": ["verdict-peer-v1.…", "…"]
+}
+```
+
+`Save` writes `peers.json.new` owner-only (`0600` on Unix, from creation) and moves it over `peers.json`. `Load(own)`
+gives an empty book when there is no file, reads each card through `PeerCard.Parse` and `PeerBook.Add`, and refuses
+a file over 1 MiB, any other shape, version or a bad card with `IdentityException`.
+
+## Envelope (one message, one recipient)
+
+`new Envelope(curve)`; `Seal(sender, recipient, kind, payload, random)` gives a blob; `Open(recipient, peerBook,
+blob)` gives an `OpenedMessage` (`Sender` from the book, `Kind`, `Payload`). Only `Envelope` creates an
+`OpenedMessage`, so holding one means every check below passed. `kind` is 1 to 32 characters of `a-z`, `0-9`, `-`.
+
+Blob bytes:
+
+| Bytes | Content |
+|-------|---------|
+| 1 | version `0x01` |
+| 32 | ephemeral X25519 public key (new for every message) |
+| 12 | AES-GCM nonce (new for every message) |
+| n | ciphertext of the signed message |
+| 16 | AES-GCM tag |
+
+- Key: HKDF-SHA256 of the X25519 shared secret (ephemeral private key with the recipient's sealing key), salt =
+  ephemeral public key followed by the recipient's sealing key, info `verdict-seal-v1`, 32 bytes (AES-256-GCM).
+  The associated data is the 45-byte header (version, ephemeral key, nonce).
+- Signed message (the plaintext): `0x01`, sender signing key (32), recipient signing key (32), kind length (1),
+  kind (ASCII), payload length (4, big endian), payload, Ed25519 signature (64). The signature covers the ASCII
+  text `verdict-sign-v1\n` followed by every byte before the signature, so it binds the version, kind, both
+  signing keys and the payload. The prefix keeps it apart from relay request signatures (`verdict-relay-v1\n…`).
+- A sealed blob is at most 65536 bytes (the relay's limit); a larger payload throws.
+
+`Open` refuses with `IdentityException` (fixed messages, no key bytes or peer text):
+
+| Check | Message |
+|-------|---------|
+| shorter than header plus tag (61 bytes) | The message is shorter than its header. |
+| version byte not `0x01` | The message has an unknown version. |
+| over 65536 bytes | The message is too large. |
+| all-zero X25519 shared secret (low-order key) | The shared secret is all zero. |
+| tag does not verify (wrong recipient, any changed byte) | The message could not be opened. |
+| bad inner layout | The message is malformed. |
+| recipient signing key is not the own one (forwarding) | The message is addressed to another instance. |
+| sender signing key not in the peer book | The message is signed by an unknown key. |
+| signature does not verify under that key | The message signature does not match the sender's key. |
+
+## Signed verdicts
+
+A verdict travels as kind `verdict` with the UTF-8 JSON payload `SignedVerdicts.Payload(requestId, optionId,
+reason)`:
+
+```json
+{"requestId":"request-1","optionId":"b","reason":"cheaper"}
+```
+
+`reason` may be `null`. The payload names no decider. `SignedVerdicts.Apply(request, opened)` gives the verdict on
+`request` as `ParticipantId.FromSigningKey(opened.Sender.SigningKey)`, so a verdict counts only when a named
+decider's key signed it (deciders are named by that id). It throws `IdentityException` for another kind or a
+payload that is not exactly these three properties (no duplicates, strings, `reason` string or null), and
+`DecisionException` for another request id ("The verdict is for another request.") or any refusal of
+`GiveVerdict` (for example "Only a decider can give a verdict."). Nothing changes when it throws.
+
+Message ordering and replay across messages (beyond the relay's request nonces), and the request and comment
+payloads, come with #5.

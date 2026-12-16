@@ -1,0 +1,109 @@
+using System.Text.Json;
+using Verdict.Core.Identity;
+using Verdict.Core.Relay;
+using Verdict.Identity;
+
+namespace Verdict.Core.Tests.Identity;
+
+/// <summary>AC-10: a verdict counts only when a named decider's key signed it.</summary>
+public sealed class SignedVerdictsTests
+{
+    private readonly FakeTimeProvider clock = new(Requests.Start);
+    private readonly InstanceKeys asker = Instances.Keys(1);
+    private readonly InstanceKeys ann = Instances.Keys(2);
+    private readonly InstanceKeys bob = Instances.Keys(3);
+    private readonly PeerBook askersBook;
+
+    public SignedVerdictsTests()
+    {
+        askersBook = Instances.Book(asker, ann, bob);
+    }
+
+    private ParticipantId AnnId => ParticipantId.FromSigningKey(ann.SigningKey);
+
+    [Fact]
+    public void ParticipantIdOfAKeyIsItsCanonicalBase64UrlLikeTheMailbox()
+    {
+        ParticipantId id = ParticipantId.FromSigningKey(ann.SigningKey);
+
+        Assert.Equal(RelayClient.MailboxOf(ann.SigningKey), id.Value);
+        Assert.Equal(43, id.Value.Length);
+        Assert.Equal(new ParticipantId(id.Value), id);
+        Assert.Throws<ArgumentException>(() => ParticipantId.FromSigningKey(new byte[31]));
+    }
+
+    [Fact]
+    public void PayloadHoldsRequestIdOptionIdAndReasonAndNoDecider()
+    {
+        byte[] payload = SignedVerdicts.Payload("request-1", "b", "cheaper");
+
+        using JsonDocument document = JsonDocument.Parse(payload);
+        string[] names = document.RootElement.EnumerateObject().Select(property => property.Name).ToArray();
+        Assert.Equal(new[] { "requestId", "optionId", "reason" }, names);
+        Assert.Equal("request-1", document.RootElement.GetProperty("requestId").GetString());
+        Assert.Equal("b", document.RootElement.GetProperty("optionId").GetString());
+        Assert.Equal("cheaper", document.RootElement.GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public void VerdictSignedByTheNamedDecidersKeyDecidesASingleOwnerRequest()
+    {
+        DecisionRequest request = Requests.Open(clock, DecisionRule.SingleOwner, [AnnId], []);
+        OpenedMessage opened = Arrive(ann, SignedVerdicts.Payload("request-1", "b", "cheaper"));
+
+        SignedVerdicts.Apply(request, opened);
+
+        Assert.Equal(RequestStatus.Decided, request.Status);
+        Assert.Equal("b", request.DecidedOption?.Id);
+        Verdict verdict = Assert.Single(request.Verdicts);
+        Assert.Equal(AnnId, verdict.Decider);
+        Assert.Equal("cheaper", verdict.Reason);
+    }
+
+    [Fact]
+    public void VerdictFromAPeerWhoIsNotADeciderIsRefusedAndChangesNothing()
+    {
+        DecisionRequest request = Requests.Open(clock, DecisionRule.SingleOwner, [AnnId], []);
+        OpenedMessage opened = Arrive(bob, SignedVerdicts.Payload("request-1", "b", null));
+
+        DecisionException error = Requests.Refused(request, r => SignedVerdicts.Apply(r, opened));
+
+        Assert.Equal("Only a decider can give a verdict.", error.Message);
+    }
+
+    [Fact]
+    public void VerdictForAnotherRequestIsRefusedAndChangesNothing()
+    {
+        DecisionRequest request = Requests.Open(clock, DecisionRule.SingleOwner, [AnnId], []);
+        OpenedMessage opened = Arrive(ann, SignedVerdicts.Payload("request-2", "b", null));
+
+        DecisionException error = Requests.Refused(request, r => SignedVerdicts.Apply(r, opened));
+
+        Assert.Equal("The verdict is for another request.", error.Message);
+    }
+
+    [Theory]
+    [InlineData("comment", "{\"requestId\":\"request-1\",\"optionId\":\"b\",\"reason\":null}")]
+    [InlineData("verdict", "not json")]
+    [InlineData("verdict", "{\"requestId\":\"request-1\",\"optionId\":\"b\"}")]
+    [InlineData("verdict", "{\"requestId\":\"request-1\",\"optionId\":\"b\",\"reason\":null,\"decider\":\"x\"}")]
+    [InlineData("verdict", "{\"requestId\":\"request-1\",\"optionId\":1,\"reason\":null}")]
+    [InlineData("verdict", "{\"requestId\":\"request-1\",\"optionId\":\"b\",\"optionId\":\"a\"}")]
+    public void WrongKindOrPayloadIsRefusedAndChangesNothing(string kind, string payload)
+    {
+        DecisionRequest request = Requests.Open(clock, DecisionRule.SingleOwner, [AnnId], []);
+        OpenedMessage opened = Arrive(ann, System.Text.Encoding.UTF8.GetBytes(payload), kind);
+        string before = Requests.Snapshot(request);
+
+        Assert.Throws<IdentityException>(() => SignedVerdicts.Apply(request, opened));
+
+        Assert.Equal(before, Requests.Snapshot(request));
+    }
+
+    private OpenedMessage Arrive(InstanceKeys sender, byte[] payload, string kind = SignedVerdicts.Kind)
+    {
+        byte[] blob = Instances.Envelope.Seal(
+            sender, asker.Identity("asker"), kind, payload, new FixedRandomSource(60));
+        return Instances.Envelope.Open(asker, askersBook, blob);
+    }
+}

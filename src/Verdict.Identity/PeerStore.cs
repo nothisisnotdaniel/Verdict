@@ -1,0 +1,101 @@
+using System.Text.Json;
+using Verdict.Core.Identity;
+
+namespace Verdict.Identity;
+
+/// <summary>Keeps the peer book in <c>peers.json</c> in the data folder (docs/identity.md):
+/// <c>{"version":1,"peers":["&lt;peer card&gt;", …]}</c>, written owner-only (0600 on Unix) and replaced
+/// atomically.</summary>
+public sealed class PeerStore
+{
+    public const string FileName = "peers.json";
+
+    /// <summary>Far above any real peer list (a card is at most 249 characters).</summary>
+    private const long MaxFileBytes = 1024 * 1024;
+
+    private readonly string folder;
+
+    public PeerStore(string folder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        this.folder = folder;
+    }
+
+    /// <summary>The book of <paramref name="own"/> with the stored peers; empty when there is no file yet. Throws
+    /// <see cref="IdentityException"/> when the file is not valid.</summary>
+    public PeerBook Load(PublicIdentity own)
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        PeerBook book = new(own);
+        string path = Path.Combine(folder, FileName);
+        if (!File.Exists(path))
+        {
+            return book;
+        }
+
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (stream.Length > MaxFileBytes)
+        {
+            throw new IdentityException("The peer file is not valid.");
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 3 });
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("version", out JsonElement version)
+                || version.ValueKind != JsonValueKind.Number
+                || !version.TryGetInt32(out int number)
+                || number != 1
+                || !root.TryGetProperty("peers", out JsonElement peers)
+                || peers.ValueKind != JsonValueKind.Array)
+            {
+                throw new IdentityException("The peer file is not valid.");
+            }
+
+            foreach (JsonElement card in peers.EnumerateArray())
+            {
+                if (card.ValueKind != JsonValueKind.String)
+                {
+                    throw new IdentityException("The peer file is not valid.");
+                }
+
+                book.Add(PeerCard.Parse(card.GetString()!));
+            }
+        }
+        catch (JsonException)
+        {
+            throw new IdentityException("The peer file is not valid.");
+        }
+
+        return book;
+    }
+
+    /// <summary>Writes every peer of <paramref name="book"/> (creating the folder 0700 if missing).</summary>
+    public void Save(PeerBook book)
+    {
+        ArgumentNullException.ThrowIfNull(book);
+        KeyStore.PrepareFolder(folder);
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { Indented = true }))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("version", 1);
+            writer.WriteStartArray("peers");
+            foreach (PublicIdentity peer in book.Peers)
+            {
+                writer.WriteStringValue(PeerCard.Format(peer));
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        string path = Path.Combine(folder, FileName);
+        string temporary = path + ".new";
+        File.Delete(temporary);
+        KeyStore.CreateOwnerOnly(temporary, buffer.ToArray());
+        File.Move(temporary, path, overwrite: true);
+    }
+}
