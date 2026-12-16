@@ -204,4 +204,20 @@ internal static class Waits
             spin.SpinOnce(sleep1Threshold: 10);
         }
     }
+
+    /// <summary>The result of <paramref name="work"/>, run on a pool thread (so a call that blocks before its first
+    /// await cannot hold the test's thread) and bounded by <see cref="BackgroundWorkLimit"/>: past it the test fails
+    /// with a message naming <paramref name="what"/> instead of hanging the run.</summary>
+    public static async Task<T> Within<T>(Func<Task<T>> work, string what)
+    {
+        try
+        {
+            return await Task.Run(work).WaitAsync(BackgroundWorkLimit);
+        }
+        catch (TimeoutException)
+        {
+            Assert.Fail($"Timed out after {BackgroundWorkLimit.TotalSeconds} s waiting for {what}.");
+            throw;
+        }
+    }
 }
