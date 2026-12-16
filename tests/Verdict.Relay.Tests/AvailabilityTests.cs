@@ -1,10 +1,7 @@
 using System.Globalization;
 using System.Net;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Verdict.Relay.Tests;
@@ -436,19 +433,24 @@ public sealed class AvailabilityTests
     [InlineData("UnclaimedMaxBytes", "-1")]
     [InlineData("UnclaimedRetentionDays", "0")]
     [InlineData("UnclaimedRetentionDays", "-1")]
-    public void RelayRefusesToStartWithAZeroOrNegativeSetting(string setting, string value)
+    public async Task RelayRefusesToStartWithAZeroOrNegativeSetting(string setting, string value)
     {
+        // As Main does: Program.Build, then start. The first read of the options (Kestrel's, while building)
+        // throws. In WebApplicationFactory the entry point fails on its own thread and disposes the host, so
+        // CreateClient could see ObjectDisposedException instead (job 712, CI).
         using TempFolder folder = new();
-        FakeTimeProvider clock = Relays.Clock();
-        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(
-            builder =>
-            {
-                builder.UseSetting("Relay:DataFolder", folder.Path);
-                builder.UseSetting("Relay:" + setting, value);
-                builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock));
-            });
+        string[] args =
+        [
+            "--urls=http://127.0.0.1:0",
+            "--Relay:DataFolder=" + folder.Path,
+            "--Relay:" + setting + "=" + value,
+        ];
 
-        OptionsValidationException error = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        OptionsValidationException error = await Assert.ThrowsAsync<OptionsValidationException>(async () =>
+        {
+            await using WebApplication app = Program.Build(args);
+            await app.StartAsync();
+        });
 
         Assert.Equal(setting, error.Message);
     }
