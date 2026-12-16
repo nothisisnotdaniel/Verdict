@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+
 namespace Verdict.Relay;
 
 /// <summary>The relay host: a small ASP.NET minimal API, run as a systemd or Windows service, a launchd daemon or a
@@ -13,8 +15,58 @@ public partial class Program
             return HealthCheck(args.Length > 1 ? args[1] : "http://127.0.0.1:5480/health");
         }
 
-        Build(args).Run();
-        return 0;
+        return Run(args, Console.Error);
+    }
+
+    /// <summary>Builds and runs the relay. A <c>Relay</c> setting that is out of range, not a number or unknown stops
+    /// the start: one line per problem on <paramref name="error"/> (the setting and what it allows, never its value)
+    /// and exit code 1. Other start exceptions are not caught.</summary>
+    internal static int Run(string[] args, TextWriter error)
+    {
+        try
+        {
+            Build(args).Run();
+            return 0;
+        }
+        catch (Exception exception) when (SettingsErrors(exception) is { } errors)
+        {
+            foreach (Exception settingsError in errors)
+            {
+                WriteSettingsError(settingsError, error);
+            }
+
+            return 1;
+        }
+    }
+
+    /// <summary>The settings errors in <paramref name="exception"/>: itself, or every inner exception of an
+    /// <see cref="AggregateException"/> (as <c>ValidateOnStart</c> throws for several failing options); null when
+    /// any part is another error, which then is not caught.</summary>
+    internal static IReadOnlyList<Exception>? SettingsErrors(Exception exception)
+    {
+        IReadOnlyList<Exception> parts = exception is AggregateException aggregate
+            ? aggregate.Flatten().InnerExceptions
+            : [exception];
+        bool all = parts.Count > 0 && parts.All(part =>
+            part is RelaySettingsException
+            || (part is OptionsValidationException validation && validation.OptionsType == typeof(RelayOptions)));
+        return all ? parts : null;
+    }
+
+    private static void WriteSettingsError(Exception exception, TextWriter error)
+    {
+        if (exception is OptionsValidationException validation)
+        {
+            foreach (string failure in validation.Failures)
+            {
+                SettingRange? range = RelayOptions.Ranges.FirstOrDefault(row => row.Name == failure);
+                error.WriteLine(range is null ? "Relay setting " + failure + " is not valid." : range.Rule());
+            }
+
+            return;
+        }
+
+        error.WriteLine(exception.Message);
     }
 
     /// <summary>For container health checks (the runtime image has no curl): 0 when the relay answers /health.</summary>
@@ -42,16 +94,20 @@ public partial class Program
         builder.Host.UseSystemd();
         builder.Host.UseWindowsService();
 
-        builder.Services.Configure<RelayOptions>(builder.Configuration.GetSection(RelayOptions.Section));
-        // A zero or negative limit would refuse every post; the error names the setting and nothing else.
-        builder.Services.AddOptions<RelayOptions>()
-            .Validate(options => options.ClientMaxBytes > 0, nameof(RelayOptions.ClientMaxBytes))
-            .Validate(options => options.UnclaimedMaxBytes > 0, nameof(RelayOptions.UnclaimedMaxBytes))
-            .Validate(options => options.UnclaimedRetentionDays > 0, nameof(RelayOptions.UnclaimedRetentionDays))
-            .ValidateOnStart();
+        // A setting out of its range (a zero limit would refuse every post) stops the start; each failure text is
+        // the setting's name and nothing else. A value that is not a number or an unknown key stops it too.
+        IConfigurationSection section = builder.Configuration.GetSection(RelayOptions.Section);
+        OptionsBuilder<RelayOptions> relayOptions = builder.Services.AddOptions<RelayOptions>()
+            .Configure(options => RelaySettingsException.Bind(section, options));
+        foreach (SettingRange range in RelayOptions.Ranges)
+        {
+            relayOptions.Validate(range.Allows, range.Name);
+        }
+
+        relayOptions.ValidateOnStart();
         builder.Services
             .AddOptions<Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions>()
-            .Configure<Microsoft.Extensions.Options.IOptions<RelayOptions>>((kestrel, relay) =>
+            .Configure<IOptions<RelayOptions>>((kestrel, relay) =>
             {
                 kestrel.AddServerHeader = false;
                 kestrel.Limits.MaxRequestBodySize = relay.Value.MaxBlobBytes;
