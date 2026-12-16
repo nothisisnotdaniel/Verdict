@@ -96,10 +96,12 @@ public sealed class GitAdrRoundTests
     {
         using GitRepo repo = new();
         GitAdrChannel channel = repo.Channel();
-        await channel.PublishAsync(Records.Decided(), CancellationToken.None);
+        await GitAdrSpecialFileTests.Publish(channel, Records.Decided(), "round 1 before the FIFO");
         SpecialFiles.MakeFifo(repo.Adr("0002-pipe.md"));
 
-        PublishResult result = await channel.PublishAsync(Records.With(round: 2), CancellationToken.None);
+        // Job 727 AC-7: a publish that blocks fails the test instead of hanging the run.
+        PublishResult result = await GitAdrSpecialFileTests.Publish(
+            channel, Records.With(round: 2), "round 2 next to a FIFO");
 
         Assert.Equal(PublishOutcome.Published, result.Outcome);
         Assert.Contains("verdict-round: 2", File.ReadAllLines(repo.Adr("0003-which-database.md")));
