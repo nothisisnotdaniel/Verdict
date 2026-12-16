@@ -41,15 +41,15 @@ public sealed class IntakeScan
 /// narrows its mode: a folder that is a link, not a folder, owned by another user or open to group or others is
 /// refused as a whole (<see cref="NotOwnerOnly"/>) and no file in it is read. The listing stops after
 /// <see cref="MaxEntriesPerScan"/> entries of any kind; a folder with more is counted once
-/// (<see cref="TooManyEntries"/>) until a scan lists it whole again, and only the entries listed are looked at. Then
-/// the listed names that pass <see cref="PushedQuestions.IsFileName"/> are read in ordinal order, at most <see cref="MaxFilesPerScan"/> per scan,
-/// each with the handle-based <see cref="OwnerOnlyFile.Read"/> checks. A file whose content
-/// <see cref="PushedQuestions.Read"/> refuses is deleted; a file those checks refuse (a link, not a regular file,
-/// another owner, group or other access, too large) is left in place and remembered in memory by name, length and
-/// write time: it is skipped without opening, is not counted again and takes no part in the limit until it changes
-/// or is gone (a name missing from a capped listing is not taken as gone); so is a file that could not be deleted
-/// (<see cref="Delete"/>). A refused folder is counted once until
-/// a scan finds it owner-only again. Thread-safe.
+/// (<see cref="TooManyEntries"/>) until a scan lists it whole again, and only the entries listed are looked at.
+/// Then the listed names that pass <see cref="PushedQuestions.IsFileName"/> are read in ordinal order, at most
+/// <see cref="MaxFilesPerScan"/> per scan, each with the handle-based <see cref="OwnerOnlyFile.Read"/> checks. A
+/// file whose content <see cref="PushedQuestions.Read"/> refuses is deleted; a file those checks refuse (a link, not
+/// a regular file, another owner, group or other access, too large) is left in place and remembered in memory by
+/// name, length and write time: it is skipped without opening, is not counted again and takes no part in the limit
+/// until it changes or is gone (a name missing from a capped listing is not taken as gone); so is a file that could
+/// not be deleted (<see cref="Delete"/>). A refused folder is counted once until a scan finds it owner-only again.
+/// Thread-safe.
 /// </summary>
 public sealed class IntakeFolder
 {
@@ -265,7 +265,6 @@ public sealed class IntakeFolder
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            capped = false;
             return [];
         }
 
