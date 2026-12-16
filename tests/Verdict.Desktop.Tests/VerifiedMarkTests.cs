@@ -36,7 +36,7 @@ public sealed class VerifiedMarkTests : IDisposable
         Assert.Null(bob.SetPeerVerified(alice.OwnId, true));
         Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
 
-        AskDraft draft = new() { Question = "Which database?", Rule = DecisionRule.ConsultThenOwner };
+        ProposeDraft draft = new() { Question = "Which database?", Rule = DecisionRule.ConsultThenOwner };
         draft.Options[0].Title = "SQLite";
         draft.Options[1].Title = "Postgres";
         draft.Deciders.Add(bob.OwnId);
@@ -71,7 +71,7 @@ public sealed class VerifiedMarkTests : IDisposable
         atBob.WaitForAssertion(() => Assert.Equal(3, atBob.FindAll(".comment").Count), Wait.Limit);
         atBob.WaitForAssertion(() => Assert.Equal(3, atBob.FindAll("li.participant-chip").Count), Wait.Limit);
         AssertMark(Assert.Single(atBob.FindAll("p.asker .verified")));
-        Assert.Equal("Asked by Alice", atBob.Find("p.asker").TextContent.Replace("✓", "", StringComparison.Ordinal));
+        Assert.Equal("Proposed by Alice", atBob.Find("p.asker").TextContent.Replace("✓", "", StringComparison.Ordinal));
         Assert.Equal(
             ["Bob (me)", "Carol", "Unknown peer"],
             atBob.FindAll("li.participant-chip .chip-name").Select(cell => cell.TextContent));

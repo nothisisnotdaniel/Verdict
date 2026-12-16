@@ -1,4 +1,4 @@
-@* The Ask form in four numbered sections: 1 question and context; 2 two or more options with pros and cons and a
+@* The Propose form in four numbered sections: 1 question and context; 2 two or more options with pros and cons and a
    recommendation; 3 a role for "me" and every peer (Decides, Consulted or none, one segmented control each); 4 the
    rule (a segmented control with a one-line explanation), an optional deadline and its outcome, and the decided
    request of this instance it supersedes, if any. Beside it the decider preview follows the fields. Send is disabled
@@ -8,7 +8,7 @@
    a status notice says so and the form starts a new request, not linked to Context. *@
 @inherits LiveComponent
 
-<h1 class="page-title">Ask</h1>
+<h1 class="page-title">Propose</h1>
 @if (gone is not null)
 {
     <p class="draft-gone hint" role="status">@gone</p>
@@ -17,15 +17,17 @@
 {
     <p class="from-context line" role="status" title="@FromContext">@FromContext</p>
 }
-<div class="ask-layout">
-    <div class="ask-form">
-        <section class="ask-step step-question">
-            <div class="ask-step-header"><span class="step-number" aria-hidden="true">1</span><h2>Question</h2></div>
+<div class="propose-layout">
+    <div class="propose-form">
+        <section class="propose-step step-question">
+            <div class="propose-step-header">
+                <span class="step-number" aria-hidden="true">1</span><h2>Question</h2>
+            </div>
             <label>Question <input class="question" @bind="draft.Question" /></label>
             <label>Context <textarea class="context" @bind="draft.Context"></textarea></label>
         </section>
-        <section class="ask-step step-options options">
-            <div class="ask-step-header"><span class="step-number" aria-hidden="true">2</span><h2>Options</h2></div>
+        <section class="propose-step step-options options">
+            <div class="propose-step-header"><span class="step-number" aria-hidden="true">2</span><h2>Options</h2></div>
             @for (int index = 0; index < draft.Options.Count; index++)
             {
                 int at = index;
@@ -56,8 +58,8 @@
             <button class="add-option btn btn-ghost"
                     @onclick="() => draft.Options.Add(new OptionDraft())">Add option</button>
         </section>
-        <section class="ask-step step-people people">
-            <div class="ask-step-header"><span class="step-number" aria-hidden="true">3</span><h2>People</h2></div>
+        <section class="propose-step step-people people">
+            <div class="propose-step-header"><span class="step-number" aria-hidden="true">3</span><h2>People</h2></div>
             <ul class="people-list">
                 @for (int index = 0; index < people.Count; index++)
                 {
@@ -87,8 +89,8 @@
                 }
             </ul>
         </section>
-        <section class="ask-step step-rules">
-            <div class="ask-step-header"><span class="step-number" aria-hidden="true">4</span><h2>Rules</h2></div>
+        <section class="propose-step step-rules">
+            <div class="propose-step-header"><span class="step-number" aria-hidden="true">4</span><h2>Rules</h2></div>
             <span class="segmented segmented-full" role="radiogroup" aria-label="Decision rule">
                 @foreach (DecisionRule rule in Enum.GetValues<DecisionRule>())
                 {
@@ -122,7 +124,7 @@
         @{
             string? check = Check();
         }
-        <div class="ask-submit">
+        <div class="propose-submit">
             @if (check is not null)
             {
                 <p class="check" role="status">@check</p>
@@ -138,7 +140,7 @@
         <h2 class="preview-eyebrow">Decider preview</h2>
         <div class="preview-surface">
             <p class="preview-question">@SafeText.Clean(draft.Question)</p>
-            <p class="preview-meta">Asked by @OwnName · @Shown.Rule(draft.Rule)</p>
+            <p class="preview-meta">Proposed by @OwnName · @Shown.Rule(draft.Rule)</p>
             @foreach (OptionDraft option in draft.Options)
             {
                 <div class="preview-option@(PreviewRecommended(option) ? " is-recommended" : "")">
@@ -165,7 +167,7 @@
 </div>
 
 @code {
-    private AskDraft draft = new();
+    private ProposeDraft draft = new();
     private List<PeerView> people = [];
     private const string DeadlineNotTime = "The deadline is not a time.";
 
@@ -195,7 +197,7 @@
         {
             loadedKey = DraftKey;
             RequestView? stored = DraftKey is null ? null : App.FindDraft(DraftKey);
-            draft = stored is null ? new AskDraft() : AskDraft.From(stored);
+            draft = stored is null ? new ProposeDraft() : ProposeDraft.From(stored);
             contextNote = stored?.ContextNote;
             contextKey = stored?.ContextKey;
             deadline = "";
@@ -360,7 +362,7 @@
         else
         {
             gone = null;
-            draft = new AskDraft();
+            draft = new ProposeDraft();
             contextNote = null;
             contextKey = null;
             deadline = "";

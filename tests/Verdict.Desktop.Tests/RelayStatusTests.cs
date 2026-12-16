@@ -298,9 +298,9 @@ public sealed class RelayStatusTests : IDisposable
         Assert.Equal("No contact since start", RelayStatus.Contact(null, Network.Start));
     }
 
-    private static AskDraft Draft(VerdictApp decider)
+    private static ProposeDraft Draft(VerdictApp decider)
     {
-        AskDraft draft = new() { Question = "Q?", Rule = DecisionRule.AllAgree };
+        ProposeDraft draft = new() { Question = "Q?", Rule = DecisionRule.AllAgree };
         draft.Options[0].Title = "One";
         draft.Options[1].Title = "Two";
         draft.Deciders.Add(decider.OwnId);

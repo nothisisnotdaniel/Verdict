@@ -5,7 +5,8 @@ using Verdict.Identity;
 
 namespace Verdict.Desktop.Tests;
 
-/// <summary>The Ask form (AC-2), the request views of B and C (AC-4, AC-5) and the participant rows (AC-6).</summary>
+/// <summary>The Propose form (AC-2), the request views of B and C (AC-4, AC-5) and the participant rows
+/// (AC-6).</summary>
 public sealed class RequestPageTests : IDisposable
 {
     private readonly Trio trio = new();
@@ -19,10 +20,11 @@ public sealed class RequestPageTests : IDisposable
 
     // AC-2: every field is there; Send opens the request with what was filled in.
     [Fact]
-    public void Ask_FillAndSend_OpensRequest()
+    public void Propose_FillAndSend_OpensRequest()
     {
         string? sent = null;
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A, p => p.Add(x => x.OnSent, key => sent = key));
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(
+            trio.A, p => p.Add(x => x.OnSent, key => sent = key));
 
         Assert.Equal(2, cut.FindAll(".option-draft").Count);
         Assert.Equal(["me", "Bob", "Carol"], cut.FindAll("li.person .person-name").Select(cell => cell.TextContent));
@@ -65,9 +67,9 @@ public sealed class RequestPageTests : IDisposable
     // AC-2, job 723 AC-10: a draft Open refuses disables Send with the model's text (role=status), sends nothing
     // and keeps the form.
     [Fact]
-    public void Ask_Refused_ShowsReasonKeepsForm()
+    public void Propose_Refused_ShowsReasonKeepsForm()
     {
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A);
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
         cut.Find("input.question").Change("Which database?");
         cut.FindAll("input.option-title")[0].Change("SQLite");
 
@@ -82,11 +84,11 @@ public sealed class RequestPageTests : IDisposable
         Assert.Empty(new FileOutboxStore(trio.Net.FolderOf("Alice")).Items);
     }
 
-    // Job 708 AC-13: the Ask page states the reminder rule under the deadline.
+    // Job 708 AC-13: the Propose page states the reminder rule under the deadline.
     [Fact]
-    public void Ask_DeadlineHint_StatesReminderRule()
+    public void Propose_DeadlineHint_StatesReminderRule()
     {
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A);
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
 
         cut.WaitForAssertion(
             () => Assert.Equal(
@@ -109,7 +111,7 @@ public sealed class RequestPageTests : IDisposable
             IRenderedComponent<RequestPage> cut = pages.Render<RequestPage>(app, p => p.Add(x => x.Key, key));
             Assert.Equal("Which database?", cut.Find("h1.question").TextContent);
             Assert.Equal("We outgrow files.\nPick one.", cut.Find("p.context").TextContent);
-            Assert.Equal("Asked by Alice", cut.Find("p.asker").TextContent);
+            Assert.Equal("Proposed by Alice", cut.Find("p.asker").TextContent);
             IReadOnlyList<IElement> options = cut.FindAll("div.option");
             Assert.Equal(2, options.Count);
             Assert.Equal(
@@ -166,7 +168,7 @@ public sealed class RequestPageTests : IDisposable
     [Fact]
     public async Task Request_SendAgain_UntilAskerTakesIt()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.SingleOwner;
         draft.Consulted.Clear();
         Assert.Null(trio.A.Send(draft).Error);
@@ -223,7 +225,7 @@ public sealed class RequestPageTests : IDisposable
         Assert.Empty(atC.FindAll(".chip-state.comments"));
     }
 
-    private static IElement Row(IRenderedComponent<AskPage> cut, string id)
+    private static IElement Row(IRenderedComponent<ProposePage> cut, string id)
     {
         return cut.FindAll("li.person").Single(row => row.GetAttribute("data-id") == id);
     }

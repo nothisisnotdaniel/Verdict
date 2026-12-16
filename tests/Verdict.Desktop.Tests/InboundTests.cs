@@ -107,7 +107,7 @@ public sealed class InboundTests : IDisposable
             carolKeys, bobKeys, CommentMessages.Kind, CommentMessages.Payload(request.Id, "c9", "Sneaky."));
 
         await ExpectDroppedAsync(
-            trio.B, bobKeys, "The comment is for a request this instance did not ask.", key);
+            trio.B, bobKeys, "The comment is for a request this instance did not propose.", key);
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class InboundTests : IDisposable
         await SealAndPostAsync(
             aliceKeys, bobKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(request.Id, 1, "o1", null));
 
-        await ExpectDroppedAsync(trio.B, bobKeys, "The verdict is for a request this instance did not ask.", key);
+        await ExpectDroppedAsync(trio.B, bobKeys, "The verdict is for a request this instance did not propose.", key);
     }
 
     // Review round 1: a verdict has no id or counter, so once a decider's verdict is taken every later verdict
@@ -169,7 +169,7 @@ public sealed class InboundTests : IDisposable
     [Fact]
     public async Task Verdict_ReplayedOrChanged_Dropped()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.AllAgree;
         draft.Consulted.Clear();
         draft.Deciders.Add(trio.C.OwnId);
@@ -205,7 +205,7 @@ public sealed class InboundTests : IDisposable
     [Fact]
     public async Task Verdict_RepeatAfterDecided_QuietMalformedCounted()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.AllAgree;
         draft.Consulted.Clear();
         draft.Deciders.Add(trio.C.OwnId);
@@ -234,7 +234,7 @@ public sealed class InboundTests : IDisposable
     [Fact]
     public async Task Verdict_ForEarlierRound_Dropped()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.SingleOwner;
         (string? key, string? error) = trio.A.Send(draft);
         Assert.Null(error);
@@ -388,7 +388,7 @@ public sealed class InboundCapTests : IDisposable
         Assert.Equal(2, alice.Inbox.Count);
         Assert.Equal(1, alice.RefusedCount);
         Assert.Equal(VerdictApp.AskerFull, alice.LastRefusal);
-        Assert.Equal("The asker has too many open requests here.", VerdictApp.AskerFull);
+        Assert.Equal("The proposer has too many open requests here.", VerdictApp.AskerFull);
         Assert.Equal(2, new RequestStore(net.FolderOf("Alice")).Load().Count);
         Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
 
@@ -451,7 +451,7 @@ public sealed class InboundCapTests : IDisposable
         });
         Assert.Single(alice.Inbox);
 
-        AskDraft draft = Draft(carol);
+        ProposeDraft draft = Draft(carol);
         (string? sent, string? error) = alice.Send(draft);
         Assert.Null(error);
         Assert.Null(alice.Comment(key, "Looking at it."));
@@ -552,9 +552,9 @@ public sealed class InboundCapTests : IDisposable
         return key!;
     }
 
-    private static AskDraft Draft(VerdictApp decider)
+    private static ProposeDraft Draft(VerdictApp decider)
     {
-        AskDraft draft = new() { Question = "Which database?", Rule = DecisionRule.SingleOwner };
+        ProposeDraft draft = new() { Question = "Which database?", Rule = DecisionRule.SingleOwner };
         draft.Options[0].Title = "SQLite";
         draft.Options[1].Title = "Postgres";
         draft.Deciders.Add(decider.OwnId);

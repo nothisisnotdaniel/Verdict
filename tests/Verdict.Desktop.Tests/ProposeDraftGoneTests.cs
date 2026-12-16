@@ -4,10 +4,10 @@ using Verdict.Core;
 
 namespace Verdict.Desktop.Tests;
 
-/// <summary>Job 726: the Ask page opened for a pushed draft that is gone (sent or discarded) says so in a status
+/// <summary>Job 726: the Propose page opened for a pushed draft that is gone (sent or discarded) says so in a status
 /// notice and starts a new request not linked to Context (AC-1 to AC-5); <see cref="VerdictApp.FindDraft"/> finds
 /// only this instance's drafts (AC-6).</summary>
-public sealed class AskDraftGoneTests : IDisposable
+public sealed class ProposeDraftGoneTests : IDisposable
 {
     private readonly Solo solo = new();
     private readonly Pages pages = new();
@@ -22,7 +22,8 @@ public sealed class AskDraftGoneTests : IDisposable
     [Fact]
     public void UnknownKey_ShowsGoneNotice_EmptyForm()
     {
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(solo.App, p => p.Add(x => x.DraftKey, "unknown"));
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(
+            solo.App, p => p.Add(x => x.DraftKey, "unknown"));
 
         AssertGoneEmptyForm(cut);
     }
@@ -32,11 +33,11 @@ public sealed class AskDraftGoneTests : IDisposable
     public void SentDraftKey_ShowsGoneNotice_FormNotFilled()
     {
         string key = TakeDraft();
-        AskDraft form = AskDraft.From(Assert.Single(solo.App.Drafts));
+        ProposeDraft form = ProposeDraft.From(Assert.Single(solo.App.Drafts));
         form.Deciders.Add(solo.App.OwnId);
         Assert.Equal((key, null), solo.App.Send(form));
 
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(solo.App, p => p.Add(x => x.DraftKey, key));
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(solo.App, p => p.Add(x => x.DraftKey, key));
 
         AssertGoneEmptyForm(cut);
         Assert.Equal("", cut.Find("input.question").GetAttribute("value") ?? "");
@@ -47,7 +48,7 @@ public sealed class AskDraftGoneTests : IDisposable
     public void UnknownKey_Send_CreatesNewRequest()
     {
         string? sent = null;
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(solo.App, p => p
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(solo.App, p => p
             .Add(x => x.DraftKey, "unknown")
             .Add(x => x.OnSent, key => sent = key));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.draft-gone")), Wait.Limit);
@@ -76,7 +77,7 @@ public sealed class AskDraftGoneTests : IDisposable
     {
         string key = TakeDraft();
         string? sent = null;
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(solo.App, p => p
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(solo.App, p => p
             .Add(x => x.DraftKey, key)
             .Add(x => x.OnSent, sentKey => sent = sentKey));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.from-context")), Wait.Limit);
@@ -116,8 +117,8 @@ public sealed class AskDraftGoneTests : IDisposable
         string key = TakeDraft();
         string? sent = null;
         string? markupAtSent = null;
-        IRenderedComponent<AskPage>? cut = null;
-        cut = pages.Render<AskPage>(solo.App, p => p
+        IRenderedComponent<ProposePage>? cut = null;
+        cut = pages.Render<ProposePage>(solo.App, p => p
             .Add(x => x.DraftKey, key)
             .Add(x => x.OnSent, sentKey =>
             {
@@ -148,7 +149,7 @@ public sealed class AskDraftGoneTests : IDisposable
     [Fact]
     public void NoKey_NoNotice()
     {
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(solo.App);
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(solo.App);
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("input.question")), Wait.Limit);
         Assert.Empty(cut.FindAll("p.draft-gone"));
@@ -166,7 +167,7 @@ public sealed class AskDraftGoneTests : IDisposable
         Assert.Equal(key, found.Key);
         Assert.Equal(RequestStatus.Draft, found.Status);
 
-        AskDraft form = AskDraft.From(found);
+        ProposeDraft form = ProposeDraft.From(found);
         form.Deciders.Add(solo.App.OwnId);
         Assert.Equal((key, null), solo.App.Send(form));
         Assert.Null(solo.App.FindDraft(key));
@@ -181,7 +182,7 @@ public sealed class AskDraftGoneTests : IDisposable
         VerdictApp alice = net.Open("Alice", 1);
         VerdictApp bob = net.Open("Bob", 2);
         Network.Introduce(alice, bob);
-        AskDraft form = new() { Question = "Which database?" };
+        ProposeDraft form = new() { Question = "Which database?" };
         form.Options[0].Title = "SQLite";
         form.Options[1].Title = "Postgres";
         form.Deciders.Add(bob.OwnId);
@@ -196,7 +197,7 @@ public sealed class AskDraftGoneTests : IDisposable
         Assert.Null(alice.FindDraft(key!));
     }
 
-    private static void AssertGoneEmptyForm(IRenderedComponent<AskPage> cut)
+    private static void AssertGoneEmptyForm(IRenderedComponent<ProposePage> cut)
     {
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.draft-gone")), Wait.Limit);
         IElement notice = cut.Find("p.draft-gone");
@@ -210,7 +211,7 @@ public sealed class AskDraftGoneTests : IDisposable
             cut.FindAll("input.option-title").Select(input => input.GetAttribute("value") ?? ""));
     }
 
-    private static IElement Me(IRenderedComponent<AskPage> cut, string ownId)
+    private static IElement Me(IRenderedComponent<ProposePage> cut, string ownId)
     {
         return cut.FindAll("li.person").Single(row => row.GetAttribute("data-id") == ownId);
     }

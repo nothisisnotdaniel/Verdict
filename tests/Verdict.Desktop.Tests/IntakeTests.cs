@@ -13,7 +13,7 @@ using Verdict.Identity;
 namespace Verdict.Desktop.Tests;
 
 /// <summary>Job 711: questions pushed from Context into <c>intake/</c> become drafts (AC-2), survive a restart
-/// (AC-3), are sent from the Ask form with their id and source (AC-4); refused files and folders (AC-5), ignored
+/// (AC-3), are sent from the Propose form with their id and source (AC-4); refused files and folders (AC-5), ignored
 /// names and the per-scan limit (AC-6), the intake loop (AC-7) and no listener in the sources (AC-9).</summary>
 public sealed class IntakeTests : IDisposable
 {
@@ -73,7 +73,7 @@ public sealed class IntakeTests : IDisposable
         Assert.Equal("q-12", draft.ContextKey);
     }
 
-    // AC-4: the Ask form sends the draft after adding an option and a decider: an Open request with the draft's id
+    // AC-4: the Propose form sends the draft after adding an option and a decider: an Open request with the draft's id
     // and source, no draft left, and the peer's request payload holds no source. A refused send (one option)
     // leaves the draft unchanged.
     [Fact]
@@ -97,7 +97,7 @@ public sealed class IntakeTests : IDisposable
         RequestView draft = Assert.Single(alice.Drafts);
         byte[] before = RequestRecords.ToBytes(StoredDraft(net.FolderOf("Alice")).Record);
 
-        AskDraft form = AskDraft.From(draft);
+        ProposeDraft form = ProposeDraft.From(draft);
         Assert.Equal(draft.Key, form.DraftKey);
         Assert.Equal(["SQLite", ""], form.Options.Select(option => option.Title));
         form.Options.RemoveAt(1);
@@ -155,7 +155,7 @@ public sealed class IntakeTests : IDisposable
         Assert.Empty(solo.App.Drafts);
         Assert.Empty(new RequestStore(solo.Folder).Load());
         Assert.Equal(VerdictApp.DraftUnknown, solo.App.DiscardDraft(key));
-        AskDraft form = new() { DraftKey = key, Question = "Q?" };
+        ProposeDraft form = new() { DraftKey = key, Question = "Q?" };
         Assert.Equal(VerdictApp.DraftUnknown, solo.App.Send(form).Error);
     }
 

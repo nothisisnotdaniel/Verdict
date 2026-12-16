@@ -7,7 +7,7 @@ using Verdict.Core.Intake;
 namespace Verdict.Desktop.Tests;
 
 /// <summary>Job 711 AC-8: the Drafts page lists a pushed draft with "From Context:" and its note, Discard removes it,
-/// Open fills the Ask form; the Request page shows the same line; pushed text renders cleaned, never as markup; the
+/// Open fills the Propose form; the Request page shows the same line; pushed text renders cleaned, never as markup; the
 /// Settings page shows intake refusals.</summary>
 public sealed class DraftsPageTests : IDisposable
 {

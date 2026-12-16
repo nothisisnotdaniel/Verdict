@@ -210,7 +210,7 @@ public enum NavPage
     Inbox,
     Sent,
     Drafts,
-    Ask,
+    Propose,
     Request,
     Peers,
     Settings,

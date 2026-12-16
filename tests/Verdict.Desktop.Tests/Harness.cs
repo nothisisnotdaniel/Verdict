@@ -236,10 +236,10 @@ internal sealed class Trio : IDisposable
 
     public VerdictApp C { get; }
 
-    /// <summary>The Ask form of A: B decides, C is consulted, consult then owner, option 2 recommended.</summary>
-    public AskDraft Draft()
+    /// <summary>The Propose form of A: B decides, C is consulted, consult then owner, option 2 recommended.</summary>
+    public ProposeDraft Draft()
     {
-        AskDraft draft = new()
+        ProposeDraft draft = new()
         {
             Question = "Which database?",
             Context = "We outgrow files.\nPick one.",

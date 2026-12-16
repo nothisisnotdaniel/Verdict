@@ -25,7 +25,7 @@ Verdict is closed. Core holds the file format (`Verdict.Core.Intake`); Context w
   control characters; key `[A-Za-z0-9._:-]{1,100}`), see [model.md](model.md).
 - `options`: 0 to 10 (`MaxOptions`); each `title` not blank; `pros` and `cons` at most 20 each (`MaxLines`), each
   not blank, at most 500 characters (`MaxLineLength`) and without control characters, so each stays one line when
-  the Ask form joins them.
+  the Propose form joins them.
 - At most 65536 bytes (`MaxFileBytes`).
 
 Anything else throws `IdentityException` "The pushed question is not valid.".
@@ -76,9 +76,9 @@ taken. Refusals raise `IntakeRefusedCount` (since start) and set `LastIntakeRefu
 both. `Start` runs the intake loop at once and then every `VerdictAppOptions.IntakeInterval` (5 s) on the clock,
 with or without a relay URL.
 
-The Drafts page lists drafts; Open fills the Ask form (`AskDraft.From`, texts cleaned with `SafeText`), and Send
-with `AskDraft.DraftKey` opens that draft in place (same id and source) instead of creating a request; Discard
-(`DiscardDraft`) removes it. When the Ask page is opened for a draft that has since been sent or discarded, or
+The Drafts page lists drafts; Open fills the Propose form (`ProposeDraft.From`, texts cleaned with `SafeText`), and Send
+with `ProposeDraft.DraftKey` opens that draft in place (same id and source) instead of creating a request; Discard
+(`DiscardDraft`) removes it. When the Propose page is opened for a draft that has since been sent or discarded, or
 the draft goes while the page shows it, the page says so in a status notice (`DraftGone`, `DraftGoneWhileOpen`)
 and Send starts a new request that is not linked to Context (docs/desktop.md). The source stays on this
 instance: the `request` message to peers has no source field.

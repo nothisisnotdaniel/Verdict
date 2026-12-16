@@ -149,7 +149,7 @@ internal sealed class RequestView
     /// the asker's reminder came (participant), or the reminder time has come (the asker as decider).</summary>
     public required bool ReminderDue { get; init; }
 
-    /// <summary>True when this instance asked the request, it is open and escalated: the asker decides.</summary>
+    /// <summary>True when this instance proposed the request, it is open and escalated: the asker decides.</summary>
     public required bool CanDecideAsAsker { get; init; }
 
     /// <summary>The Context note the request was pushed from (untrusted text), or null.</summary>
@@ -164,7 +164,7 @@ internal sealed class RequestView
     /// <summary>The decided rounds before the current one, oldest first.</summary>
     public required IReadOnlyList<PastRoundView> PastRounds { get; init; }
 
-    /// <summary>True when this instance asked the request and it is decided: the asker may reopen it.</summary>
+    /// <summary>True when this instance proposed the request and it is decided: the asker may reopen it.</summary>
     public required bool CanReopen { get; init; }
 
     /// <summary>When the request was decided, or null while it is not.</summary>
@@ -202,8 +202,8 @@ internal sealed class PastRoundView
     public required DateTimeOffset DecidedAt { get; init; }
 }
 
-/// <summary>What the Ask page sends: the form's fields as typed.</summary>
-internal sealed class AskDraft
+/// <summary>What the Propose page sends: the form's fields as typed.</summary>
+internal sealed class ProposeDraft
 {
     /// <summary>The key of the stored draft (a question pushed from Context) this form completes, or null for a new
     /// request.</summary>
@@ -229,20 +229,20 @@ internal sealed class AskDraft
 
     public DeadlineOutcome Outcome { get; set; } = DeadlineOutcome.CloseUndecided;
 
-    /// <summary>The key of the decided request (asked by this instance) this one supersedes, or null.</summary>
+    /// <summary>The key of the decided request (proposed by this instance) this one supersedes, or null.</summary>
     public string? Supersedes { get; set; }
 
     /// <summary>The round of <see cref="Supersedes"/> that was chosen; <see cref="VerdictApp.Send"/> refuses when
     /// that request is no longer decided in this round.</summary>
     public int SupersedesRound { get; set; }
 
-    /// <summary>The Ask form filled from a stored draft: its question, context, options (pros and cons one per line;
-    /// at least two rows, blank ones added), recommendation, people, rule and deadline. The texts are pushed, so
+    /// <summary>The Propose form filled from a stored draft: its question, context, options (pros and cons one per
+    /// line; at least two rows, blank ones added), recommendation, people, rule and deadline. The texts are pushed, so
     /// untrusted: they come cleaned (<see cref="SafeText"/>), and the form sends what it shows.</summary>
-    public static AskDraft From(RequestView draft)
+    public static ProposeDraft From(RequestView draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
-        AskDraft form = new()
+        ProposeDraft form = new()
         {
             DraftKey = draft.Key,
             Question = SafeText.Clean(draft.Question),
@@ -277,7 +277,7 @@ internal sealed class AskDraft
     }
 }
 
-/// <summary>One option on the Ask page; pros and cons one per line.</summary>
+/// <summary>One option on the Propose page; pros and cons one per line.</summary>
 internal sealed class OptionDraft
 {
     public string Title { get; set; } = "";

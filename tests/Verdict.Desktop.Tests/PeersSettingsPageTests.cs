@@ -246,7 +246,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         Network.Introduce(alice, bob);
         for (int i = 0; i < 2; i++)
         {
-            AskDraft draft = new() { Question = "<b>Which?</b>" };
+            ProposeDraft draft = new() { Question = "<b>Which?</b>" };
             draft.Options[0].Title = "One";
             draft.Options[1].Title = "Two";
             draft.Deciders.Add(alice.OwnId);
