@@ -34,7 +34,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   - `src/Verdict.Relay/`: the self-hosted mailbox relay (ASP.NET minimal API, SQLite, BouncyCastle Ed25519 in
     `Ed25519Verifier` only). `public partial class Program` for `WebApplicationFactory`. See docs/relay.md.
   - `src/Verdict.Desktop/`: the Photino.Blazor desktop app: `VerdictApp` (state, actions, inbound rules), the
-    pages, `SafeText` for every peer text. See docs/desktop.md.
+    pages, `SafeText` for every peer text, and the self-update (`StartupUpdate`, `VelopackUpdateSource`, the
+    only code besides `Program.cs` that names Velopack). See docs/desktop.md and docs/update.md.
   - `deploy/relay/`: Dockerfile, compose.yaml, systemd unit, launchd plist, Windows service script and the
     single-file publish profile (`SingleFile.pubxml`).
   - `tests/Verdict.Core.Tests/`: xUnit tests for Core (and the relay client, against the real relay in
@@ -83,3 +84,5 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [CI](docs/ci.md): the GitHub Actions workflow `ci.yml`: triggers, steps, limits and pinned actions.
 - [Release](docs/release.md): the `Release` workflow: develop prereleases and releases with desktop and relay builds,
   version, re-run and prune rules, pinned actions, attestations, unsigned macOS builds.
+- [Self-update](docs/update.md): the desktop app's updates from the GitHub releases (Velopack): the loop, the
+  update settings, channels, `update.log`, the trust model.

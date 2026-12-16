@@ -257,9 +257,20 @@ internal sealed class Solo : IDisposable
     private readonly TempFolder root = new();
     private readonly List<VerdictApp> apps = [];
     private readonly List<HttpClient> clients = [];
+    private readonly Func<UpdateChannel, IUpdateSource>? updateSources;
+    private readonly string? version;
 
     public Solo()
+        : this(null, null)
     {
+    }
+
+    /// <summary>An instance whose update loop uses <paramref name="updateSources"/> and reports
+    /// <paramref name="version"/> as the running version (job 716).</summary>
+    public Solo(Func<UpdateChannel, IUpdateSource>? updateSources, string? version)
+    {
+        this.updateSources = updateSources;
+        this.version = version;
         Clock = new FakeTimeProvider(Network.Start);
         Clock.SetLocalTimeZone(TimeZoneInfo.Utc);
         Folder = Path.Combine(root.Path, "data");
@@ -339,6 +350,8 @@ internal sealed class Solo : IDisposable
             Nonces = new FakeNonceSource(),
             Curve = Instances.Curve,
             Http = http,
+            UpdateSources = updateSources,
+            Version = version ?? UpdateChannels.CurrentVersion,
         });
         apps.Add(app);
         return app;

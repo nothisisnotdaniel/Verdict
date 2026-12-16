@@ -26,11 +26,13 @@ source. It is modelled on ControlRoom's `release.yml`, without signing.
    `tests-linux` (`ubuntu-24.04`): `dotnet restore --locked-mode --force`, `dotnet build --no-restore -warnaserror`,
    `dotnet test --no-build --blame-hang --blame-hang-timeout 120s`.
 4. `build-macos`, `build-windows`, `build-linux`: each needs only its own OS's tests job. Each uploads its files as
-   one artifact (`build-<os>`) and reports each file's SHA-256 as a job output.
+   one artifact (`build-<os>`) and reports each file's SHA-256 as a job output. `build-macos` and `build-windows`
+   also pack the self-update files (below) and report them as the `vpk_sha256` output.
 5. `release` (`ubuntu-24.04`): the only job with write permissions (`contents`, `id-token`, `attestations`). It
-   builds nothing: it downloads the artifacts, fails unless they hold exactly the six files below, each matching
-   the hash its build job reported (64 lowercase hex), writes `SHA256SUMS` (six lines), attests the six files with
-   `actions/attest-build-provenance` and runs `gh release create` with all seven files, `--target` the commit,
+   builds nothing: it downloads the artifacts, fails unless they hold exactly the six files below plus the reported
+   `vpk` files, with no name twice, each matching the hash its build job reported (64 lowercase hex), writes
+   `SHA256SUMS` (one line per file), attests every file `SHA256SUMS` lists with `actions/attest-build-provenance`
+   (`subject-checksums`) and runs `gh release create` with all of them and `SHA256SUMS`, `--target` the commit,
    title `v<version>` and `--prerelease` for a version with a `-`. Then it prunes (below).
 
 The hash check catches a file swapped or changed between jobs (the hashes travel as job outputs, apart from the
@@ -48,7 +50,8 @@ artifact store); it cannot catch a compromised build job, which reports its own 
 | `verdict-relay-<v>-win-x64.zip` | `build-windows` | `verdict-relay.exe` and `appsettings.json` |
 | `verdict-relay-<v>-linux-x64.tar.gz` | `build-linux` | relay executable and `appsettings.json` |
 | `verdict-relay-<v>-linux-arm64.tar.gz` | `build-linux` | the same, cross-built on the x64 runner |
-| `SHA256SUMS` | `release` | `sha256sum` lines of the six files above |
+| `VerdictDesktop-*`, `releases.<channel>.json`, ... | `build-macos`, `build-windows` | the self-update files `vpk` wrote (below) |
+| `SHA256SUMS` | `release` | `sha256sum` lines of the six files above and every `vpk` file |
 
 Each archive holds one top folder named like the archive (tarballs keep the relay's exec bit; the build checks it).
 Everything is built with `-p:Version=<v>`; the relay with
@@ -56,6 +59,18 @@ Everything is built with `-p:Version=<v>`; the relay with
 [relay.md](relay.md)). The desktop app (Photino.Blazor, [desktop.md](desktop.md)) ships as its publish output.
 `PublishProfileTests` loads every `deploy/**/*.pubxml` as XML, so a malformed profile (for example `--` inside an
 XML comment, MSB4024) fails the test suite rather than the release build.
+
+The self-update files ([update.md](update.md)): `build-macos` and `build-windows` install `vpk` with
+`dotnet tool install vpk --version 1.2.161 --tool-path vpk-tool`, the exact version of the `Velopack` package in
+`Verdict.Desktop.csproj` (`ReleaseWorkflowTests` compares them), check the downloaded package against the SHA-512
+nuget.org lists for that version (pinned in the step; a new version needs its new hash), and run `vpk pack --packId VerdictDesktop` on the
+desktop publish output with `--delta None`, no token and channel `<os>` for a release or `develop-<os>` for a version
+with a `-` (`os`: `osx`, `win`), so the two OSes' and develop's feeds never mix. `vpk` reads nothing from GitHub.
+`.github/scripts/vpk-files.sh` then moves every file `vpk` wrote into the upload and prints `<sha256>  <name>` for
+each; it fails, moving nothing, when `vpk` wrote nothing, an entry is not a regular file, a name has a character
+outside `A-Z a-z 0-9 . _ -`, or the name is already in the upload. Those lines are the job's `vpk_sha256` output.
+The exact file names come from `vpk`; the `release` job checks them, not a fixed list. `vpk` cannot run in
+`dotnet test`, so a develop run is the real check of the pack step.
 
 Each build job first restores `src/Verdict.Desktop` and `src/Verdict.Relay` (only the relay on Linux) with
 `--locked-mode --force`, then publishes with `--no-restore`. `<RuntimeIdentifiers>` in `Verdict.Desktop.csproj`

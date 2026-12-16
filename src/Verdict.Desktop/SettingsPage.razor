@@ -1,5 +1,7 @@
-@* The own name and the relay URL, the count of dropped inbound blobs with the last fixed reason, and the count of
-   refused intake files with the last fixed reason (docs/desktop.md, docs/intake.md). *@
+@* The own name and the relay URL, the count of dropped inbound blobs with the last fixed reason, the count of
+   refused intake files with the last fixed reason, and the update settings with the version and the last update
+   outcome (docs/desktop.md, docs/intake.md, docs/update.md). *@
+@using Verdict.Identity
 @inherits LiveComponent
 
 <h1>Settings</h1>
@@ -26,8 +28,40 @@
         <p class="last-intake-refusal">@lastIntakeRefusal</p>
     }
 </section>
+<section class="updates">
+    <h2>Updates</h2>
+    <label><input type="checkbox" class="update-enabled" @bind="updateEnabled" /> Update automatically</label>
+    <label>Channel
+        <select class="update-channel" @bind="updateChannel">
+            <option value="">Same as this build (@UpdateChannels.Label(App.BuildChannel))</option>
+            <option value="@UpdateSettings.Release">Releases</option>
+            <option value="@UpdateSettings.Develop">Develop prereleases</option>
+        </select>
+    </label>
+    <label>Check every
+        <select class="update-interval" @bind="updateInterval">
+            @foreach ((int hours, string label) in Intervals())
+            {
+                <option value="@hours.ToString(CultureInfo.InvariantCulture)">@label</option>
+            }
+        </select>
+    </label>
+    <button class="update-save" @onclick="SaveUpdates">Save</button>
+    @if (updateMessage is not null)
+    {
+        <p class="update-message @(updateSaved ? "note" : "error")"
+           role="@(updateSaved ? "status" : "alert")">@updateMessage</p>
+    }
+    <p class="app-version">Version @App.ShownVersion</p>
+    <p class="update-last" role="status">@lastUpdate</p>
+</section>
 
 @code {
+    private static readonly (int Hours, string Label)[] Choices =
+    [
+        (1, "1 hour"), (6, "6 hours"), (12, "12 hours"), (24, "1 day"), (168, "7 days"),
+    ];
+
     private string name = "";
     private string relayUrl = "";
     private string? message;
@@ -36,12 +70,28 @@
     private string? lastRefusal;
     private int intakeRefusedCount;
     private string? lastIntakeRefusal;
+    private bool updateEnabled;
+    private string updateChannel = "";
+    private string updateInterval = "";
+    private string? updateMessage;
+    private bool updateSaved;
+    private string lastUpdate = "";
 
     protected override void OnInitialized()
     {
         base.OnInitialized();
         name = App.OwnName;
         relayUrl = App.RelayUrl ?? "";
+        UpdateSettings updates = App.Updates;
+        updateEnabled = updates.Enabled;
+        updateChannel = updates.Channel ?? "";
+        updateInterval = updates.IntervalHours.ToString(CultureInfo.InvariantCulture);
+        App.UpdateStatus.Changed += RefreshLater;
+    }
+
+    protected override void OnDisposing()
+    {
+        App.UpdateStatus.Changed -= RefreshLater;
     }
 
     protected override void Refresh()
@@ -50,6 +100,35 @@
         lastRefusal = App.LastRefusal;
         intakeRefusedCount = App.IntakeRefusedCount;
         lastIntakeRefusal = App.LastIntakeRefusal;
+        UpdateOutcome? last = App.UpdateStatus.Last;
+        lastUpdate = last is null
+            ? "No update check yet."
+            : "Last check " + Shown.Time(last.Utc, App.Time) + ": " + last.Text;
+    }
+
+    /// <summary>The fixed choices, plus the saved interval when the file holds another one.</summary>
+    private IEnumerable<(int Hours, string Label)> Intervals()
+    {
+        int saved = App.Updates.IntervalHours;
+        if (Choices.All(choice => choice.Hours != saved))
+        {
+            yield return (saved, saved.ToString(CultureInfo.InvariantCulture) + " hours");
+        }
+
+        foreach ((int Hours, string Label) choice in Choices)
+        {
+            yield return choice;
+        }
+    }
+
+    private void SaveUpdates()
+    {
+        int hours = int.TryParse(updateInterval, NumberStyles.None, CultureInfo.InvariantCulture, out int parsed)
+            ? parsed
+            : 0;
+        string? error = App.SaveUpdateSettings(updateEnabled, UpdateChannels.FromSetting(updateChannel), hours);
+        updateSaved = error is null;
+        updateMessage = error ?? "Saved.";
     }
 
     private void Save()

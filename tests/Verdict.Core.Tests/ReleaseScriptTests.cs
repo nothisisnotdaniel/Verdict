@@ -165,6 +165,70 @@ public sealed class ReleaseScriptTests : IDisposable
         Assert.NotEqual(0, result.ExitCode);
     }
 
+    // vpk-files.sh (job 716, AC-11 and AC-12: the self-update files vpk wrote, moved and reported)
+
+    [UnixFact]
+    public void VpkFilesMovesEveryFileAndPrintsItsHash()
+    {
+        string output = Folder("vpk-out");
+        string dist = Folder("dist");
+        File.WriteAllText(Path.Combine(output, "VerdictDesktop-1.0.0-full.nupkg"), "a\n");
+        File.WriteAllText(Path.Combine(output, "releases.osx.json"), "b\n");
+
+        Result result = Script("vpk-files.sh", [output, dist], "");
+
+        Assert.Equal(0, result.ExitCode);
+        string[] lines = result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, lines.Length);
+        Assert.Contains(
+            "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7  VerdictDesktop-1.0.0-full.nupkg",
+            lines);
+        Assert.Contains("0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f  releases.osx.json", lines);
+        Assert.Empty(Directory.GetFileSystemEntries(output));
+        Assert.True(File.Exists(Path.Combine(dist, "releases.osx.json")));
+        Assert.True(File.Exists(Path.Combine(dist, "VerdictDesktop-1.0.0-full.nupkg")));
+    }
+
+    [UnixTheory]
+    [InlineData("bad name.nupkg")]
+    [InlineData("bad$name.json")]
+    [InlineData("b\u00e4d.json")]
+    public void VpkFilesRefusesANameOutsideTheSafeSetAndMovesNothing(string name)
+    {
+        string output = Folder("vpk-out");
+        string dist = Folder("dist");
+        File.WriteAllText(Path.Combine(output, "good.json"), "a\n");
+        File.WriteAllText(Path.Combine(output, name), "b\n");
+
+        Result result = Script("vpk-files.sh", [output, dist], "");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal("", result.Stdout);
+        Assert.Empty(Directory.GetFileSystemEntries(dist));
+    }
+
+    [UnixFact]
+    public void VpkFilesRefusesAnEmptyOutputALinkAndANameAlreadyUploaded()
+    {
+        string dist = Folder("dist");
+        Assert.Equal(1, Script("vpk-files.sh", [Folder("empty"), dist], "").ExitCode);
+        Assert.Equal(1, Script("vpk-files.sh", [Path.Combine(temp.FullName, "missing"), dist], "").ExitCode);
+
+        string linked = Folder("linked");
+        File.WriteAllText(Path.Combine(temp.FullName, "target.json"), "x\n");
+        File.CreateSymbolicLink(Path.Combine(linked, "releases.osx.json"), Path.Combine(temp.FullName, "target.json"));
+        Assert.Equal(1, Script("vpk-files.sh", [linked, dist], "").ExitCode);
+
+        string twice = Folder("twice");
+        File.WriteAllText(Path.Combine(twice, "releases.osx.json"), "new\n");
+        File.WriteAllText(Path.Combine(dist, "releases.osx.json"), "old\n");
+        Result result = Script("vpk-files.sh", [twice, dist], "");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal("", result.Stdout);
+        Assert.Equal("old\n", File.ReadAllText(Path.Combine(dist, "releases.osx.json")));
+    }
+
     // ci_changes.py (AC-2)
 
     [UnixFact]
@@ -340,6 +404,11 @@ public sealed class ReleaseScriptTests : IDisposable
             });
         exitCode = result.ExitCode;
         return File.ReadAllText(output);
+    }
+
+    private string Folder(string name)
+    {
+        return Directory.CreateDirectory(Path.Combine(temp.FullName, name)).FullName;
     }
 
     private string Repo()

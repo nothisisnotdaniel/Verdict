@@ -32,6 +32,12 @@ internal sealed class VerdictAppOptions
 
     /// <summary>How often the intake loop runs <see cref="VerdictApp.TakeIntake"/>.</summary>
     public TimeSpan IntakeInterval { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Makes the update source of a channel (docs/update.md); null: no update loop runs.</summary>
+    public Func<UpdateChannel, IUpdateSource>? UpdateSources { get; init; }
+
+    /// <summary>The running version: the build's channel and the version the pages and the update log show.</summary>
+    public string Version { get; init; } = UpdateChannels.CurrentVersion;
 }
 
 /// <summary>
@@ -65,6 +71,7 @@ internal sealed class VerdictApp : IDisposable
     public const string ReminderNotOpen = "The reminder is for a request that is not open.";
     public const string ReminderTaken = "The reminder was already taken.";
     public const string DraftUnknown = "The draft is not known.";
+    public const string UpdateIntervalRefused = "The update interval must be between 1 hour and 7 days.";
 
     /// <summary>The name used for the own key in the peer book until the user sets one.</summary>
     private const string UnsetName = "Verdict";
@@ -88,6 +95,9 @@ internal sealed class VerdictApp : IDisposable
     private readonly RequestStore requestStore;
     private readonly FileOutboxStore outbox;
     private readonly IntakeFolder intake;
+    private readonly string version;
+    private readonly UpdateStatus updateStatus = new();
+    private readonly StartupUpdate? updater;
     private VerdictSettings settings;
     private PeerBook book;
     private List<StoredRequest> requests;
@@ -97,6 +107,7 @@ internal sealed class VerdictApp : IDisposable
     private CancellationTokenSource? loops;
     private Task? deadlineLoop;
     private Task? intakeLoop;
+    private Task? updateLoop;
     private bool started;
     private int refusedCount;
     private string? lastRefusal;
@@ -138,6 +149,12 @@ internal sealed class VerdictApp : IDisposable
 
         outbox = new FileOutboxStore(options.Folder);
         intake = new IntakeFolder(options.Folder);
+        version = options.Version;
+        if (options.UpdateSources is { } sources)
+        {
+            UpdateLog log = new(options.Folder);
+            updater = new StartupUpdate(sources, () => Updates, updateStatus, log.Write, time, version);
+        }
     }
 
     /// <summary>Raised after any change of state (on any thread).</summary>
@@ -170,6 +187,30 @@ internal sealed class VerdictApp : IDisposable
             }
         }
     }
+
+    /// <summary>The update settings (docs/update.md).</summary>
+    public UpdateSettings Updates
+    {
+        get
+        {
+            lock (gate)
+            {
+                return settings.Updates;
+            }
+        }
+    }
+
+    /// <summary>The last update outcome of this run; raises its own <see cref="UpdateStatus.Changed"/>.</summary>
+    public UpdateStatus UpdateStatus => updateStatus;
+
+    /// <summary>The update loop, or null when the options gave no update source.</summary>
+    internal StartupUpdate? Updater => updater;
+
+    /// <summary>The running version as the pages show it.</summary>
+    public string ShownVersion => UpdateChannels.ShownVersion(version);
+
+    /// <summary>The channel of the running build (what a null channel setting follows).</summary>
+    public UpdateChannel BuildChannel => UpdateChannels.OfBuild(version);
 
     /// <summary>The own peer card, or null until a name is set.</summary>
     public string? OwnCard
@@ -300,7 +341,7 @@ internal sealed class VerdictApp : IDisposable
         bool restart;
         lock (gate)
         {
-            VerdictSettings next = new(name, url);
+            VerdictSettings next = new(name, url, settings.Updates);
             try
             {
                 settingsStore.Save(next);
@@ -321,6 +362,47 @@ internal sealed class VerdictApp : IDisposable
         }
 
         RaiseChanged();
+        return null;
+    }
+
+    /// <summary>Saves the update settings (docs/update.md). Refuses an interval outside 1 to 168 hours
+    /// (<see cref="UpdateIntervalRefused"/>) and changes nothing then. A change ends the update loop's wait, so it
+    /// reads the new values at once; the same values change nothing.</summary>
+    public string? SaveUpdateSettings(bool enabled, UpdateChannel? channel, int intervalHours)
+    {
+        string? text = UpdateChannels.ToSetting(channel);
+        if (!UpdateSettings.IsValid(text, intervalHours))
+        {
+            return UpdateIntervalRefused;
+        }
+
+        UpdateSettings updates = new(enabled, text, intervalHours);
+        bool changed;
+        lock (gate)
+        {
+            changed = !settings.Updates.SameAs(updates);
+            if (changed)
+            {
+                VerdictSettings next = new(settings.Name, settings.RelayUrl, updates);
+                try
+                {
+                    settingsStore.Save(next);
+                }
+                catch (Exception error) when (IsStoreError(error))
+                {
+                    return SaveFailed;
+                }
+
+                settings = next;
+            }
+        }
+
+        if (changed)
+        {
+            updater?.SettingsChanged();
+            RaiseChanged();
+        }
+
         return null;
     }
 
@@ -840,8 +922,9 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>Starts the deadline loop (<see cref="CheckDeadlines"/> now and every deadline interval) and the
-    /// intake loop (<see cref="TakeIntake"/> now and every intake interval), both with or without a relay, and
+    /// <summary>Starts the deadline loop (<see cref="CheckDeadlines"/> now and every deadline interval), the
+    /// intake loop (<see cref="TakeIntake"/> now and every intake interval) and the update loop
+    /// (<see cref="StartupUpdate"/>, when the options gave a source), all with or without a relay, and
     /// <see cref="RelayPoller.RunAsync"/> in the background once settings name a relay URL (now, or when
     /// <see cref="SaveSettings"/> sets one later); a later relay URL change restarts the poller.</summary>
     public void Start()
@@ -860,6 +943,7 @@ internal sealed class VerdictApp : IDisposable
                     () => RunLoopAsync(firstDeadline, deadlineInterval, CheckDeadlines, stop), CancellationToken.None);
                 intakeLoop = Task.Run(
                     () => RunLoopAsync(firstIntake, intakeInterval, () => TakeIntake(), stop), CancellationToken.None);
+                updateLoop = updater?.Start(stop);
             }
 
             if (running is not null)
@@ -879,7 +963,7 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>Stops polling, the deadline loop and the intake loop until the next <see cref="Start"/>.</summary>
+    /// <summary>Stops polling, the deadline, intake and update loops until the next <see cref="Start"/>.</summary>
     public void Stop()
     {
         CancellationTokenSource? stopping;
@@ -888,10 +972,11 @@ internal sealed class VerdictApp : IDisposable
         {
             started = false;
             stopping = loops;
-            stopped = new[] { deadlineLoop, intakeLoop }.OfType<Task>().ToArray();
+            stopped = new[] { deadlineLoop, intakeLoop, updateLoop }.OfType<Task>().ToArray();
             loops = null;
             deadlineLoop = null;
             intakeLoop = null;
+            updateLoop = null;
         }
 
         StopLoop();

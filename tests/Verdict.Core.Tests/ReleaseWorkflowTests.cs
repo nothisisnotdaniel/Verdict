@@ -303,7 +303,7 @@ public sealed class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void ReleaseBuildsNothingAndChecksTheSixFilesAgainstTheReportedHashes()
+    public void ReleaseBuildsNothingAndChecksTheSixFilesAndTheVpkFilesAgainstTheReportedHashes()
     {
         string release = Jobs(Text())["release"];
 
@@ -319,7 +319,8 @@ public sealed class ReleaseWorkflowTests
 
         string check = Step(release, "Check the downloaded files");
         Has("COUNT=$(find dist -mindepth 1 | wc -l)", check);
-        Has("if [ \"$COUNT\" -ne 6 ]; then", check);
+        Has("EXPECTED=$((6 + $(wc -l < \"$VPK\")))", check);
+        Has("if [ \"$COUNT\" -ne \"$EXPECTED\" ]; then", check);
         Has("'' | *[!0-9a-f]*)", check);
         Has("if [ \"${#HASH}\" -ne 64 ]; then", check);
         Has("if [ \"${ACTUAL%% *}\" != \"$HASH\" ]; then", check);
@@ -349,22 +350,13 @@ public sealed class ReleaseWorkflowTests
             Has("\"" + file + "\"", sums);
         }
 
-        Has("> SHA256SUMS", sums);
-        Has("if [ \"$(wc -l < SHA256SUMS)\" -ne 6 ]; then", sums);
+        Has("sha256sum \"$@\" > SHA256SUMS", sums);
+        Has("if [ \"$(wc -l < SHA256SUMS)\" -ne \"$#\" ]; then", sums);
 
         string attest = Step(release, "Attest build provenance");
         Has("uses: actions/attest-build-provenance@", attest);
-        foreach (string file in ReleaseFiles)
-        {
-            string expression = file.Replace(
-                "$RELEASE_VERSION",
-                "${{ env.RELEASE_VERSION }}",
-                StringComparison.Ordinal);
-            string subject = "            dist/" + expression + "\n";
-            Has(subject, attest);
-        }
-
-        Assert.Equal(6, Regex.Matches(attest, @"^            dist/", RegexOptions.Multiline).Count);
+        Has("          subject-checksums: dist/SHA256SUMS\n", attest);
+        HasNot("subject-path", attest);
 
         string create = Step(release, "Create the GitHub release");
         Has("gh release create \"v$RELEASE_VERSION\" \\\n", create);
@@ -468,6 +460,134 @@ public sealed class ReleaseWorkflowTests
         {
             Assert.Matches(new Regex(@"\n    timeout-minutes: \d+\n"), job.Value);
         }
+    }
+
+    /// <summary>The SHA-512 nuget.org lists for vpk 1.2.161 (catalog packageHash, as hex).</summary>
+    private const string VpkSha512 =
+        "359f48f056f0973e1b1cf971bd67862b1dd35c21147f801d3c78541e2769a603"
+        + "3708a56dd5b1801c7add0630a36344b5ba892997ad2f03cf3dc00ccedbf8b19b";
+
+    // Job 716 (AC-11): vpk at the Velopack package's exact version, one pack per desktop build, no token, no delta.
+    [Fact]
+    public void VpkIsInstalledAtTheVelopackPackageVersion()
+    {
+        string csproj = RepoFiles.ReadText("src", "Verdict.Desktop", "Verdict.Desktop.csproj");
+        Match package = Regex.Match(csproj, "<PackageReference Include=\"Velopack\" Version=\"([^\"]+)\" />");
+        Assert.True(package.Success, "Verdict.Desktop.csproj has no Velopack package");
+        string version = package.Groups[1].Value;
+        Assert.Matches(new Regex(@"^\d+\.\d+\.\d+$"), version);
+
+        Dictionary<string, string> jobs = Jobs(Text());
+        (string Job, string Tool)[] installs = [("build-macos", "shasum -a 512"), ("build-windows", "sha512sum")];
+        foreach ((string name, string tool) in installs)
+        {
+            string install = Step(jobs[name], "Install vpk");
+            Has("          dotnet tool install vpk --version " + version + " --tool-path vpk-tool\n", install);
+            Has("          VPK_SHA512: " + VpkSha512 + "\n", install);
+            Has(
+                "          SUM=$(" + tool + " vpk-tool/.store/vpk/" + version + "/vpk/" + version + "/vpk."
+                + version + ".nupkg)\n",
+                install);
+            Has("          if [ \"${SUM%% *}\" != \"$VPK_SHA512\" ]; then\n", install);
+            Assert.True(
+                install.IndexOf("SUM=$(", StringComparison.Ordinal)
+                < install.IndexOf("exit 1", StringComparison.Ordinal),
+                name + ": the hash is checked in the install step, before vpk runs");
+        }
+
+        Assert.Equal(2, Regex.Matches(Text(), "dotnet tool install").Count);
+        HasNot("vpk", jobs["build-linux"]);
+    }
+
+    [Theory]
+    [InlineData("build-macos", "osx", "\"$RUNNER_TEMP/pack/verdict-$RELEASE_VERSION-osx-arm64\"", "Verdict.Desktop",
+        "osx-arm64")]
+    [InlineData("build-windows", "win", "\"pack/verdict-$RELEASE_VERSION-win-x64\"", "Verdict.Desktop.exe",
+        "win-x64")]
+    public void BuildJobPacksTheUpdateOnItsChannelWithoutTokenOrDelta(
+        string name, string os, string packDir, string mainExe, string runtime)
+    {
+        string job = Jobs(Text())[name];
+        string pack = Step(job, "Pack the update");
+
+        Has("          CHANNEL=\"" + os + "\"\n", pack);
+        Has("            *-*) CHANNEL=\"develop-" + os + "\" ;;\n", pack);
+        Has(
+            "vpk-tool/vpk pack --packId VerdictDesktop --packVersion \"$RELEASE_VERSION\" --packDir " + packDir
+            + " --mainExe " + mainExe + " --packTitle Verdict --runtime " + runtime
+            + " --channel \"$CHANNEL\" --delta None --outputDir vpk-out\n",
+            pack);
+        Assert.Single(Regex.Matches(job, "vpk-tool/vpk pack "));
+        HasNot("--token", job);
+        HasNot("GH_TOKEN", job);
+        HasNot("github.token", job);
+
+        // The pack comes after the publish it packs, and before the hash step that moves its files into dist/.
+        int publish = job.IndexOf("dotnet publish src/Verdict.Desktop", StringComparison.Ordinal);
+        int packAt = job.IndexOf("      - name: Pack the update\n", StringComparison.Ordinal);
+        int hashAt = job.IndexOf("      - name: Hash the files\n", StringComparison.Ordinal);
+        Assert.True(publish >= 0 && publish < packAt && packAt < hashAt, name + ": publish, pack, hash in order");
+
+        Has("\n      vpk_sha256: ${{ steps.hash.outputs.vpk_sha256 }}\n", job);
+        string hash = Step(job, "Hash the files");
+        Has("VPK=$(sh .github/scripts/vpk-files.sh vpk-out dist)\n", hash);
+        Has("echo \"vpk_sha256<<VPK_FILES_END\"\n", hash);
+        Has("printf '%s\\n' \"$VPK\"\n", hash);
+        Has("echo \"VPK_FILES_END\"\n", hash);
+        Has("} >> \"$GITHUB_OUTPUT\"", hash);
+    }
+
+    [Fact]
+    public void VpkFilesScriptRefusesNamesOutsideTheSafeSet()
+    {
+        string script = RepoFiles.ReadText(".github", "scripts", "vpk-files.sh");
+
+        Has("export LC_ALL=C\n", script);
+        Has("'' | *[!A-Za-z0-9._-]*) fail ", script);
+        Has("printf '%s  %s\\n' \"$HASH\" \"$NAME\"", script);
+        HasNot("GH_TOKEN", script);
+    }
+
+    // Job 716 (AC-12): the release job checks, sums, attests and uploads the vpk files with the six.
+    [Fact]
+    public void ReleaseChecksSumsAttestsAndUploadsTheVpkFiles()
+    {
+        string release = Jobs(Text())["release"];
+
+        string check = Step(release, "Check the downloaded files");
+        Has("MACOS_VPK_SHA256: ${{ needs.build-macos.outputs.vpk_sha256 }}", check);
+        Has("WINDOWS_VPK_SHA256: ${{ needs.build-windows.outputs.vpk_sha256 }}", check);
+        Has("VPK=\"$RUNNER_TEMP/vpk-files\"", check);
+        Has("for LIST in \"$MACOS_VPK_SHA256\" \"$WINDOWS_VPK_SHA256\"; do", check);
+        Has("if [ -z \"$LIST\" ]; then", check);
+        Has("if LC_ALL=C grep -Evx '[0-9a-f]{64}  [A-Za-z0-9._-]+' \"$VPK\" > /dev/null; then", check);
+        Has("cut -c67- \"$VPK\"", check);
+        Has("| LC_ALL=C sort | uniq -d)", check);
+        Has("if [ -n \"$TWICE\" ]; then", check);
+        foreach (string file in ReleaseFiles)
+        {
+            Has("\"" + file.Replace("$RELEASE_VERSION", "$V", StringComparison.Ordinal) + "\"", check);
+        }
+
+        Has("SHA256SUMS\n", check);
+        Has(
+            "while read -r HASH NAME; do\n            check \"$NAME\" \"$HASH\"\n          done < \"$VPK\"\n",
+            check);
+        int count = check.IndexOf("if [ \"$COUNT\" -ne \"$EXPECTED\" ]; then", StringComparison.Ordinal);
+        int twice = check.IndexOf("if [ -n \"$TWICE\" ]; then", StringComparison.Ordinal);
+        Assert.True(twice >= 0 && twice < count, "the name check comes before the count check");
+
+        string sums = Step(release, "Checksums");
+        Has(
+            "while read -r HASH NAME; do\n            set -- \"$@\" \"$NAME\"\n"
+            + "          done < \"$RUNNER_TEMP/vpk-files\"\n",
+            sums);
+
+        string create = Step(release, "Create the GitHub release");
+        Has(
+            "while read -r HASH NAME; do\n            set -- \"$@\" \"dist/$NAME\"\n"
+            + "          done < \"$RUNNER_TEMP/vpk-files\"\n          gh release create",
+            create);
     }
 
     [Fact]
