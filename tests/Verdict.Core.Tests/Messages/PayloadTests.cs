@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Verdict.Core.Identity;
@@ -217,6 +218,71 @@ public sealed class PayloadTests
         Refused(UpdateMessages.Error, () => UpdateMessages.Read(payload));
     }
 
+    // Job 709 AC-12 (amended): "deadline" is always present, a time string or null; anything else is refused.
+    [Theory]
+    [InlineData(",\"deadline\":null", "")]
+    [InlineData("\"deadline\":null", "\"deadline\":5")]
+    [InlineData("\"deadline\":null", "\"deadline\":false")]
+    [InlineData("\"deadline\":null", "\"deadline\":{}")]
+    [InlineData("\"deadline\":null", "\"deadline\":[]")]
+    [InlineData("\"deadline\":null", "\"deadline\":\"tomorrow\"")]
+    [InlineData("\"deadline\":null", "\"deadline\":\"\"")]
+    [InlineData("\"deadline\":null", "\"deadline\":null,\"deadline\":null")]
+    public void Update_Deadline_Refused(string valid, string broken)
+    {
+        DecisionRequest open = Requests.Open(clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve]);
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(open, 2));
+        Assert.Contains(valid, json, StringComparison.Ordinal);
+        byte[] payload = Encoding.UTF8.GetBytes(ReplaceFirst(json, valid, broken));
+
+        Refused(UpdateMessages.Error, () => UpdateMessages.Read(payload));
+    }
+
+    // Job 709 AC-12 (amended): the update's deadline is written as the request payload's is, and replaces the
+    // copy's deadline also within the same round (a new time, or null for none).
+    [Fact]
+    public void Update_SameRound_ReplacesDeadline()
+    {
+        DateTimeOffset first = Requests.Start.AddDays(1);
+        DateTimeOffset later = Requests.Start.AddDays(2);
+        DecisionRequest asker = Requests.Open(
+            clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve], first);
+        DecisionRequest copy = RequestMessages.Read(Requests.Asker, RequestMessages.Payload(asker), clock);
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(asker, 2));
+        string written = DeadlineJson(first);
+        Assert.Contains(written, json, StringComparison.Ordinal);
+        Assert.Contains(written, Encoding.UTF8.GetString(RequestMessages.Payload(asker)), StringComparison.Ordinal);
+
+        string moved = ReplaceFirst(json, written, DeadlineJson(later));
+        DecisionRequest applied = UpdateMessages.Read(Encoding.UTF8.GetBytes(moved)).ApplyTo(copy, clock);
+        string removed = ReplaceFirst(json, written, "\"deadline\":null");
+        DecisionRequest cleared = UpdateMessages.Read(Encoding.UTF8.GetBytes(removed)).ApplyTo(applied, clock);
+
+        Assert.Equal((1, later), (applied.Round, applied.Deadline));
+        Assert.Equal((1, (DateTimeOffset?)null), (cleared.Round, cleared.Deadline));
+        Assert.Equal(first, copy.Deadline);
+    }
+
+    // Job 709 AC-12 (amended): a deadline that the update's escalation does not fit (escalated before it) is
+    // refused by FromRecord and leaves the copy unchanged.
+    [Fact]
+    public void Update_DeadlineAfterEscalation_Refused()
+    {
+        DecisionRequest asker = AskerDecided();
+        DecisionRequest copy = RequestMessages.Read(Requests.Asker, RequestMessages.Payload(Escalating()), clock);
+        string before = Requests.Snapshot(copy);
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(asker, 4));
+        string written = DeadlineJson(Requests.Start.AddHours(1));
+        Assert.Contains(written, json, StringComparison.Ordinal);
+        string later = ReplaceFirst(json, written, DeadlineJson(Requests.Start.AddHours(2)));
+        UpdatePayload update = UpdateMessages.Read(Encoding.UTF8.GetBytes(later));
+
+        DecisionException error = Assert.Throws<DecisionException>(() => update.ApplyTo(copy, clock));
+
+        Assert.Equal("The request record is not valid.", error.Message);
+        Assert.Equal(before, Requests.Snapshot(copy));
+    }
+
     // Job 708 AC-4: a record with escalation and an asker decision round-trips through JSON.
     [Fact]
     public void Record_EscalatedDecidedByAsker_RoundTrips()
@@ -352,6 +418,12 @@ public sealed class PayloadTests
         request.CheckDeadline(Requests.Start.AddHours(1));
         request.DecideAsAsker(Requests.Asker, "b");
         return request;
+    }
+
+    /// <summary>The update's "deadline" property as the writer gives it (a JSON-escaped round-trip time).</summary>
+    private static string DeadlineJson(DateTimeOffset deadline)
+    {
+        return "\"deadline\":" + JsonSerializer.Serialize(deadline.ToString("O", CultureInfo.InvariantCulture));
     }
 
     private static void Refused(string expected, Action read)

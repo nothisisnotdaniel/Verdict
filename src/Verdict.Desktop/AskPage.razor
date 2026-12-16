@@ -73,7 +73,7 @@
         <option value="">None</option>
         @foreach (RequestView decided in decidedRequests)
         {
-            <option value="@SupersedesValue(decided)">@SafeText.OneLine(decided.Question)</option>
+            <option value="@SupersedesValue(decided)">@SupersedesText(decided)</option>
         }
     </select>
 </label>
@@ -104,6 +104,14 @@
     private static string SupersedesValue(RequestView request)
     {
         return request.Round.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + request.Key;
+    }
+
+    /// <summary>"question (round N: decided option)", so two decided requests with the same question differ.</summary>
+    private static string SupersedesText(RequestView request)
+    {
+        return SafeText.OneLine(request.Question) + " (round "
+            + request.Round.ToString(System.Globalization.CultureInfo.InvariantCulture) + ": "
+            + SafeText.OneLine(request.DecidedTitle ?? string.Empty) + ")";
     }
 
     private static void Toggle(List<string> list, string id, ChangeEventArgs change)

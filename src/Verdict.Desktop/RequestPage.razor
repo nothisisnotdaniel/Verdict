@@ -14,6 +14,10 @@ else
         <button class="back" @onclick="() => OnBack.InvokeAsync()">Back</button>
         <h1 class="question">@SafeText.Clean(view.Question)</h1>
         <p class="asker line" title="@SafeText.OneLine(view.AskerName)">Asked by @SafeText.OneLine(view.AskerName)</p>
+        @if (view.Round >= 2)
+        {
+            <p class="round">Round @view.Round</p>
+        }
         <p class="status">@Shown.Status(view)</p>
         <p class="rule">@Shown.Rule(view.Rule)</p>
         @if (view.Deadline is { } due)
@@ -55,7 +59,7 @@ else
             <ul class="past-rounds">
                 @foreach (PastRoundView past in view.PastRounds)
                 {
-                    <li class="past-round line" title="@SafeText.OneLine(past.Title)">@PastLine(past)</li>
+                    <li class="past-round line">@PastLine(past)</li>
                 }
             </ul>
         }

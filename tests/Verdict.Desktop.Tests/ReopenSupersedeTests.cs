@@ -91,11 +91,13 @@ public sealed class ReopenSupersedeTests : IDisposable
         Assert.Empty(bobPage.FindAll("button.reopen"));
         Assert.Empty(carolPage.FindAll("button.reopen"));
         Assert.Empty(cut.FindAll("li.past-round"));
+        Assert.Empty(cut.FindAll("p.round"));
 
         cut.Find("input.reopen-deadline").Change("2026-03-20T12:00");
         cut.Find("button.reopen").Click();
 
         cut.WaitForAssertion(() => Assert.Equal("Open", cut.Find("p.status").TextContent), Wait.Limit);
+        Assert.Equal("Round 2", cut.Find("p.round").TextContent);
         Assert.Empty(cut.FindAll("button.reopen"));
         Assert.Empty(cut.FindAll(".reopen-error"));
         Assert.Equal(
@@ -106,6 +108,7 @@ public sealed class ReopenSupersedeTests : IDisposable
         await Network.PollAsync(trio.A, trio.B);
         bobPage.WaitForAssertion(() => Assert.Equal("Open", bobPage.Find("p.status").TextContent), Wait.Limit);
         Assert.StartsWith("Round 1: SQLite, ", bobPage.Find("li.past-round").TextContent, StringComparison.Ordinal);
+        Assert.Equal("Round 2", bobPage.Find("p.round").TextContent);
         Assert.Empty(bobPage.FindAll("button.reopen"));
     }
 
@@ -142,7 +145,9 @@ public sealed class ReopenSupersedeTests : IDisposable
         Assert.Equal((RequestStatus.Decided, 2), (trio.A.Find(decided)!.Status, trio.A.Find(decided)!.Round));
         IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A);
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("select.supersedes option").Count), Wait.Limit);
-        Assert.Equal(["None", "Which database?"], cut.FindAll("select.supersedes option").Select(o => o.TextContent));
+        Assert.Equal(
+            ["None", "Which database? (round 2: Postgres)"],
+            cut.FindAll("select.supersedes option").Select(o => o.TextContent));
         Assert.NotNull(open);
 
         Fill(cut);
@@ -164,6 +169,7 @@ public sealed class ReopenSupersedeTests : IDisposable
         string decided = await DecidedAsync(hours: 72);
         IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A);
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("select.supersedes option").Count), Wait.Limit);
+        Assert.Equal("Which database? (round 1: SQLite)", cut.FindAll("select.supersedes option")[1].TextContent);
         Fill(cut);
         cut.Find("select.supersedes").Change(cut.FindAll("select.supersedes option")[1].GetAttribute("value"));
         Assert.Null(trio.A.Reopen(decided, null));

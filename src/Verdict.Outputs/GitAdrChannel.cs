@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Win32.SafeHandles;
 using Verdict.Core.Outputs;
 
 namespace Verdict.Outputs;
@@ -175,14 +176,14 @@ public sealed class GitAdrChannel : IOutputChannel
             return null;
         }
 
-        return AdrDocument.MarkSuperseded(File.ReadAllText(old), newName) is null ? null : old;
+        return AdrDocument.MarkSuperseded(ReadAdr(old), newName) is null ? null : old;
     }
 
     /// <summary>Changes the superseded ADR's status and adds the link to the new one (only when it is not marked
     /// yet): written to a new temp file next to it, then moved over it.</summary>
     private static async Task MarkSupersededAsync(string oldFile, string newName, CancellationToken cancel)
     {
-        string text = await File.ReadAllTextAsync(oldFile, cancel);
+        string text = ReadAdr(oldFile);
         string? marked = AdrDocument.MarkSuperseded(text, newName);
         if (marked is null || string.Equals(marked, text, StringComparison.Ordinal))
         {
@@ -276,6 +277,36 @@ public sealed class GitAdrChannel : IOutputChannel
         }
 
         return null;
+    }
+
+    /// <summary>The whole text of an ADR found by <see cref="FindExisting"/>, opened once without following a link at
+    /// its name and checked on that handle (a regular file, at most <see cref="MaxAdrBytes"/>), so a link or a large
+    /// file swapped in after the search is never read. Throws <see cref="IOException"/> otherwise.</summary>
+    private static string ReadAdr(string path)
+    {
+        using SafeFileHandle handle = RegularFile.OpenRead(path, noFollow: true);
+        long length = RandomAccess.GetLength(handle);
+        if (length > MaxAdrBytes)
+        {
+            throw new IOException("too large");
+        }
+
+        byte[] bytes = new byte[length];
+        int read = 0;
+        while (read < bytes.Length)
+        {
+            int count = RandomAccess.Read(handle, bytes.AsSpan(read), read);
+            if (count == 0)
+            {
+                break;
+            }
+
+            read += count;
+        }
+
+        // As File.ReadAllText: a leading byte order mark is not part of the text.
+        string text = new System.Text.UTF8Encoding(false).GetString(bytes, 0, read);
+        return text.StartsWith('\uFEFF') ? text[1..] : text;
     }
 
     /// <summary>The lines of the first <see cref="FrontMatterBytes"/> bytes of the file.</summary>

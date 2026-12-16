@@ -284,8 +284,10 @@ repository.
 6. Supersede (job 709): when the record's `Supersedes` (id and round) has an ADR in the folder (found as in step 4),
    the new ADR names it (`supersedes:` and the "Supersedes" line). Before the commit the old ADR's `status:` line
    becomes `status: superseded by <new file>` and the line `Superseded by [ADR MMMM](<new file>).` is added under
-   its title (its line ends kept; nothing else changes; no change when it is already marked); it is written to a
-   new temp file and moved over the old one. One commit holds both files. No such ADR: the new ADR has no link
+   its title (its line ends kept; nothing else changes; no change when it is already marked); it is read once
+   through a handle opened without following a link at its name and checked on that handle (a regular file, at
+   most 1 MB; otherwise `RetryLater` "The ADR file could not be written."), then written to a new temp file and
+   moved over the old one. One commit holds both files. No such ADR: the new ADR has no link
    lines and no other file is touched. A rerun after the commit is `Published`; a rerun before it uses the old file
    its front matter names.
 

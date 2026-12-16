@@ -128,13 +128,15 @@ visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
   commented and before the deadline), it is disabled and shows why. A decider without a verdict on an open request
   sees "Reminder: your verdict is due by <deadline>." once it took a reminder (the asker as decider: from the
   reminder time). An escalated request says "The deadline passed; you decide." to the asker, with an option list
-  and a "Decide as asker" button, and "The deadline passed; the asker decides." to everyone else. Earlier rounds
+  and a "Decide as asker" button, and "The deadline passed; the asker decides." to everyone else. From round 2 the
+  page shows "Round N" above the status. Earlier rounds
   show as "Round N: <option title>, <date>". The asker of a `Decided` request gets "Reopen" with an optional new
   deadline (local time); a refusal shows next to it (`role="alert"`). Others never see it.
 - **Ask**: question, context, two or more options (title, pros and cons one per line, add and remove), the
   recommendation, deciders and consulted people from the peers and "me", the rule, an optional deadline (local time
   of the clock's time zone) and what happens at it, "Supersedes" (none, or a decided request this instance
-  asked), with the note "Deciders who have not answered get one reminder
+  asked, shown as "<question> (round N: <decided option>)"),
+  with the note "Deciders who have not answered get one reminder
   a day before the deadline (or halfway there, if sooner)." A refusal shows next to Send and the form stays filled in.
 - **Peers**: the own card with a Copy button (`verdict.js` writes the clipboard; the only script besides Blazor's),
   a box to paste a peer's card, and the peer list.

@@ -8,8 +8,8 @@ namespace Verdict.Outputs;
 /// Opens a path for reading only when it is a regular file. macOS and Linux: <c>open</c> with
 /// <c>O_NONBLOCK | O_NOCTTY | O_CLOEXEC</c>, so a FIFO or a device at the path cannot block the open, then
 /// <c>fstat</c> on that handle, which must name a regular file. A symbolic link is followed (no <c>O_NOFOLLOW</c>):
-/// the checks apply to the file it leads to. .NET has neither the open flag nor the file type,
-/// so this calls the C library directly. Windows: <see cref="File.OpenHandle"/> (it has no FIFOs in folders).
+/// the checks apply to the file it leads to; with <c>noFollow</c> a link at the path is refused instead. .NET has
+/// neither the open flag nor the file type, so this calls the C library directly. Windows: <see cref="File.OpenHandle"/> (it has no FIFOs in folders).
 /// </summary>
 internal static partial class RegularFile
 {
@@ -17,6 +17,10 @@ internal static partial class RegularFile
 
     private const int LinuxFlags = 0x800 | 0x100 | 0x80000;
     private const int MacFlags = 0x4 | 0x20000 | 0x1000000;
+
+    private const int MacNoFollow = 0x100;
+    private const int LinuxX64NoFollow = 0x20000;
+    private const int LinuxArm64NoFollow = 0x8000;
 
     private const int StatTypeMask = 0xF000;
     private const int StatRegular = 0x8000;
@@ -31,16 +35,30 @@ internal static partial class RegularFile
     /// <summary>The open handle of the regular file at <paramref name="path"/>. Throws
     /// <see cref="IOException"/> when nothing is there, it cannot be opened or it is not a regular file, and
     /// <see cref="PlatformNotSupportedException"/> on a Unix flavour whose flags and <c>struct stat</c> it does not
-    /// know (before any native call).</summary>
-    public static SafeFileHandle OpenRead(string path)
+    /// know (before any native call). With <paramref name="noFollow"/> a symbolic link at the path itself (not in
+    /// a folder above it) is refused with <see cref="IOException"/>: <c>O_NOFOLLOW</c> on macOS and Linux, and on
+    /// Windows a check of the path just before and after the open.</summary>
+    public static SafeFileHandle OpenRead(string path, bool noFollow = false)
     {
         if (OperatingSystem.IsWindows())
         {
-            return File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (noFollow && IsLink(path))
+            {
+                throw new IOException("link");
+            }
+
+            SafeFileHandle opened = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (noFollow && IsLink(path))
+            {
+                opened.Dispose();
+                throw new IOException("link");
+            }
+
+            return opened;
         }
 
-        (int flags, int modeAt, bool shortMode) = Layout();
-        int descriptor = Open(path, flags);
+        (int flags, int modeAt, bool shortMode, int noFollowFlag) = Layout();
+        int descriptor = Open(path, noFollow ? flags | noFollowFlag : flags);
         if (descriptor < 0)
         {
             throw new IOException("open failed");
@@ -71,20 +89,27 @@ internal static partial class RegularFile
         }
     }
 
-    /// <summary>The open flags, the offset of st_mode in <c>struct stat</c>, and whether st_mode is 16 bits.</summary>
-    private static (int Flags, int ModeAt, bool ShortMode) Layout()
+    private static bool IsLink(string path)
+    {
+        FileInfo info = new(path);
+        return info.LinkTarget is not null || (info.Exists && info.Attributes.HasFlag(FileAttributes.ReparsePoint));
+    }
+
+    /// <summary>The open flags, the offset of st_mode in <c>struct stat</c>, whether st_mode is 16 bits, and the
+    /// <c>O_NOFOLLOW</c> flag.</summary>
+    private static (int Flags, int ModeAt, bool ShortMode, int NoFollow) Layout()
     {
         if (OperatingSystem.IsMacOS())
         {
-            return (MacFlags, 4, true);
+            return (MacFlags, 4, true, MacNoFollow);
         }
 
         if (OperatingSystem.IsLinux())
         {
             return RuntimeInformation.ProcessArchitecture switch
             {
-                Architecture.X64 => (LinuxFlags, 24, false),
-                Architecture.Arm64 => (LinuxFlags, 16, false),
+                Architecture.X64 => (LinuxFlags, 24, false, LinuxX64NoFollow),
+                Architecture.Arm64 => (LinuxFlags, 16, false, LinuxArm64NoFollow),
                 _ => throw new PlatformNotSupportedException(),
             };
         }
