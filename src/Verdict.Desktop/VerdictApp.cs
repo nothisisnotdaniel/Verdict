@@ -1406,7 +1406,9 @@ internal sealed partial class VerdictApp : IDisposable
         StoredRequest replaced = With(stored, next.ToRecord(), update.Revision, update.Answered, ownVerdict);
         // An update that closes the open request (decided, undecided or withdrawn in the same round) is never refused
         // by the share, so a peer at its share can always close its requests (each one once per round; reopening is
-        // checked). It still counts toward the share and stays under the inbound byte budget.
+        // checked). It still counts toward the share and stays under the inbound byte budget. A closing update usually
+        // grows the entry (status, decision, time), so without this a peer over its share could not close its requests
+        // (job 738, AC-5's purpose); the overshoot is at most one closing update per open request.
         bool closing = stored.Record.Status == RequestStatus.Open
             && next.Status != RequestStatus.Open
             && next.Round == stored.Record.Round;
