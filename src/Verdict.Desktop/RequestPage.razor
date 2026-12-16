@@ -85,7 +85,8 @@ else
                 }
                 @if (view.CanResend)
                 {
-                    <button class="resend-verdict" @onclick="Resend">Send again</button>
+                    <button class="resend-verdict" aria-label="@($"Send again: {SafeText.OneLine(view.OwnVerdictTitle)}")"
+                            @onclick="Resend">Send again</button>
                 }
                 @if (verdictMessage is not null)
                 {

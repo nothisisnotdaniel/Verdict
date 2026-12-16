@@ -140,6 +140,34 @@ public sealed class RequestPageTests : IDisposable
         }
     }
 
+    // Round 3 nit: until A's update lists B as answered, B's page shows the sent note and "Send again", which sends
+    // the same option once more; after the update the button is gone and the note says the verdict is given.
+    [Fact]
+    public async Task Request_SendAgain_UntilAskerTakesIt()
+    {
+        AskDraft draft = trio.Draft();
+        draft.Rule = DecisionRule.SingleOwner;
+        draft.Consulted.Clear();
+        Assert.Null(trio.A.Send(draft).Error);
+        await Network.PollAsync(trio.A, trio.B);
+        string key = Trio.KeyAt(trio.B);
+        IRenderedComponent<RequestPage> atB = pages.Render<RequestPage>(trio.B, p => p.Add(x => x.Key, key));
+        atB.Find("select.verdict-option").Change("o2");
+        atB.Find("button.give-verdict").Click();
+
+        atB.WaitForAssertion(() => Assert.Equal(VerdictApp.VerdictSent, atB.Find("p.blocked").TextContent), Wait.Limit);
+        Assert.Equal("Send again: Postgres", atB.Find("button.resend-verdict").GetAttribute("aria-label"));
+        Assert.True(atB.Find("button.give-verdict").HasAttribute("disabled"));
+        atB.Find("button.resend-verdict").Click();
+        Assert.Empty(atB.FindAll(".verdict-error"));
+        Assert.Equal(2, trio.B.Undelivered);
+
+        await Network.PollAsync(trio.B, trio.A, trio.B);
+        atB.WaitForAssertion(() => Assert.Equal("Decided: Postgres", atB.Find("p.status").TextContent), Wait.Limit);
+        Assert.Empty(atB.FindAll("button.resend-verdict"));
+        Assert.Equal(1, trio.A.RefusedCount);
+    }
+
     // AC-6: A's Sent page shows per participant the role, delivery state, comment count and the decider's answer;
     // C sees only whether the decider answered.
     [Fact]
@@ -154,7 +182,8 @@ public sealed class RequestPageTests : IDisposable
 
         await Network.PollAsync(trio.A, trio.B, trio.C);
         sent.WaitForAssertion(
-            () => Assert.Equal(["delivered", "delivered"], sent.FindAll("td.delivery").Select(cell => cell.TextContent)),
+            () => Assert.Equal(
+                ["delivered", "delivered"], sent.FindAll("td.delivery").Select(cell => cell.TextContent)),
             Wait.Limit);
         string key = Trio.KeyAt(trio.C);
         Assert.Null(trio.C.Comment(key, "Fine."));

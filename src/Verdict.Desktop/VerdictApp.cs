@@ -898,8 +898,8 @@ internal sealed class VerdictApp : IDisposable
         if (poller is null || !string.Equals(pollerUrl, settings.RelayUrl, StringComparison.Ordinal))
         {
             RelayClient client = new(http, new Uri(settings.RelayUrl), keys, time, nonces);
-            poller = new RelayPoller(client, new MessageInbox(this), new RelayOutbox(client, new NotifyingOutbox(outbox, RaiseChanged), time), time,
-                pollInterval);
+            RelayOutbox relayOutbox = new(client, new NotifyingOutbox(outbox, RaiseChanged), time);
+            poller = new RelayPoller(client, new MessageInbox(this), relayOutbox, time, pollInterval);
             pollerUrl = settings.RelayUrl;
         }
 
