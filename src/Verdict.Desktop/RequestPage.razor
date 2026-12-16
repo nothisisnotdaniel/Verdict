@@ -66,7 +66,7 @@ else
         @if (view.CanReopen)
         {
             <section class="reopen-section">
-                <label>New deadline (optional)
+                <label>New deadline (optional, empty = none)
                     <input type="datetime-local" class="reopen-deadline" value="@reopenDeadline"
                            @onchange="e => reopenDeadline = e.Value?.ToString() ?? string.Empty" /></label>
                 <button class="reopen" @onclick="Reopen">Reopen</button>

@@ -1,4 +1,6 @@
+using System.Runtime.Versioning;
 using Verdict.Core.Outputs;
+using Verdict.Core.Tests.Identity;
 using Verdict.Outputs;
 
 namespace Verdict.Core.Tests.Outputs;
@@ -66,6 +68,41 @@ public sealed class GitAdrRoundTests
         Assert.NotEqual(oldText, expected);
         Assert.Equal(expected, marked);
         Assert.Equal("", repo.Git("status", "--porcelain"));
+    }
+
+    // AC-9 (PR #14 nit 3): the marked ADR keeps the file mode it had.
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task SupersededAdrKeepsItsFileMode()
+    {
+        using GitRepo repo = new();
+        GitAdrChannel channel = repo.Channel();
+        await channel.PublishAsync(Records.Decided(), CancellationToken.None);
+        UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
+        File.SetUnixFileMode(repo.Adr("0001-which-database.md"), mode);
+
+        PublishResult result = await channel.PublishAsync(RoundTwo, CancellationToken.None);
+
+        Assert.Equal(PublishOutcome.Published, result.Outcome);
+        Assert.Contains(
+            "status: superseded by 0002-which-database-now.md",
+            File.ReadAllLines(repo.Adr("0001-which-database.md")));
+        Assert.Equal(mode, File.GetUnixFileMode(repo.Adr("0001-which-database.md")));
+    }
+
+    // AC-8 (PR #14 nit 1): a FIFO with an ADR name is skipped without being read, so it never blocks the publish.
+    [UnixFact]
+    public async Task FifoWithAnAdrNameIsSkipped()
+    {
+        using GitRepo repo = new();
+        GitAdrChannel channel = repo.Channel();
+        await channel.PublishAsync(Records.Decided(), CancellationToken.None);
+        SpecialFiles.MakeFifo(repo.Adr("0002-pipe.md"));
+
+        PublishResult result = await channel.PublishAsync(Records.With(round: 2), CancellationToken.None);
+
+        Assert.Equal(PublishOutcome.Published, result.Outcome);
+        Assert.Contains("verdict-round: 2", File.ReadAllLines(repo.Adr("0003-which-database.md")));
     }
 
     // AC-9: a rerun after the commit changes nothing.

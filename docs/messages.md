@@ -31,6 +31,9 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
   update of a later round clears its own verdict choice and its reminder: it can give a verdict again.
 - `verdict` (job 709): the round the decider answered; the asker drops a verdict for another round than the current
   one ("The verdict is for another round.", counted as refused).
+- Upgrade (job 709): the verdict and update payloads now require `round` (and the update `deadline` and
+  `pastRounds`), and older payloads are refused, so peers before and after job 709 refuse each other's verdicts and
+  updates. Upgrade every peer of a group together.
 - `reminder`: one per decider and request, sent by the asker at the reminder time; the decider only notes it
   ([desktop.md](desktop.md)).
 

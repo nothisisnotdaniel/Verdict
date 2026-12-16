@@ -584,9 +584,10 @@ internal sealed class VerdictApp : IDisposable
                 return ReopenNotAsker;
             }
 
-            DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+            DecisionRequest request;
             try
             {
+                request = DecisionRequest.FromRecord(stored.Record, time);
                 request.Reopen(time.GetUtcNow(), deadline);
             }
             catch (DecisionException error)

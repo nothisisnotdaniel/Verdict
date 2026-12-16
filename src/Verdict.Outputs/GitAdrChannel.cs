@@ -134,7 +134,7 @@ public sealed class GitAdrChannel : IOutputChannel
                 }
 
                 // Not committed yet: the superseded ADR is the one the new ADR names (an earlier run wrote it).
-                string? named = AdrDocument.SupersedesOf(ReadHead(file));
+                string? named = ReadHead(file) is { } head ? AdrDocument.SupersedesOf(head) : null;
                 superseded = named is null ? null : FindSuperseded(folder, record, Path.GetFileName(file));
                 if (superseded is not null
                     && !string.Equals(Path.GetFileName(superseded), named, StringComparison.Ordinal))
@@ -176,14 +176,15 @@ public sealed class GitAdrChannel : IOutputChannel
             return null;
         }
 
-        return AdrDocument.MarkSuperseded(ReadAdr(old), newName) is null ? null : old;
+        return AdrDocument.MarkSuperseded(ReadAdr(old).Text, newName) is null ? null : old;
     }
 
     /// <summary>Changes the superseded ADR's status and adds the link to the new one (only when it is not marked
-    /// yet): written to a new temp file next to it, then moved over it.</summary>
+    /// yet): written to a new temp file next to it with the old file's mode (macOS and Linux), then moved over
+    /// it.</summary>
     private static async Task MarkSupersededAsync(string oldFile, string newName, CancellationToken cancel)
     {
-        string text = ReadAdr(oldFile);
+        (string text, UnixFileMode? mode) = ReadAdr(oldFile);
         string? marked = AdrDocument.MarkSuperseded(text, newName);
         if (marked is null || string.Equals(marked, text, StringComparison.Ordinal))
         {
@@ -194,6 +195,12 @@ public sealed class GitAdrChannel : IOutputChannel
         try
         {
             await WriteNewAsync(temp, marked, cancel);
+            if (mode is { } kept && !OperatingSystem.IsWindows())
+            {
+                // The replaced ADR keeps the file mode it had (the temp file got the default one).
+                File.SetUnixFileMode(temp, kept);
+            }
+
             File.Move(temp, oldFile, overwrite: true);
         }
         finally
@@ -268,8 +275,9 @@ public sealed class GitAdrChannel : IOutputChannel
                 continue;
             }
 
-            string[] head = ReadHead(path);
-            if (string.Equals(AdrDocument.RequestIdOf(head), requestId, StringComparison.Ordinal)
+            string[]? head = ReadHead(path);
+            if (head is not null
+                && string.Equals(AdrDocument.RequestIdOf(head), requestId, StringComparison.Ordinal)
                 && AdrDocument.RoundOf(head) == round)
             {
                 return path;
@@ -279,23 +287,65 @@ public sealed class GitAdrChannel : IOutputChannel
         return null;
     }
 
-    /// <summary>The whole text of an ADR found by <see cref="FindExisting"/>, opened once without following a link at
-    /// its name and checked on that handle (a regular file, at most <see cref="MaxAdrBytes"/>), so a link or a large
-    /// file swapped in after the search is never read. Throws <see cref="IOException"/> otherwise.</summary>
-    private static string ReadAdr(string path)
+    /// <summary>The whole text of an ADR found by <see cref="FindExisting"/>, and its file mode (null on Windows),
+    /// opened once without following a link at its name and checked on that handle (a regular file, at most
+    /// <see cref="MaxAdrBytes"/>), so a link or a large file swapped in after the search is never read. Throws
+    /// <see cref="IOException"/> otherwise.</summary>
+    private static (string Text, UnixFileMode? Mode) ReadAdr(string path)
     {
-        using SafeFileHandle handle = RegularFile.OpenRead(path, noFollow: true);
-        long length = RandomAccess.GetLength(handle);
-        if (length > MaxAdrBytes)
+        using SafeFileHandle handle = OpenAdr(path);
+        byte[] bytes = ReadFrom(handle, (int)RandomAccess.GetLength(handle));
+        UnixFileMode? mode = OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(handle);
+
+        // As File.ReadAllText: a leading byte order mark is not part of the text.
+        string text = new System.Text.UTF8Encoding(false).GetString(bytes);
+        return (text.StartsWith('\uFEFF') ? text[1..] : text, mode);
+    }
+
+    /// <summary>The lines of the first <see cref="FrontMatterBytes"/> bytes of the file, read as
+    /// <see cref="ReadAdr"/> reads (no link, a regular file, at most <see cref="MaxAdrBytes"/>); null when the file
+    /// is not one, so a link, FIFO or device swapped in after the search is skipped and never blocks.</summary>
+    private static string[]? ReadHead(string path)
+    {
+        byte[] bytes;
+        try
         {
+            using SafeFileHandle handle = OpenAdr(path);
+            bytes = ReadFrom(handle, FrontMatterBytes);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+
+        return System.Text.Encoding.UTF8.GetString(bytes)
+            .Split('\n')
+            .Select(line => line.TrimEnd('\r'))
+            .ToArray();
+    }
+
+    /// <summary>Opens an ADR without following a link at its name: a regular file of at most
+    /// <see cref="MaxAdrBytes"/>, else <see cref="IOException"/>.</summary>
+    private static SafeFileHandle OpenAdr(string path)
+    {
+        SafeFileHandle handle = RegularFile.OpenRead(path, noFollow: true);
+        if (RandomAccess.GetLength(handle) > MaxAdrBytes)
+        {
+            handle.Dispose();
             throw new IOException("too large");
         }
 
-        byte[] bytes = new byte[length];
+        return handle;
+    }
+
+    /// <summary>Up to <paramref name="limit"/> bytes from the start of the open file.</summary>
+    private static byte[] ReadFrom(SafeFileHandle handle, int limit)
+    {
+        byte[] buffer = new byte[limit];
         int read = 0;
-        while (read < bytes.Length)
+        while (read < buffer.Length)
         {
-            int count = RandomAccess.Read(handle, bytes.AsSpan(read), read);
+            int count = RandomAccess.Read(handle, buffer.AsSpan(read), read);
             if (count == 0)
             {
                 break;
@@ -304,29 +354,7 @@ public sealed class GitAdrChannel : IOutputChannel
             read += count;
         }
 
-        // As File.ReadAllText: a leading byte order mark is not part of the text.
-        string text = new System.Text.UTF8Encoding(false).GetString(bytes, 0, read);
-        return text.StartsWith('\uFEFF') ? text[1..] : text;
-    }
-
-    /// <summary>The lines of the first <see cref="FrontMatterBytes"/> bytes of the file.</summary>
-    private static string[] ReadHead(string path)
-    {
-        byte[] buffer = new byte[FrontMatterBytes];
-        int read = 0;
-        using (FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-        {
-            int count;
-            while (read < buffer.Length && (count = stream.Read(buffer, read, buffer.Length - read)) > 0)
-            {
-                read += count;
-            }
-        }
-
-        return System.Text.Encoding.UTF8.GetString(buffer, 0, read)
-            .Split('\n')
-            .Select(line => line.TrimEnd('\r'))
-            .ToArray();
+        return buffer[..read];
     }
 
     private static async Task WriteNewAsync(string file, string text, CancellationToken cancel)
