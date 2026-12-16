@@ -14,6 +14,8 @@ internal sealed class Pages : IDisposable
         BunitContext context = new();
         context.Services.AddSingleton(app);
         context.JSInterop.Mode = JSRuntimeMode.Strict;
+        // App applies the theme on its first render and after each theme change (job 728, docs/themes.md).
+        context.JSInterop.SetupVoid(ThemeScript.Function, _ => true).SetVoidResult();
         contexts.Add(context);
         return context;
     }

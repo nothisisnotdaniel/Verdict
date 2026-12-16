@@ -6,7 +6,8 @@ using Verdict.Identity;
 namespace Verdict.Core.Tests.Identity;
 
 /// <summary>Job 716 (AC-1): settings.json version 2 with the update settings; version 1 loads with the update
-/// defaults and is kept as settings.v1.json on the first save.</summary>
+/// defaults and is kept as settings.v1.json on the first save. Job 728 made the save write version 3 (the theme
+/// tests are in ThemeStoreTests of the desktop tests).</summary>
 public sealed class SettingsStoreTests : IDisposable
 {
     private const string Invalid = "The settings file is not valid.";
@@ -35,7 +36,7 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
-    public void Version1_NextSaveKeepsItAsSettingsV1_ThenWritesVersion2()
+    public void Version1_NextSaveKeepsItAsSettingsV1_ThenWritesVersion3()
     {
         WriteSettings(Version1);
         SettingsStore store = new(temp.Path);
@@ -43,7 +44,8 @@ public sealed class SettingsStoreTests : IDisposable
         store.Save(new VerdictSettings("Bob", null, new UpdateSettings(false, UpdateSettings.Develop, 6)));
 
         Assert.Equal(Version1, File.ReadAllText(Path.Combine(temp.Path, SettingsStore.Version1FileName)));
-        Assert.Contains("\"version\": 2", File.ReadAllText(Path.Combine(temp.Path, SettingsStore.FileName)));
+        Assert.Contains("\"version\": 3", File.ReadAllText(Path.Combine(temp.Path, SettingsStore.FileName)));
+        Assert.False(File.Exists(Path.Combine(temp.Path, SettingsStore.Version2FileName)));
         VerdictSettings loaded = store.Load();
         Assert.Equal("Bob", loaded.Name);
         Assert.False(loaded.Updates.Enabled);

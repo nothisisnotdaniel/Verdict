@@ -22,7 +22,8 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 |------|-------|---------|
 | `signing.key`, `sealing.key` | `KeyStore` | the instance keys |
 | `peers.json` | `PeerStore` | the peer book with each peer's Verified flag; version 2 (version 1, cards only, loads every peer Unverified, and the next save first keeps it as `peers.v1.json`, owner-only, never overwriting an existing copy) ([identity.md](identity.md)) |
-| `settings.json` | `SettingsStore` | `{"version":2,"name","relayUrl","updates":{"enabled","channel","intervalHours"}}`; no file: no name, no relay, update defaults; version 1 (without `updates`) loads with the update defaults, and the next save first keeps it as `settings.v1.json`, owner-only, never overwriting an existing copy ([update.md](update.md)) |
+| `settings.json` | `SettingsStore` | `{"version":3,"name","relayUrl","updates":{"enabled","channel","intervalHours"},"appearance":{"theme"}}`; no file: no name, no relay, update defaults, theme `verdict`; version 2 (without `appearance`) loads with theme `verdict`, version 1 (also without `updates`) with the update defaults as well, and the next save first keeps the older file as `settings.v2.json` or `settings.v1.json`, owner-only, never overwriting an existing copy ([update.md](update.md), [themes.md](themes.md)) |
+| `themes/` | `ThemeStore` | custom themes, one `<slug>.json` each, in Context's format ([themes.md](themes.md)) |
 | `update.log` | `UpdateLog` | one line per update check, the newest 100 ([update.md](update.md)) |
 | `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant `reminded` (when the reminder was sent or taken, else null) and `reopened` (asker only: when the asker reopened the request into its current round, else null; job 724); version 5 (version 4, without `reopened`, loads with no reopen time; version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 5, after it first keeps the older file as it is in `requests.v4.json`, `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy); at most 64 MiB, and a received change is saved only while the file stays within the inbound byte budget (`Save(requests, maxBytes)` refuses a larger file with `RequestFileFullException` before writing anything) |
 | `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
@@ -215,7 +216,8 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   participant chips (Request page) and rows (Sent), the "Decided by" names and comment authors; outside the
   ellipsis-cut name, so a long name cannot hide it. Unverified peers, the own instance and "Unknown peer" never
   carry it.
-- **Settings**: card sections. Profile (name) and Relay (relay URL with the one-line relay state below it, see
+- **Settings**: card sections. Appearance first (theme buttons, custom theme rows, New theme… and the theme editor,
+  [themes.md](themes.md)), then Profile (name) and Relay (relay URL with the one-line relay state below it, see
   "Relay state"), saved by one Save below them; Refused messages (count and last reason); Refused pushed questions
   (count since start and last fixed reason); Updates: on/off, channel, interval, its own Save, the version and the
   last update outcome ([update.md](update.md)).
@@ -226,14 +228,15 @@ The look follows the approved mockup `docs/design/mockup.html` (job 723); its de
 switch, "Simulate rule lock", DEMO labels) are not part of the app.
 
 - **Tokens**: every colour is a CSS custom property in `:root` of `wwwroot/app.css` (light theme), and every one is
-  redefined in `@media (prefers-color-scheme: dark)`; the app follows the system theme, with no toggle. No rule
+  redefined in `@media (prefers-color-scheme: dark)`; the default theme, Verdict, follows the system setting. Other
+  themes override the tokens through a constructed stylesheet ([themes.md](themes.md)). No rule
   outside the token declarations names a colour (no `#hex`, `rgb(`, `hsl(` or named colour); alpha colours are
   8-digit hex tokens. Fonts are system stacks (`--font-sans`, `--font-mono`); spacing and radii are tokens too.
-- **Contrast**: each status pill (fg on bg) and the body text (`--text-primary` on `--bg-window`) reach at least
-  4.5:1 in both themes; dark pill backgrounds are opaque (the mockup's translucent ones blended over the surface).
+- **Contrast**: each status pill (fg on bg), every text token on every background and the other pairs in
+  [themes.md](themes.md) reach their limit (4.5:1, 3:1 for borders) in both modes; dark pill backgrounds are opaque (the mockup's translucent ones blended over the surface).
 - **Pills**: kinds open (blue), waiting (amber), decided (green), undecided (grey), escalated (red), reminder
   (violet); the text always names the state, the colour only repeats it.
-- **CSP**: `index.html` (with its CSP) and `verdict.js` are unchanged. `app.css` loads nothing (no `url(`,
+- **CSP**: `index.html` (with its CSP) is unchanged; `verdict.js` adds only `verdictTheme` (job 728). `app.css` loads nothing (no `url(`,
   `@import` or `@font-face`); no Razor source has a `style=` attribute, `<img`, `<link`, a URL with a host or
   `MarkupString`; icons are inline SVG (`Icon.razor`, no `xmlns`). The answered bar is a native `<progress>`.
   Option cards and segmented controls hide the native radio visually but keep it focusable; the focus ring shows on

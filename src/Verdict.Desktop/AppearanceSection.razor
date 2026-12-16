@@ -1,0 +1,365 @@
+@* Appearance (docs/themes.md): the theme buttons, the custom themes with Edit, Rename and Delete, New theme… and the
+   colour editor, whose changes preview at once through verdictTheme. Every theme name goes through SafeText.OneLine
+   and is cut by CSS with the full name in its title. *@
+@using Verdict.Identity
+@inherits LiveComponent
+
+<section class="appearance card-section">
+    <h2 id="appearance-heading">Appearance</h2>
+    <div class="theme-choice" role="group" aria-labelledby="appearance-heading">
+        @foreach (ThemeOption option in options)
+        {
+            string shownName = SafeText.OneLine(option.Name);
+            <button class="btn theme-option" data-choice="@option.Choice" title="@shownName"
+                    aria-pressed="@(option.Choice == shown ? "true" : "false")"
+                    @onclick="() => Choose(option)"><span class="theme-line">@shownName</span></button>
+        }
+    </div>
+    @if (customs.Count > 0)
+    {
+        <ul class="theme-list">
+            @foreach (ThemeOption custom in customs)
+            {
+                string slug = custom.Slug!;
+                string shownName = SafeText.OneLine(custom.Name);
+                <li class="theme-row" data-slug="@slug">
+                    @if (renaming == slug)
+                    {
+                        <label class="theme-rename">New name
+                            <input class="theme-rename-input" maxlength="200" @bind="renameText" />
+                        </label>
+                        <button class="btn btn-primary theme-rename-save" @onclick="() => Rename(slug)">Save</button>
+                        <button class="btn theme-rename-cancel" @onclick="CancelRow">Cancel</button>
+                    }
+                    else if (deleting == slug)
+                    {
+                        <p class="theme-confirm theme-line" title="@shownName">Delete the theme @shownName? Its file is
+                            removed.</p>
+                        <button class="btn btn-primary theme-delete-confirm" @onclick="() => Delete(slug, shownName)">
+                            Delete</button>
+                        <button class="btn theme-delete-cancel" @onclick="CancelRow">Cancel</button>
+                    }
+                    else
+                    {
+                        <span class="theme-name theme-line" title="@shownName">@shownName</span>
+                        <button class="btn theme-edit" disabled="@(editor is not null)"
+                                @onclick="() => EditCustom(slug)">Edit</button>
+                        <button class="btn theme-rename-start" @onclick="() => StartRename(custom)">Rename</button>
+                        <button class="btn theme-delete" @onclick="() => StartDelete(slug)">Delete</button>
+                    }
+                </li>
+            }
+        </ul>
+    }
+    @if (form)
+    {
+        <div class="theme-form">
+            <p id="theme-start-heading">Start from</p>
+            <div class="theme-start" role="group" aria-labelledby="theme-start-heading">
+                @foreach (ThemeOption option in options)
+                {
+                    string shownName = SafeText.OneLine(option.Name);
+                    <button class="btn theme-start-option" data-choice="@option.Choice" title="@shownName"
+                            aria-pressed="@(option.Choice == startChoice ? "true" : "false")"
+                            @onclick="() => startChoice = option.Choice"><span class="theme-line">@shownName</span>
+                    </button>
+                }
+            </div>
+            <label>Name <input class="theme-new-name" maxlength="200" @bind="newName" /></label>
+            <div class="theme-actions">
+                <button class="btn btn-primary theme-form-edit" @onclick="OpenNew">Edit colours</button>
+                <button class="btn theme-form-cancel" @onclick="CloseForm">Cancel</button>
+            </div>
+        </div>
+    }
+    else if (editor is null)
+    {
+        <button class="btn theme-new" @onclick="OpenForm">New theme…</button>
+    }
+    @if (editor is not null)
+    {
+        string shownName = SafeText.OneLine(editor.Name);
+        <div class="theme-editor">
+            <h3 class="theme-line" title="@shownName">Theme: @shownName</h3>
+            <p class="theme-based">Based on @ThemeChoice.NameOf(editor.Base).</p>
+            <div class="theme-colours">
+                @foreach (string key in ThemeColours.Keys)
+                {
+                    string field = key;
+                    <label class="theme-colour-field" data-key="@field">
+                        <input type="color" value="@colours[field]" @oninput="e => Change(colours, field, e)" />
+                        @Label(field, false)
+                    </label>
+                }
+                @if (editor.Base == ThemeBase.Cream)
+                {
+                    @foreach (string key in ThemeColours.Keys)
+                    {
+                        string field = key;
+                        <label class="theme-colour-field theme-card-field" data-key="@field">
+                            <input type="color" value="@cardColours[field]"
+                                   @oninput="e => Change(cardColours, field, e)" />
+                            @Label(field, true)
+                        </label>
+                    }
+                }
+            </div>
+            <div class="theme-warnings" role="status">
+                @foreach (string warning in warnings)
+                {
+                    <p class="theme-contrast">@warning</p>
+                }
+            </div>
+            <div class="theme-actions">
+                <button class="btn btn-primary theme-save" @onclick="SaveEditor">Save</button>
+                <button class="btn theme-cancel" @onclick="CancelEditor">Cancel</button>
+            </div>
+        </div>
+    }
+    @if (message is not null)
+    {
+        <p class="theme-message @(messageIsError ? "error" : "note")"
+           role="@(messageIsError ? "alert" : "status")">@message</p>
+    }
+</section>
+
+@code {
+    private List<ThemeOption> options = [];
+    private List<ThemeOption> customs = [];
+    private string shown = "";
+    private string? message;
+    private bool messageIsError;
+    private string? renaming;
+    private string renameText = "";
+    private string? deleting;
+    private bool form;
+    private string startChoice = "";
+    private string newName = "";
+    private ThemeDraft? editor;
+    private string? editSlug;
+    private Dictionary<string, string> colours = new(StringComparer.Ordinal);
+    private Dictionary<string, string> cardColours = new(StringComparer.Ordinal);
+    private IReadOnlyList<string> warnings = [];
+
+    [Inject]
+    private IJSRuntime Js { get; set; } = null!;
+
+    protected override void Refresh()
+    {
+        options = App.ThemeOptions.ToList();
+        customs = options.Where(option => option.Slug is not null).ToList();
+        shown = App.ShownTheme;
+    }
+
+    protected override void OnDisposing()
+    {
+        if (editor is not null)
+        {
+            App.ReapplyTheme();
+        }
+    }
+
+    private static string Label(string key, bool card)
+    {
+        string words = char.ToUpperInvariant(key[0]) + key[1..].Replace('-', ' ');
+        return card ? "Cards: " + words : words;
+    }
+
+    private void Show(string text, bool error)
+    {
+        message = text;
+        messageIsError = error;
+    }
+
+    private void Choose(ThemeOption option)
+    {
+        string? error = App.SetTheme(option.Choice);
+        if (error is null)
+        {
+            Show("Theme: " + SafeText.OneLine(option.Name) + ".", false);
+        }
+        else
+        {
+            Show(error, true);
+        }
+
+        Refresh();
+    }
+
+    private void StartRename(ThemeOption custom)
+    {
+        deleting = null;
+        renaming = custom.Slug;
+        renameText = custom.Name;
+    }
+
+    private void StartDelete(string slug)
+    {
+        renaming = null;
+        deleting = slug;
+    }
+
+    private void CancelRow()
+    {
+        renaming = null;
+        deleting = null;
+    }
+
+    private void Rename(string slug)
+    {
+        string? error = App.RenameTheme(slug, renameText);
+        if (error is null)
+        {
+            renaming = null;
+            Show("Renamed theme to " + SafeText.OneLine(renameText.Trim()) + ".", false);
+        }
+        else
+        {
+            Show(error, true);
+        }
+
+        Refresh();
+    }
+
+    private void Delete(string slug, string shownName)
+    {
+        deleting = null;
+        string? error = App.DeleteTheme(slug);
+        Show(error ?? "Deleted theme " + shownName + ".", error is not null);
+        Refresh();
+    }
+
+    private void OpenForm()
+    {
+        form = true;
+        startChoice = ThemeChoice.Of(ThemeBase.Verdict);
+        newName = "";
+        message = null;
+    }
+
+    private void CloseForm()
+    {
+        form = false;
+    }
+
+    private async Task OpenNew()
+    {
+        if (ThemeStore.CheckedName(newName) is null)
+        {
+            Show(VerdictApp.ThemeNameInvalid, true);
+            return;
+        }
+
+        if (App.DraftOf(startChoice) is not { } draft)
+        {
+            Show(VerdictApp.ThemeGone, true);
+            Refresh();
+            return;
+        }
+
+        form = false;
+        message = null;
+        await Open(new ThemeDraft(newName.Trim(), draft.Base, draft.Colours, draft.CardColours), null);
+    }
+
+    private async Task EditCustom(string slug)
+    {
+        if (App.DraftOf(ThemeChoice.Custom(slug)) is not { } draft)
+        {
+            Show(VerdictApp.ThemeGone, true);
+            Refresh();
+            return;
+        }
+
+        form = false;
+        message = null;
+        await Open(draft, slug);
+    }
+
+    private async Task Open(ThemeDraft draft, string? slug)
+    {
+        editor = draft;
+        editSlug = slug;
+        colours = new Dictionary<string, string>(draft.Colours, StringComparer.Ordinal);
+        cardColours = new Dictionary<string, string>(draft.CardColours, StringComparer.Ordinal);
+        await Preview();
+    }
+
+    private async Task Change(Dictionary<string, string> target, string key, ChangeEventArgs change)
+    {
+        string? value = (change.Value as string)?.ToLowerInvariant();
+        if (editor is null || !ThemeColours.IsColour(value))
+        {
+            return;
+        }
+
+        // A derived key that still shows the old text and follows it in the base moves with it, as in Context.
+        if (key == ThemeColours.DerivedSource)
+        {
+            IReadOnlyDictionary<string, string> builtIn =
+                ThemeTokens.BaseColours(editor.Base, card: ReferenceEquals(target, cardColours));
+            foreach (string derived in ThemeColours.DerivedKeys)
+            {
+                if (ThemeColours.Follows(derived, builtIn) && target[derived] == target[key])
+                {
+                    target[derived] = value!;
+                }
+            }
+        }
+
+        target[key] = value!;
+        await Preview();
+    }
+
+    // The overrides of the editor: the keys that differ from the base, so a two-mode base keeps its dark set.
+    private (IReadOnlyDictionary<string, string> Colours, IReadOnlyDictionary<string, string> Cards) Overrides()
+    {
+        ThemeBase theme = editor!.Base;
+        return (
+            ThemeColours.Differing(colours, ThemeTokens.BaseColours(theme, card: false)),
+            theme == ThemeBase.Cream
+                ? ThemeColours.Differing(cardColours, ThemeTokens.BaseColours(theme, card: true))
+                : new Dictionary<string, string>(StringComparer.Ordinal));
+    }
+
+    private async Task Preview()
+    {
+        (IReadOnlyDictionary<string, string> changed, IReadOnlyDictionary<string, string> cards) = Overrides();
+        ThemeTokenMaps maps = ThemeTokens.Resolve(editor!.Base, changed, cards);
+        warnings = ThemeTokens.Warnings(editor.Base, maps);
+        await ThemeScript.Apply(Js, maps);
+    }
+
+    private void SaveEditor()
+    {
+        if (editor is null)
+        {
+            return;
+        }
+
+        (IReadOnlyDictionary<string, string> changed, IReadOnlyDictionary<string, string> cards) = Overrides();
+        string? created = null;
+        string? error = editSlug is null
+            ? App.CreateTheme(editor.Name, editor.Base, changed, cards, out created)
+            : App.SaveCustomTheme(editSlug, editor.Name, editor.Base, changed, cards);
+        if (error is not null && created is null)
+        {
+            // Nothing was written: the editor stays open.
+            Show(error, true);
+            return;
+        }
+
+        Show(error ?? "Saved theme " + SafeText.OneLine(editor.Name) + ".", error is not null);
+        editor = null;
+        editSlug = null;
+        Refresh();
+    }
+
+    private void CancelEditor()
+    {
+        editor = null;
+        editSlug = null;
+        message = null;
+        App.ReapplyTheme();
+    }
+}

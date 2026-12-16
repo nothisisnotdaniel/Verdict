@@ -30,11 +30,61 @@ public sealed partial class StyleTests
 
         """;
 
+    // Job 728 added verdictTheme (docs/themes.md).
     private const string VerdictJs = """
         // Copies the own peer card (the only text the page puts on the clipboard).
         window.verdictCopy = function (text) {
             return navigator.clipboard.writeText(text);
         };
+
+        // Applies a theme (docs/themes.md): null removes the theme sheet, so app.css applies; otherwise {light, dark}, each
+        // {root, sidebar} mapping a token name to a colour. Names and values are checked again here, and one constructed
+        // stylesheet is adopted after app.css: no inline style, so the CSP stays as it is.
+        window.verdictTheme = (function () {
+            var namePattern = /^--[a-z0-9-]+$/;
+            var valuePattern = /^#[0-9a-f]{6}([0-9a-f]{2})?$/;
+            var sheet = null;
+
+            function block(selector, map) {
+                var lines = [];
+                if (map && typeof map === "object") {
+                    Object.keys(map).forEach(function (name) {
+                        var value = map[name];
+                        if (Object.prototype.hasOwnProperty.call(map, name) && namePattern.test(name)
+                            && typeof value === "string" && valuePattern.test(value)) {
+                            lines.push(name + ": " + value + ";");
+                        }
+                    });
+                }
+
+                return lines.length === 0 ? "" : selector + " {\n" + lines.join("\n") + "\n}\n";
+            }
+
+            function mode(tokens) {
+                if (!tokens || typeof tokens !== "object") {
+                    return "";
+                }
+
+                return block(":root", tokens.root) + block("aside.sidebar", tokens.sidebar);
+            }
+
+            return function (theme) {
+                var others = document.adoptedStyleSheets.filter(function (one) { return one !== sheet; });
+                if (theme === null || theme === undefined || typeof theme !== "object") {
+                    document.adoptedStyleSheets = others;
+                    return;
+                }
+
+                if (sheet === null) {
+                    sheet = new CSSStyleSheet();
+                }
+
+                var dark = mode(theme.dark);
+                sheet.replaceSync(mode(theme.light)
+                    + (dark === "" ? "" : "@media (prefers-color-scheme: dark) {\n" + dark + "}\n"));
+                document.adoptedStyleSheets = others.concat([sheet]);
+            };
+        })();
 
         """;
 
@@ -147,12 +197,38 @@ public sealed partial class StyleTests
         Assert.DoesNotContain("@font-face", css, StringComparison.OrdinalIgnoreCase);
     }
 
-    // AC-14: index.html (with its CSP) and verdict.js are unchanged.
+    // AC-14 (job 723), job 728 AC-4: index.html (with its CSP) is unchanged and verdict.js is the pinned text.
     [Fact]
     public void IndexAndScript_AreUnchanged()
     {
         Assert.Equal(Normal(IndexHtml), Normal(File.ReadAllText(Wwwroot("index.html"))));
         Assert.Equal(Normal(VerdictJs), Normal(File.ReadAllText(Wwwroot("verdict.js"))));
+    }
+
+    // Job 728 AC-4: verdictTheme builds its CSS text only from checked names and values, through a constructed
+    // stylesheet: no eval, no innerHTML, no style attribute, and the same patterns as AC-3.
+    [Fact]
+    public void Script_ThemeUsesAConstructedSheetOnly()
+    {
+        string js = File.ReadAllText(Wwwroot("verdict.js"));
+
+        Assert.DoesNotContain("eval", js, StringComparison.Ordinal);
+        Assert.DoesNotContain("innerHTML", js, StringComparison.Ordinal);
+        Assert.DoesNotContain("setAttribute(\"style\"", js, StringComparison.Ordinal);
+        Assert.DoesNotContain(".style", js, StringComparison.Ordinal);
+        Assert.DoesNotContain("Function(", js, StringComparison.Ordinal);
+        Assert.Contains("window.verdictTheme", js, StringComparison.Ordinal);
+        Assert.Contains("new CSSStyleSheet()", js, StringComparison.Ordinal);
+        Assert.Contains("replaceSync(", js, StringComparison.Ordinal);
+        Assert.Contains("adoptedStyleSheets", js, StringComparison.Ordinal);
+        Assert.Contains("/^--[a-z0-9-]+$/", js, StringComparison.Ordinal);
+        Assert.Contains("/^#[0-9a-f]{6}([0-9a-f]{2})?$/", js, StringComparison.Ordinal);
+        Assert.Contains("@media (prefers-color-scheme: dark)", js, StringComparison.Ordinal);
+        Assert.Contains("aside.sidebar", js, StringComparison.Ordinal);
+        Assert.Contains(
+            "<aside class=\"sidebar\"",
+            File.ReadAllText(Path.Combine(RepoRoot(), "src", "Verdict.Desktop", "Sidebar.razor")),
+            StringComparison.Ordinal);
     }
 
     // AC-14: no Razor source has an inline style, an image, a link, a URL with a host or MarkupString, and none

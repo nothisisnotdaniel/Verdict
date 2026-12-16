@@ -63,7 +63,7 @@ internal sealed class VerdictAppOptions
 /// <c>intake/</c> become drafts (<see cref="TakeIntake"/>, docs/intake.md). Every action returns null or a fixed
 /// refusal text; peer text never appears in one. Thread-safe: one lock guards the state.
 /// </summary>
-internal sealed class VerdictApp : IDisposable
+internal sealed partial class VerdictApp : IDisposable
 {
     public const string TooLarge = "The request is too large to send.";
     public const string NameBlank = "The name is blank.";
@@ -160,6 +160,7 @@ internal sealed class VerdictApp : IDisposable
         settingsStore = new SettingsStore(options.Folder);
         peerStore = new PeerStore(options.Folder);
         requestStore = new RequestStore(options.Folder);
+        themeStore = new ThemeStore(options.Folder, ThemeTokens.BaseColours);
         settings = settingsStore.Load();
         book = peerStore.Load(OwnIdentity(settings.Name));
         requests = requestStore.Load().ToList();
@@ -415,7 +416,7 @@ internal sealed class VerdictApp : IDisposable
         bool restart;
         lock (gate)
         {
-            VerdictSettings next = new(name, url, settings.Updates);
+            VerdictSettings next = new(name, url, settings.Updates, settings.Theme);
             try
             {
                 settingsStore.Save(next);
@@ -494,7 +495,7 @@ internal sealed class VerdictApp : IDisposable
             changed = !settings.Updates.SameAs(updates);
             if (changed)
             {
-                VerdictSettings next = new(settings.Name, settings.RelayUrl, updates);
+                VerdictSettings next = new(settings.Name, settings.RelayUrl, updates, settings.Theme);
                 try
                 {
                     settingsStore.Save(next);
