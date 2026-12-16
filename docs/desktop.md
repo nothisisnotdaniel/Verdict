@@ -127,9 +127,9 @@ update still goes out; after an `Escalate` deadline they are taken on the escala
 
 Every other blob is dropped: it changes nothing, is never answered, is deleted from the relay (accepted, so 100
 dropped blobs cannot hide newer ones) and raises the refused count; the one exception is an identical repeat of a
-verdict already held, dropped the same way without counting (see `verdict` above). Settings shows the count (since start) and the
-last fixed reason ("The update is not newer than the one held.", "The message kind is not known.", the envelope's
-own texts, ...). Only a failed save leaves a blob on the relay for the next poll.
+verdict already held, dropped the same way without counting (see `verdict` above). Settings shows the count (since
+start) and the last fixed reason ("The update is not newer than the one held.", "The message kind is not known.",
+the envelope's own texts, ...). Only a failed save leaves a blob on the relay for the next poll.
 
 Peers cannot fill the request store (job 725). `VerdictAppOptions` sets three limits; the counts use the asker of the
 verified envelope, never a payload field:

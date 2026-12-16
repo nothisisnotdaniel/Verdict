@@ -982,11 +982,11 @@ internal sealed class VerdictApp : IDisposable
 
     /// <summary>Takes one fetched blob (<see cref="MessageInbox"/>). Every blob that does not open, is refused or
     /// replays a known one is dropped: it changes nothing, is never answered, counts in <see cref="RefusedCount"/>
-    /// and returns true, so the poller deletes it. The one exception is an identical repeat of a verdict already
-    /// held (same decider, current round, same option, any reason): it is dropped the same way but not counted. So is a new request over the open caps (<see cref="AskerFull"/>,
+    /// and returns true, so the poller deletes it. So is a new request over the open caps (<see cref="AskerFull"/>,
     /// <see cref="InboxFull"/>) and any change that would make the request file larger than the inbound byte budget
-    /// (<see cref="StoreFull"/>, nothing written). False only when a change could not be saved (it stays on the
-    /// relay).</summary>
+    /// (<see cref="StoreFull"/>, nothing written). The one exception is an identical repeat of a verdict already
+    /// held (same decider, current round, same option, any reason): it is dropped the same way but not counted.
+    /// False only when a change could not be saved (it stays on the relay).</summary>
     public bool Receive(RelayMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
