@@ -2,24 +2,26 @@
    and Discard. The question and note are peer text and go through SafeText (docs/desktop.md). *@
 @inherits LiveComponent
 
-<h1>Drafts</h1>
+<h1 class="page-title">Drafts</h1>
 @if (items.Count == 0)
 {
-    <p class="empty">No drafts. Questions you push from Context show here.</p>
+    <EmptyState IconName="drafts" Text="No drafts. Questions you push from Context show here." />
 }
 <ul class="drafts">
     @foreach (RequestView item in items)
     {
         string key = item.Key;
         <li class="draft" data-key="@key">
-            <span class="question line" title="@SafeText.OneLine(item.Question)">@SafeText.OneLine(item.Question)</span>
-            @if (item.ContextNote is not null)
-            {
-                <span class="from-context line" title="@($"From Context: {SafeText.OneLine(item.ContextNote)}")">From Context: @SafeText.OneLine(item.ContextNote)</span>
-            }
+            <div class="draft-main">
+                <span class="question line" title="@SafeText.OneLine(item.Question)">@SafeText.OneLine(item.Question)</span>
+                @if (item.ContextNote is not null)
+                {
+                    <span class="from-context line" title="@($"From Context: {SafeText.OneLine(item.ContextNote)}")">From Context: @SafeText.OneLine(item.ContextNote)</span>
+                }
+            </div>
             <span class="at">@Shown.Time(item.At, App.Time)</span>
-            <button class="open-draft" aria-label="@($"Open draft: {SafeText.OneLine(item.Question)}")" @onclick="() => OnOpen.InvokeAsync(key)">Open</button>
-            <button class="discard-draft" aria-label="@($"Discard draft: {SafeText.OneLine(item.Question)}")" @onclick="() => Discard(key)">Discard</button>
+            <button class="open-draft btn btn-primary" aria-label="@($"Open draft: {SafeText.OneLine(item.Question)}")" @onclick="() => OnOpen.InvokeAsync(key)">Open</button>
+            <button class="discard-draft btn" aria-label="@($"Discard draft: {SafeText.OneLine(item.Question)}")" @onclick="() => Discard(key)">Discard</button>
         </li>
     }
 </ul>

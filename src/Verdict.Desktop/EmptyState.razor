@@ -1,0 +1,18 @@
+@* An empty list (docs/desktop.md, "Look"): an icon and a friendly line, with optional content below. *@
+
+<div class="empty-state">
+    <span class="empty-state-icon"><Icon Name="@IconName" /></span>
+    <p class="empty">@Text</p>
+    @ChildContent
+</div>
+
+@code {
+    [Parameter]
+    public string IconName { get; set; } = "inbox";
+
+    [Parameter]
+    public string Text { get; set; } = "";
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

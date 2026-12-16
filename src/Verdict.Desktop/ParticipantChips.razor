@@ -1,0 +1,50 @@
+@* The participants of one request as chips under "N of M deciders answered" and a native progress bar (no width
+   style: the CSP forbids inline styles). A decider shows Answered or Waiting; a consulted person shows its comment
+   count to the asker only. Names go through SafeText (docs/desktop.md). *@
+@inherits LiveComponent
+
+@if (view is not null)
+{
+    int deciders = view.Participants.Count(person => person.Role == "Decider");
+    int answered = view.Participants.Count(person => person.Role == "Decider" && person.HasAnswered);
+    string progress = Shown.Answered(answered, deciders);
+    <section class="participants-section" aria-label="Participants">
+        <p class="progress-label">@progress</p>
+        @if (deciders > 0)
+        {
+            <progress class="answered-progress" value="@answered" max="@deciders" aria-label="@progress"></progress>
+        }
+        <ul class="participant-chips">
+            @foreach (ParticipantView person in view.Participants)
+            {
+                string name = SafeText.OneLine(person.Name) + (person.IsMe ? " (me)" : "");
+                <li class="participant-chip" data-id="@person.Id">
+                    <span class="avatar" aria-hidden="true">@Shown.Initial(person.Name)</span>
+                    <span class="chip-name line" title="@name">@name</span><VerifiedMark Verified="@person.Verified" />
+                    <span class="chip-role">@person.Role</span>
+                    @if (person.Role == "Decider")
+                    {
+                        string state = person.HasAnswered ? "Answered" : "Waiting";
+                        <span class="chip-state @state.ToLowerInvariant()">@state</span>
+                    }
+                    else if (view.IsMine)
+                    {
+                        <span class="chip-state comments">@Shown.Comments(person.CommentCount)</span>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    private RequestView? view;
+
+    [Parameter]
+    public string Key { get; set; } = "";
+
+    protected override void Refresh()
+    {
+        view = App.Find(Key);
+    }
+}

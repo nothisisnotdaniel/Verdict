@@ -197,9 +197,9 @@ public sealed class DeadlineReminderTests : IDisposable
         IRenderedComponent<RequestPage> atB = pages.Render<RequestPage>(b, p => p.Add(x => x.Key, key));
         IRenderedComponent<RequestList> inboxB = pages.Render<RequestList>(b, p => p.Add(x => x.Mine, false));
         atB.WaitForAssertion(() => Assert.Equal("Open", atB.Find("p.status").TextContent), Wait.Limit);
-        inboxB.WaitForAssertion(() => Assert.Single(inboxB.FindAll("span.status")), Wait.Limit);
+        inboxB.WaitForAssertion(() => Assert.Single(inboxB.FindAll("span.status-pill")), Wait.Limit);
         Assert.Empty(atB.FindAll("p.reminder"));
-        Assert.Empty(inboxB.FindAll("span.reminder"));
+        Assert.Empty(inboxB.FindAll("span.status-reminder"));
     }
 
     // Job 722 AC-4: a reminder taken before the verdict stays stored after it; the next one is dropped because of
@@ -237,7 +237,7 @@ public sealed class DeadlineReminderTests : IDisposable
         IRenderedComponent<RequestList> inboxB = pages.Render<RequestList>(b, p => p.Add(x => x.Mine, false));
         IRenderedComponent<RequestList> inboxC = pages.Render<RequestList>(c, p => p.Add(x => x.Mine, false));
         Assert.Empty(atB.FindAll("p.reminder"));
-        Assert.Empty(inboxB.FindAll("span.reminder"));
+        Assert.Empty(inboxB.FindAll("span.status-reminder"));
 
         net.Clock.Advance(TimeSpan.FromHours(48));
         a.CheckDeadlines();
@@ -252,20 +252,22 @@ public sealed class DeadlineReminderTests : IDisposable
             Assert.Equal("status", cut.Find("p.reminder").GetAttribute("role"));
         }
 
-        inboxB.WaitForAssertion(() => Assert.Equal("Reminder", inboxB.Find("span.reminder").TextContent), Wait.Limit);
-        inboxC.WaitForAssertion(() => Assert.Equal("Reminder", inboxC.Find("span.reminder").TextContent), Wait.Limit);
+        inboxB.WaitForAssertion(
+            () => Assert.Equal("Reminder", inboxB.Find("span.status-reminder").TextContent), Wait.Limit);
+        inboxC.WaitForAssertion(
+            () => Assert.Equal("Reminder", inboxC.Find("span.status-reminder").TextContent), Wait.Limit);
 
-        atB.Find("select.verdict-option").Change("o1");
+        atB.Find(".option[data-id=o1] input.option-radio").Change(true);
         atB.Find("button.give-verdict").Click();
         atB.WaitForAssertion(() => Assert.Empty(atB.FindAll("p.reminder")), Wait.Limit);
-        inboxB.WaitForAssertion(() => Assert.Empty(inboxB.FindAll("span.reminder")), Wait.Limit);
+        inboxB.WaitForAssertion(() => Assert.Empty(inboxB.FindAll("span.status-reminder")), Wait.Limit);
 
         net.Clock.Advance(TimeSpan.FromHours(24));
         a.CheckDeadlines();
         await Network.PollAsync(a, c);
         atC.WaitForAssertion(() => Assert.Equal("Undecided", atC.Find("p.status").TextContent), Wait.Limit);
         Assert.Empty(atC.FindAll("p.reminder"));
-        inboxC.WaitForAssertion(() => Assert.Empty(inboxC.FindAll("span.reminder")), Wait.Limit);
+        inboxC.WaitForAssertion(() => Assert.Empty(inboxC.FindAll("span.status-reminder")), Wait.Limit);
     }
 
     // AC-7: the asker who is itself an unanswered decider sees the note from the reminder time on, until its verdict.
@@ -300,14 +302,15 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Equal((RequestStatus.Undecided, 1L), (asker.Status, asker.Revision));
         Assert.Equal(before + 2, OutboxIds("Alice").Count);
         IRenderedComponent<RequestList> sent = pages.Render<RequestList>(a, p => p.Add(x => x.Mine, true));
-        Assert.Equal("Undecided", sent.Find("span.status").TextContent);
+        Assert.Equal("Undecided", sent.Find("span.status-pill").TextContent);
 
         await Network.PollAsync(a, b, c);
         foreach (VerdictApp app in new[] { b, c })
         {
             IRenderedComponent<RequestList> inbox = pages.Render<RequestList>(app, p => p.Add(x => x.Mine, false));
             IRenderedComponent<RequestPage> page = pages.Render<RequestPage>(app, p => p.Add(x => x.Key, key));
-            inbox.WaitForAssertion(() => Assert.Equal("Undecided", inbox.Find("span.status").TextContent), Wait.Limit);
+            inbox.WaitForAssertion(
+                () => Assert.Equal("Undecided", inbox.Find("span.status-pill").TextContent), Wait.Limit);
             page.WaitForAssertion(() => Assert.Equal("Undecided", page.Find("p.status").TextContent), Wait.Limit);
         }
     }
@@ -331,18 +334,18 @@ public sealed class DeadlineReminderTests : IDisposable
         await Network.PollAsync(a, b, c);
 
         IRenderedComponent<RequestList> sent = pages.Render<RequestList>(a, p => p.Add(x => x.Mine, true));
-        Assert.Equal("Escalated", sent.Find("span.status").TextContent);
+        Assert.Equal("Escalated", sent.Find("span.status-pill").TextContent);
         IRenderedComponent<RequestPage> atA = pages.Render<RequestPage>(a, p => p.Add(x => x.Key, key));
         Assert.Equal("Escalated", atA.Find("p.status").TextContent);
         Assert.Equal("The deadline passed; you decide.", atA.Find("p.escalated").TextContent);
-        string label = atA.Find("section.asker-decide label").TextContent.Trim();
-        Assert.StartsWith("Option", label, StringComparison.Ordinal);
+        Assert.Equal(2, atA.FindAll("[role=radiogroup] input.option-radio:not([disabled])").Count);
         Assert.Equal("Decide as asker", atA.Find("button.asker-decide-button").TextContent);
         foreach (VerdictApp app in new[] { b, c })
         {
             IRenderedComponent<RequestList> inbox = pages.Render<RequestList>(app, p => p.Add(x => x.Mine, false));
             IRenderedComponent<RequestPage> page = pages.Render<RequestPage>(app, p => p.Add(x => x.Key, key));
-            inbox.WaitForAssertion(() => Assert.Equal("Escalated", inbox.Find("span.status").TextContent), Wait.Limit);
+            inbox.WaitForAssertion(
+                () => Assert.Equal("Escalated", inbox.Find("span.status-pill").TextContent), Wait.Limit);
             page.WaitForAssertion(
                 () => Assert.Equal("The deadline passed; the asker decides.", page.Find("p.escalated").TextContent),
                 Wait.Limit);
@@ -351,7 +354,7 @@ public sealed class DeadlineReminderTests : IDisposable
         }
 
         Assert.Equal("Only the asker can decide after escalation.", b.DecideAsAsker(key, "o1"));
-        atA.Find("select.asker-option").Change("o2");
+        atA.Find(".option[data-id=o2] input.option-radio").Change(true);
         atA.Find("button.asker-decide-button").Click();
 
         Assert.Empty(atA.FindAll(".asker-error"));
@@ -437,7 +440,7 @@ public sealed class DeadlineReminderTests : IDisposable
 
         Waits.Until(() => solo.Sent[0].Status == RequestStatus.Undecided, "the deadline loop closes the request");
         IRenderedComponent<RequestList> sent = pages.Render<RequestList>(solo, p => p.Add(x => x.Mine, true));
-        Assert.Equal("Undecided", sent.Find("span.status").TextContent);
+        Assert.Equal("Undecided", sent.Find("span.status-pill").TextContent);
 
         solo.Stop();
         (string? second, string? error) = solo.Send(

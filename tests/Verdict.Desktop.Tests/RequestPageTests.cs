@@ -25,8 +25,8 @@ public sealed class RequestPageTests : IDisposable
         IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A, p => p.Add(x => x.OnSent, key => sent = key));
 
         Assert.Equal(2, cut.FindAll(".option-draft").Count);
-        Assert.Equal(["me", "Bob", "Carol"], cut.FindAll("tr.person td:first-child").Select(cell => cell.TextContent));
-        Assert.Equal(4, cut.FindAll("select.rule option").Count);
+        Assert.Equal(["me", "Bob", "Carol"], cut.FindAll("li.person .person-name").Select(cell => cell.TextContent));
+        Assert.Equal(4, cut.FindAll("input.rule-option").Count);
         Assert.Single(cut.FindAll("input.deadline"));
         Assert.Equal(2, cut.FindAll("select.outcome option").Count);
         cut.Find("button.add-option").Click();
@@ -40,9 +40,9 @@ public sealed class RequestPageTests : IDisposable
         cut.FindAll("input.option-title")[1].Change("Postgres");
         cut.FindAll("textarea.option-cons")[1].Change("a server");
         cut.FindAll("input.recommend")[1].Change(true);
-        Row(cut, trio.B.OwnId).QuerySelector("input.decider")!.Change(true);
-        Row(cut, trio.C.OwnId).QuerySelector("input.consulted")!.Change(true);
-        cut.Find("select.rule").Change(nameof(DecisionRule.ConsultThenOwner));
+        Row(cut, trio.B.OwnId).QuerySelector("input.role-decides")!.Change(true);
+        Row(cut, trio.C.OwnId).QuerySelector("input.role-consulted")!.Change(true);
+        cut.Find($"input.rule-option[value={nameof(DecisionRule.ConsultThenOwner)}]").Change(true);
         cut.Find("input.deadline").Change("2026-03-09T17:30");
         cut.Find("select.outcome").Change(nameof(DeadlineOutcome.Escalate));
         cut.Find("button.send").Click();
@@ -61,7 +61,8 @@ public sealed class RequestPageTests : IDisposable
         Assert.Equal(2, trio.A.Undelivered);
     }
 
-    // AC-2: a request Open refuses shows the model's text, sends nothing and keeps the form.
+    // AC-2, job 723 AC-10: a draft Open refuses disables Send with the model's text (role=status), sends nothing
+    // and keeps the form.
     [Fact]
     public void Ask_Refused_ShowsReasonKeepsForm()
     {
@@ -69,9 +70,11 @@ public sealed class RequestPageTests : IDisposable
         cut.Find("input.question").Change("Which database?");
         cut.FindAll("input.option-title")[0].Change("SQLite");
 
-        cut.Find("button.send").Click();
-
-        Assert.False(string.IsNullOrEmpty(cut.Find(".error").TextContent));
+        Assert.True(cut.Find("button.send").HasAttribute("disabled"));
+        IElement check = cut.Find("p.check");
+        Assert.Equal("status", check.GetAttribute("role"));
+        Assert.False(string.IsNullOrEmpty(check.TextContent));
+        Assert.Empty(cut.FindAll("p.error"));
         Assert.Equal("Which database?", cut.Find("input.question").GetAttribute("value"));
         Assert.Equal("SQLite", cut.FindAll("input.option-title")[0].GetAttribute("value"));
         Assert.Empty(trio.A.Sent);
@@ -106,17 +109,18 @@ public sealed class RequestPageTests : IDisposable
             Assert.Equal("Which database?", cut.Find("h1.question").TextContent);
             Assert.Equal("We outgrow files.\nPick one.", cut.Find("p.context").TextContent);
             Assert.Equal("Asked by Alice", cut.Find("p.asker").TextContent);
-            IReadOnlyList<IElement> options = cut.FindAll("li.option");
+            IReadOnlyList<IElement> options = cut.FindAll("div.option");
             Assert.Equal(2, options.Count);
-            Assert.Equal(["small", "no server"], options[0].QuerySelectorAll(".pros li").Select(li => li.TextContent));
-            Assert.Equal(["one writer"], options[0].QuerySelectorAll(".cons li").Select(li => li.TextContent));
+            Assert.Equal(
+                ["small", "no server"], options[0].QuerySelectorAll(".pros li .text").Select(li => li.TextContent));
+            Assert.Equal(["one writer"], options[0].QuerySelectorAll(".cons li .text").Select(li => li.TextContent));
             Assert.Null(options[0].QuerySelector(".recommended"));
             Assert.NotNull(options[1].QuerySelector(".recommended"));
         }
 
         IRenderedComponent<RequestList> inbox = pages.Render<RequestList>(trio.B, p => p.Add(x => x.Mine, false));
         Assert.Equal("Which database?", inbox.Find("button.open").TextContent);
-        Assert.Equal("from Alice", inbox.Find(".asker").TextContent);
+        Assert.Equal("Alice", inbox.Find(".asker").TextContent);
     }
 
     // AC-5: B's verdict control is disabled with the reason until C commented; C's comment reaches A and comes
@@ -143,7 +147,7 @@ public sealed class RequestPageTests : IDisposable
         atB.WaitForAssertion(() => Assert.False(atB.Find("button.give-verdict").HasAttribute("disabled")), Wait.Limit);
         atC.WaitForAssertion(
             () => Assert.Equal("Postgres, we have ops.", atC.Find(".comment .text").TextContent), Wait.Limit);
-        atB.Find("select.verdict-option").Change("o2");
+        atB.Find(".option[data-id=o2] input.option-radio").Change(true);
         atB.Find("input.verdict-reason").Change("Agreed.");
         atB.Find("button.give-verdict").Click();
         Assert.Empty(atB.FindAll(".verdict-error"));
@@ -167,7 +171,7 @@ public sealed class RequestPageTests : IDisposable
         await Network.PollAsync(trio.A, trio.B);
         string key = Trio.KeyAt(trio.B);
         IRenderedComponent<RequestPage> atB = pages.Render<RequestPage>(trio.B, p => p.Add(x => x.Key, key));
-        atB.Find("select.verdict-option").Change("o2");
+        atB.Find(".option[data-id=o2] input.option-radio").Change(true);
         atB.Find("button.give-verdict").Click();
 
         atB.WaitForAssertion(() => Assert.Equal(VerdictApp.VerdictSent, atB.Find("p.blocked").TextContent), Wait.Limit);
@@ -210,12 +214,13 @@ public sealed class RequestPageTests : IDisposable
 
         sent.WaitForAssertion(() => Assert.Equal("SQLite", sent.FindAll("td.answer")[0].TextContent), Wait.Limit);
         IRenderedComponent<RequestPage> atC = pages.Render<RequestPage>(trio.C, p => p.Add(x => x.Key, key));
-        Assert.Equal("Answered", atC.FindAll("td.answer")[0].TextContent);
+        Assert.Equal("Answered", atC.FindAll("li.participant-chip .chip-state")[0].TextContent);
         Assert.Empty(atC.FindAll("td.delivery"));
+        Assert.Empty(atC.FindAll(".chip-state.comments"));
     }
 
     private static IElement Row(IRenderedComponent<AskPage> cut, string id)
     {
-        return cut.FindAll("tr.person").Single(row => row.GetAttribute("data-id") == id);
+        return cut.FindAll("li.person").Single(row => row.GetAttribute("data-id") == id);
     }
 }
