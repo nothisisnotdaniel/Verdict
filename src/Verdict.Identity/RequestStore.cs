@@ -8,14 +8,14 @@ namespace Verdict.Identity;
 /// <c>{"version":5,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
 /// "reminded","reopened"}]}</c>, the record as <see cref="RequestRecords"/> writes it; read and written like
 /// <c>peers.json</c> (<see cref="JsonFile"/>). A version 4 file (no <c>reopened</c>) loads with no reopen time; a
-/// version 3 file (records without <c>round</c>, <c>pastRounds</c> and
-/// <c>supersedes</c>) loads as round 1, no past rounds, superseding nothing; a version 2 file (records also without
-/// <c>contextSource</c>) loads with no source as well; a version 1 file (no <c>reminded</c>, records also without
-/// <c>escalatedAt</c> and <c>decidedByAsker</c>) loads with no reminder, not escalated and not decided by the asker
-/// as well. The first save after such a load first keeps a copy of the older file, as it is, in
-/// <see cref="CopyFileName"/> (<c>requests.v4.json</c>, <c>requests.v3.json</c>, <c>requests.v2.json</c> or
-/// <c>requests.v1.json</c>, owner-only); an existing copy is never overwritten. Load checks the shape only; the desktop checks each record
-/// with <c>DecisionRequest.FromRecord</c>.</summary>
+/// version 3 file (records without <c>round</c>, <c>pastRounds</c> and <c>supersedes</c>) loads as round 1, no past
+/// rounds, superseding nothing; a version 2 file (records also without <c>contextSource</c>) loads with no source as
+/// well; a version 1 file (no <c>reminded</c>, records also without <c>escalatedAt</c> and <c>decidedByAsker</c>)
+/// loads with no reminder, not escalated and not decided by the asker as well. The first save after such a load
+/// first keeps a copy of the older file, as it is, in <see cref="CopyFileName"/> (<c>requests.v4.json</c>,
+/// <c>requests.v3.json</c>, <c>requests.v2.json</c> or <c>requests.v1.json</c>, owner-only); an existing copy is
+/// never overwritten. Load checks the shape only; the desktop checks each record with
+/// <c>DecisionRequest.FromRecord</c>.</summary>
 public sealed class RequestStore
 {
     public const string FileName = "requests.json";
