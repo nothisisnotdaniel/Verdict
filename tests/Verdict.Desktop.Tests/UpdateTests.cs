@@ -255,6 +255,10 @@ public sealed class UpdateTests : IDisposable
         UpdateOutcome longer = UpdateOutcome.Failure(
             Network.Start, ReleaseBuild, new IOException(new string('x', 500)));
         Assert.Equal("failed: IOException: " + new string('x', 200), longer.Text);
+
+        string huge = "https://feed.example/a?token=secret " + new string('y', 1_000_000);
+        UpdateOutcome bounded = UpdateOutcome.Failure(Network.Start, ReleaseBuild, new IOException(huge));
+        Assert.Equal("failed: IOException: https://feed.example/a " + new string('y', 200 - 23), bounded.Text);
     }
 
     [Fact]

@@ -462,6 +462,11 @@ public sealed class ReleaseWorkflowTests
         }
     }
 
+    /// <summary>The SHA-512 nuget.org lists for vpk 1.2.161 (catalog packageHash, as hex).</summary>
+    private const string VpkSha512 =
+        "359f48f056f0973e1b1cf971bd67862b1dd35c21147f801d3c78541e2769a603"
+        + "3708a56dd5b1801c7add0630a36344b5ba892997ad2f03cf3dc00ccedbf8b19b";
+
     // Job 716 (AC-11): vpk at the Velopack package's exact version, one pack per desktop build, no token, no delta.
     [Fact]
     public void VpkIsInstalledAtTheVelopackPackageVersion()
@@ -473,10 +478,21 @@ public sealed class ReleaseWorkflowTests
         Assert.Matches(new Regex(@"^\d+\.\d+\.\d+$"), version);
 
         Dictionary<string, string> jobs = Jobs(Text());
-        foreach (string name in new[] { "build-macos", "build-windows" })
+        (string Job, string Tool)[] installs = [("build-macos", "shasum -a 512"), ("build-windows", "sha512sum")];
+        foreach ((string name, string tool) in installs)
         {
             string install = Step(jobs[name], "Install vpk");
-            Has("        run: dotnet tool install vpk --version " + version + " --tool-path vpk-tool\n", install);
+            Has("          dotnet tool install vpk --version " + version + " --tool-path vpk-tool\n", install);
+            Has("          VPK_SHA512: " + VpkSha512 + "\n", install);
+            Has(
+                "          SUM=$(" + tool + " vpk-tool/.store/vpk/" + version + "/vpk/" + version + "/vpk."
+                + version + ".nupkg)\n",
+                install);
+            Has("          if [ \"${SUM%% *}\" != \"$VPK_SHA512\" ]; then\n", install);
+            Assert.True(
+                install.IndexOf("SUM=$(", StringComparison.Ordinal)
+                < install.IndexOf("exit 1", StringComparison.Ordinal),
+                name + ": the hash is checked in the install step, before vpk runs");
         }
 
         Assert.Equal(2, Regex.Matches(Text(), "dotnet tool install").Count);

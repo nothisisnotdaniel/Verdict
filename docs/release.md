@@ -62,7 +62,8 @@ XML comment, MSB4024) fails the test suite rather than the release build.
 
 The self-update files ([update.md](update.md)): `build-macos` and `build-windows` install `vpk` with
 `dotnet tool install vpk --version 1.2.161 --tool-path vpk-tool`, the exact version of the `Velopack` package in
-`Verdict.Desktop.csproj` (`ReleaseWorkflowTests` compares them), and run `vpk pack --packId VerdictDesktop` on the
+`Verdict.Desktop.csproj` (`ReleaseWorkflowTests` compares them), check the downloaded package against the SHA-512
+nuget.org lists for that version (pinned in the step; a new version needs its new hash), and run `vpk pack --packId VerdictDesktop` on the
 desktop publish output with `--delta None`, no token and channel `<os>` for a release or `develop-<os>` for a version
 with a `-` (`os`: `osx`, `win`), so the two OSes' and develop's feeds never mix. `vpk` reads nothing from GitHub.
 `.github/scripts/vpk-files.sh` then moves every file `vpk` wrote into the upload and prints `<sha256>  <name>` for

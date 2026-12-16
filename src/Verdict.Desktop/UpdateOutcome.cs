@@ -26,6 +26,9 @@ internal sealed class UpdateOutcome
     /// <summary>A failure keeps at most this many characters of the exception's message.</summary>
     public const int MaxMessage = 200;
 
+    /// <summary>The most of a raw message <see cref="OneLine"/> looks at, so its regexes run on a bounded input.</summary>
+    public const int MaxRawMessage = 4096;
+
     // An http(s) address up to its query or fragment, which is dropped (it may hold a token).
     private static readonly Regex UrlTail = new(
         @"(https?://[^\s?#]*)[?#]\S*",
@@ -95,13 +98,22 @@ internal sealed class UpdateOutcome
         return new UpdateOutcome(utc, version, UpdateResultKind.Failed, null, type + ": " + message);
     }
 
-    /// <summary><paramref name="raw"/> on one line: line breaks and tabs become spaces, other control characters a
-    /// placeholder (<see cref="SafeText.OneLine"/>), and any http(s) address loses its user name, password, query
-    /// and fragment.</summary>
+    /// <summary>The first <see cref="MaxRawMessage"/> characters of <paramref name="raw"/> on one line: line breaks
+    /// and tabs become spaces, other control characters a placeholder (<see cref="SafeText.OneLine"/>), and any
+    /// http(s) address loses its user name, password, query and fragment. Should a regex still time out, the text is
+    /// empty rather than uncleaned.</summary>
     public static string OneLine(string raw)
     {
         ArgumentNullException.ThrowIfNull(raw);
-        string line = SafeText.OneLine(raw.Replace('\r', ' ').Replace('\t', ' '));
-        return UrlTail.Replace(UrlUser.Replace(line, "$1"), "$1");
+        string bounded = raw.Length > MaxRawMessage ? raw[..MaxRawMessage] : raw;
+        string line = SafeText.OneLine(bounded.Replace('\r', ' ').Replace('\t', ' '));
+        try
+        {
+            return UrlTail.Replace(UrlUser.Replace(line, "$1"), "$1");
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return "";
+        }
     }
 }

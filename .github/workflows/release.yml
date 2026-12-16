@@ -19,8 +19,9 @@
 #   vpk_sha256 output; every name matches ^[A-Za-z0-9._-]+$.
 # - release builds nothing. It downloads the artifacts, fails unless they hold exactly the six expected files and
 #   the reported vpk files (no name twice), each matching the hash its build job reported, then writes SHA256SUMS,
-#   attests every file in it (build provenance) and creates the GitHub release with all of them. After a proper vX.Y.Z it prunes the -develop prereleases at or below it
-#   (.github/scripts/old-prereleases.sh); a failed prune is only a warning.
+#   attests every file in it (build provenance) and creates the GitHub release with all of them. After a proper
+#   vX.Y.Z it prunes the -develop prereleases at or below it (.github/scripts/old-prereleases.sh); a failed prune
+#   is only a warning.
 # - Only release has write permissions; every other job reads contents at most. Checkout never keeps the token in
 #   .git/config, and only the release and prune steps get the token in their env.
 # - Refs, PR fields, job outputs and the run number reach the shell only through environment variables, never
@@ -292,8 +293,19 @@ jobs:
           tar -czf "dist/$NAME.tar.gz" -C "$RUNNER_TEMP/pack" "$NAME"
 
       # Exact version, equal to the Velopack package in Verdict.Desktop.csproj (ReleaseWorkflowTests compares them).
+      # Before vpk first runs, the downloaded package must match the SHA-512 nuget.org lists for vpk 1.2.161
+      # (catalog packageHash); a new version needs its new hash here.
       - name: Install vpk
-        run: dotnet tool install vpk --version 1.2.161 --tool-path vpk-tool
+        env:
+          VPK_SHA512: 359f48f056f0973e1b1cf971bd67862b1dd35c21147f801d3c78541e2769a6033708a56dd5b1801c7add0630a36344b5ba892997ad2f03cf3dc00ccedbf8b19b
+        run: |
+          set -eu
+          dotnet tool install vpk --version 1.2.161 --tool-path vpk-tool
+          SUM=$(shasum -a 512 vpk-tool/.store/vpk/1.2.161/vpk/1.2.161/vpk.1.2.161.nupkg)
+          if [ "${SUM%% *}" != "$VPK_SHA512" ]; then
+            echo "The vpk package does not match its pinned SHA-512" >&2
+            exit 1
+          fi
 
       # The self-update files (docs/update.md) from the same publish output. No token and no delta: vpk reads nothing
       # from GitHub. A prerelease goes to the develop-osx channel, a release to osx.
@@ -391,8 +403,19 @@ jobs:
           (cd pack && 7z a -tzip -bd "../dist/$NAME.zip" "$NAME" > /dev/null)
 
       # Exact version, equal to the Velopack package in Verdict.Desktop.csproj (ReleaseWorkflowTests compares them).
+      # Before vpk first runs, the downloaded package must match the SHA-512 nuget.org lists for vpk 1.2.161
+      # (catalog packageHash); a new version needs its new hash here.
       - name: Install vpk
-        run: dotnet tool install vpk --version 1.2.161 --tool-path vpk-tool
+        env:
+          VPK_SHA512: 359f48f056f0973e1b1cf971bd67862b1dd35c21147f801d3c78541e2769a6033708a56dd5b1801c7add0630a36344b5ba892997ad2f03cf3dc00ccedbf8b19b
+        run: |
+          set -eu
+          dotnet tool install vpk --version 1.2.161 --tool-path vpk-tool
+          SUM=$(sha512sum vpk-tool/.store/vpk/1.2.161/vpk/1.2.161/vpk.1.2.161.nupkg)
+          if [ "${SUM%% *}" != "$VPK_SHA512" ]; then
+            echo "The vpk package does not match its pinned SHA-512" >&2
+            exit 1
+          fi
 
       # The self-update files (docs/update.md) from the same publish output. No token and no delta: vpk reads nothing
       # from GitHub. A prerelease goes to the develop-win channel, a release to win.

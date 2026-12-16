@@ -62,6 +62,14 @@ public sealed class OwnerOnlyLog
         string temporary = path + ".new";
         File.Delete(temporary);
         KeyStore.CreateOwnerOnly(temporary, bytes);
+        // Checked again just before the rename, so the window is small. A link put there in between is replaced by
+        // the rename, never written through (rename does not follow links): a same-user race in the owner's folder.
+        if (OwnerOnlyFile.Exists(path) && !IsRegular())
+        {
+            File.Delete(temporary);
+            return false;
+        }
+
         File.Move(temporary, path, overwrite: true);
         return true;
     }

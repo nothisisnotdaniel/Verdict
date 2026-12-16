@@ -76,7 +76,9 @@ develop build can move to releases (whose version is lower) and back.
 `update.log` in the data folder: one line per outcome, `yyyy-MM-ddTHH:mm:ssZ <version> <text>`, for example
 `2026-03-02T09:00:00Z 1.2.0 no newer version`. Only the newest 100 lines are kept (and at most 256 KiB are read). The
 file is written owner-only through a `.new` file and a rename. A `update.log` that is a link or not a regular file is
-left alone and nothing is written; a failed write never stops the loop or the app.
+left alone and nothing is written (checked when the write starts and again just before the rename; a link put there
+by the same user in between is replaced by the rename, never written through); a failed write never stops the loop
+or the app.
 
 ## Trust model
 
