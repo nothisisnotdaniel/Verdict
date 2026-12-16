@@ -398,6 +398,39 @@ public sealed class ThemeSettingsPageTests : IDisposable
         Assert.DoesNotContain("‮", cut.Find("section.appearance").TextContent, StringComparison.Ordinal);
     }
 
+    // Nits (review-ux 1, 2; review-ui 1): the theme buttons are off while the editor previews; the form, the editor,
+    // the rename field and a delete confirm take keyboard focus; the confirm question wraps and only the name is cut.
+    [Fact]
+    public void Editor_LocksTheChoiceAndOpenedPartsTakeFocus()
+    {
+        Create("Ocean");
+        BunitContext context = pages.For(solo.App);
+        IRenderedComponent<SettingsPage> cut = context.Render<SettingsPage>();
+
+        cut.Find("li.theme-row[data-slug=ocean] button.theme-rename-start").Click();
+        cut.WaitForAssertion(() => Assert.Single(context.JSInterop.VerifyFocusAsyncInvoke(1)), Wait.Limit);
+        cut.Find("button.theme-rename-cancel").Click();
+        cut.Find("li.theme-row[data-slug=ocean] button.theme-delete").Click();
+        cut.WaitForAssertion(() => Assert.Equal(2, context.JSInterop.VerifyFocusAsyncInvoke(2).Count), Wait.Limit);
+        IElement confirm = cut.Find("p.theme-confirm");
+        Assert.DoesNotContain("theme-line", confirm.ClassList);
+        Assert.Equal(("Ocean", "Ocean"), (confirm.QuerySelector("span.theme-line")!.TextContent,
+            confirm.QuerySelector("span.theme-line")!.GetAttribute("title")));
+        cut.Find("button.theme-delete-cancel").Click();
+
+        cut.Find("button.theme-new").Click();
+        cut.WaitForAssertion(() => Assert.Equal(3, context.JSInterop.VerifyFocusAsyncInvoke(3).Count), Wait.Limit);
+        Assert.All(cut.FindAll("div.theme-choice button"), button => Assert.False(button.HasAttribute("disabled")));
+        cut.Find("input.theme-new-name").Change("Mine");
+        cut.Find("button.theme-form-edit").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(4, context.JSInterop.VerifyFocusAsyncInvoke(4).Count), Wait.Limit);
+        Assert.Equal("-1", cut.Find("div.theme-editor h3").GetAttribute("tabindex"));
+        Assert.All(cut.FindAll("div.theme-choice button"), button => Assert.True(button.HasAttribute("disabled")));
+        cut.Find("button.theme-cancel").Click();
+        Assert.All(cut.FindAll("div.theme-choice button"), button => Assert.False(button.HasAttribute("disabled")));
+    }
+
     private static IReadOnlyList<string> Buttons(IRenderedComponent<SettingsPage> cut)
     {
         return cut.FindAll("div.theme-choice button").Select(button => button.TextContent).ToList();

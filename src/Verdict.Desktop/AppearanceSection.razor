@@ -11,7 +11,7 @@
         {
             string shownName = SafeText.OneLine(option.Name);
             <button class="btn theme-option" data-choice="@option.Choice" title="@shownName"
-                    aria-pressed="@(option.Choice == shown ? "true" : "false")"
+                    disabled="@(editor is not null)" aria-pressed="@(option.Choice == shown ? "true" : "false")"
                     @onclick="() => Choose(option)"><span class="theme-line">@shownName</span></button>
         }
     </div>
@@ -26,18 +26,20 @@
                     @if (renaming == slug)
                     {
                         <label class="theme-rename">New name
-                            <input class="theme-rename-input" maxlength="200" @bind="renameText" />
+                            <input class="theme-rename-input" maxlength="200" @bind="renameText"
+                                   @ref="renameInput" />
                         </label>
                         <button class="btn btn-primary theme-rename-save" @onclick="() => Rename(slug)">Save</button>
                         <button class="btn theme-rename-cancel" @onclick="CancelRow">Cancel</button>
                     }
                     else if (deleting == slug)
                     {
-                        <p class="theme-confirm theme-line" title="@shownName">Delete the theme @shownName? Its file is
-                            removed.</p>
+                        <p class="theme-confirm">Delete the theme <span class="theme-confirm-name theme-line"
+                            title="@shownName">@shownName</span>? Its file is removed.</p>
                         <button class="btn btn-primary theme-delete-confirm" @onclick="() => Delete(slug, shownName)">
                             Delete</button>
-                        <button class="btn theme-delete-cancel" @onclick="CancelRow">Cancel</button>
+                        <button class="btn theme-delete-cancel" @onclick="CancelRow"
+                                @ref="deleteCancel">Cancel</button>
                     }
                     else
                     {
@@ -65,7 +67,7 @@
                     </button>
                 }
             </div>
-            <label>Name <input class="theme-new-name" maxlength="200" @bind="newName" /></label>
+            <label>Name <input class="theme-new-name" maxlength="200" @bind="newName" @ref="nameInput" /></label>
             <div class="theme-actions">
                 <button class="btn btn-primary theme-form-edit" @onclick="OpenNew">Edit colours</button>
                 <button class="btn theme-form-cancel" @onclick="CloseForm">Cancel</button>
@@ -80,7 +82,7 @@
     {
         string shownName = SafeText.OneLine(editor.Name);
         <div class="theme-editor">
-            <h3 class="theme-line" title="@shownName">Theme: @shownName</h3>
+            <h3 class="theme-line" title="@shownName" tabindex="-1" @ref="editorHeading">Theme: @shownName</h3>
             <p class="theme-based">Based on @ThemeChoice.NameOf(editor.Base).</p>
             <div class="theme-colours">
                 @foreach (string key in ThemeColours.Keys)
@@ -141,6 +143,23 @@
     private Dictionary<string, string> cardColours = new(StringComparer.Ordinal);
     private IReadOnlyList<string> warnings = [];
 
+    // What gets keyboard focus after the next render: the name field of the form, the editor heading, the rename
+    // field or the Cancel of a delete confirm, since the button that opened it is gone.
+    private Focus focus;
+    private ElementReference nameInput;
+    private ElementReference editorHeading;
+    private ElementReference renameInput;
+    private ElementReference deleteCancel;
+
+    private enum Focus
+    {
+        None,
+        Name,
+        Editor,
+        Rename,
+        DeleteCancel,
+    }
+
     [Inject]
     private IJSRuntime Js { get; set; } = null!;
 
@@ -149,6 +168,32 @@
         options = App.ThemeOptions.ToList();
         customs = options.Where(option => option.Slug is not null).ToList();
         shown = App.ShownTheme;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        Focus target = focus;
+        focus = Focus.None;
+        ElementReference? element = target switch
+        {
+            Focus.Name => nameInput,
+            Focus.Editor => editorHeading,
+            Focus.Rename => renameInput,
+            Focus.DeleteCancel => deleteCancel,
+            _ => null,
+        };
+        if (element is { } shownElement)
+        {
+            try
+            {
+                await shownElement.FocusAsync();
+            }
+            catch (Exception exception) when (exception is JSException or JSDisconnectedException
+                or TaskCanceledException or ObjectDisposedException or InvalidOperationException)
+            {
+                // Focus is a help only; the window may be closing.
+            }
+        }
     }
 
     protected override void OnDisposing()
@@ -191,12 +236,14 @@
         deleting = null;
         renaming = custom.Slug;
         renameText = custom.Name;
+        focus = Focus.Rename;
     }
 
     private void StartDelete(string slug)
     {
         renaming = null;
         deleting = slug;
+        focus = Focus.DeleteCancel;
     }
 
     private void CancelRow()
@@ -235,6 +282,7 @@
         startChoice = ThemeChoice.Of(ThemeBase.Verdict);
         newName = "";
         message = null;
+        focus = Focus.Name;
     }
 
     private void CloseForm()
@@ -282,6 +330,7 @@
         editSlug = slug;
         colours = new Dictionary<string, string>(draft.Colours, StringComparer.Ordinal);
         cardColours = new Dictionary<string, string>(draft.CardColours, StringComparer.Ordinal);
+        focus = Focus.Editor;
         await Preview();
     }
 

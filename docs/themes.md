@@ -131,5 +131,6 @@ custom theme has a row with Edit, Rename and Delete (Delete asks inline: "Delete
 removed."); presets have none. New theme… opens Start from (every theme, Verdict pressed first) and a name; a name
 that is not 1 to 60 characters shows "A theme name must be 1 to 60 characters.". The editor (`Theme: <name>`,
 `Based on <base>.`) has one labelled colour input per key (Cream: frame and `Cards: ` inputs), previews every change
-and lists contrast warnings; Save writes the file (nothing before Save) and chooses a new theme. Every theme name goes
+and lists contrast warnings; while it is open the theme buttons are disabled. Opening the form, the editor, a
+rename or a delete confirm moves keyboard focus to its name field, heading, rename field or Cancel. Save writes the file (nothing before Save) and chooses a new theme. Every theme name goes
 through `SafeText.OneLine`, is Razor-encoded and is cut by CSS with the full text in `title`.

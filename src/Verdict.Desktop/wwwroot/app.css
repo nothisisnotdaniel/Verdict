@@ -558,6 +558,8 @@ textarea.card { min-height: 90px; font-size: var(--text-xs); }
   border-bottom: 1px solid var(--border-subtle);
 }
 .theme-row .theme-name { flex: 1; font-weight: 600; }
+.theme-confirm { flex: 1 1 100%; min-width: 0; margin: 0; }
+.theme-confirm-name { display: inline-block; max-width: 100%; vertical-align: bottom; font-weight: 600; }
 .theme-form, .theme-editor {
   margin-top: var(--space-3); padding: var(--space-3); background: var(--bg-surface-subtle);
   border: 1px solid var(--border-subtle); border-radius: var(--radius-md);

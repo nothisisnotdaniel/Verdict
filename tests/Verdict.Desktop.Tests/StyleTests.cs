@@ -43,6 +43,8 @@ public sealed partial class StyleTests
         window.verdictTheme = (function () {
             var namePattern = /^--[a-z0-9-]+$/;
             var valuePattern = /^#[0-9a-f]{6}([0-9a-f]{2})?$/;
+            // The one theme sheet, kept across calls: each call drops it from adoptedStyleSheets by identity, so other
+            // adopted sheets stay and the theme sheet is always last, after app.css.
             var sheet = null;
 
             function block(selector, map) {
