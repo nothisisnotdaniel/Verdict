@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.AspNetCore.TestHost;
@@ -140,6 +141,7 @@ internal sealed class Network : IDisposable
             InboundOpenPerAsker = caps?.OpenPerAsker ?? defaults.InboundOpenPerAsker,
             InboundOpenTotal = caps?.OpenTotal ?? defaults.InboundOpenTotal,
             InboundStoreBytes = caps?.StoreBytes ?? defaults.InboundStoreBytes,
+            SystemCulture = TestCulture.English,
         });
         apps.Add(app);
         Assert.Null(app.SaveSettings(name, RelayUrl.AbsoluteUri));
@@ -358,18 +360,31 @@ internal sealed class Solo : IDisposable
     private readonly List<HttpClient> clients = [];
     private readonly Func<UpdateChannel, IUpdateSource>? updateSources;
     private readonly string? version;
+    private readonly CultureInfo systemCulture;
 
     public Solo()
         : this(null, null)
     {
     }
 
+    /// <summary>An instance on a system whose UI culture is <paramref name="systemCulture"/> (job 737).</summary>
+    public Solo(CultureInfo systemCulture)
+        : this(null, null, systemCulture)
+    {
+    }
+
     /// <summary>An instance whose update loop uses <paramref name="updateSources"/> and reports
     /// <paramref name="version"/> as the running version (job 716).</summary>
     public Solo(Func<UpdateChannel, IUpdateSource>? updateSources, string? version)
+        : this(updateSources, version, TestCulture.English)
+    {
+    }
+
+    private Solo(Func<UpdateChannel, IUpdateSource>? updateSources, string? version, CultureInfo systemCulture)
     {
         this.updateSources = updateSources;
         this.version = version;
+        this.systemCulture = systemCulture;
         Clock = new FakeTimeProvider(Network.Start);
         Clock.SetLocalTimeZone(TimeZoneInfo.Utc);
         Folder = Path.Combine(root.Path, "data");
@@ -454,8 +469,31 @@ internal sealed class Solo : IDisposable
             Http = http,
             UpdateSources = updateSources,
             Version = version ?? UpdateChannels.CurrentVersion,
+            SystemCulture = systemCulture,
         });
         apps.Add(app);
         return app;
+    }
+}
+
+/// <summary>The system culture every test instance gets, so the pages show English with en-US dates whatever the
+/// machine's language is (docs/desktop.md, "Language").</summary>
+internal static class TestCulture
+{
+    public static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+
+    public static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
+
+    /// <summary><paramref name="at"/> as the pages show it in <see cref="English"/> ("g", UTC clock), with the
+    /// narrow no-break space some ICU versions put before AM/PM made a plain space.</summary>
+    public static string Date(DateTimeOffset at)
+    {
+        return Plain(at.UtcDateTime.ToString("g", English));
+    }
+
+    /// <summary><paramref name="text"/> with every no-break space (U+00A0, U+202F) as a plain space.</summary>
+    public static string Plain(string text)
+    {
+        return text.Replace('\u202F', ' ').Replace('\u00A0', ' ');
     }
 }

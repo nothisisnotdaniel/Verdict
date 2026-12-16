@@ -1,55 +1,72 @@
-@* Card sections: Appearance (the theme, docs/themes.md), Profile (the own name) and Relay (the relay URL with the relay state), saved by one Save below them,
+@* Card sections: Appearance (the theme, docs/themes.md), Language (System, English or Deutsch, applied at once),
+   Profile (the own name) and Relay (the relay URL with the relay state), saved by one Save below them,
    the count of dropped inbound blobs with the last fixed reason, the count of refused intake files with the last
    fixed reason, and the update settings with the version and the last update outcome (docs/desktop.md,
    docs/intake.md, docs/update.md). *@
 @using Verdict.Identity
 @inherits LiveComponent
 
-<h1 class="page-title">Settings</h1>
+<h1 class="page-title">@Texts.Get("NavSettings")</h1>
 <AppearanceSection />
+<section class="language card-section">
+    <h2 id="language-heading">@Texts.Get("Language")</h2>
+    <span class="segmented" role="radiogroup" aria-labelledby="language-heading">
+        @foreach ((string value, string label) in Languages())
+        {
+            string choice = value;
+            <label class="seg-item"><input type="radio" class="language-option" name="language" value="@choice"
+                checked="@(language == choice)" data-language="@choice"
+                @onchange="() => SetLanguage(choice)" /><span>@label</span></label>
+        }
+    </span>
+    @if (languageMessage is not null)
+    {
+        <p class="error language-error" role="alert">@Texts.Fixed(languageMessage)</p>
+    }
+</section>
 <section class="profile card-section">
-    <h2>Profile</h2>
-    <label>Name <input class="name" @bind="name" /></label>
+    <h2>@Texts.Get("Profile")</h2>
+    <label>@Texts.Get("Name") <input class="name" @bind="name" /></label>
 </section>
 <section class="relay-settings card-section">
-    <h2>Relay</h2>
-    <label>Relay URL <input class="relay" placeholder="https://" @bind="relayUrl" /></label>
+    <h2>@Texts.Get("Relay")</h2>
+    <label>@Texts.Get("RelayUrl") <input class="relay" placeholder="https://" @bind="relayUrl" /></label>
     <RelayStatus Inline="true" />
 </section>
 <div class="settings-save">
-    <button class="save btn btn-primary" title="Saves the name and the relay URL" @onclick="Save">Save</button>
+    <button class="save btn btn-primary" title="@Texts.Get("SaveSettingsTitle")" @onclick="Save">@Texts.Get("Save")</button>
     @if (message is not null)
     {
-        <p class="@(saved ? "note" : "error")" role="@(saved ? "status" : "alert")">@message</p>
+        <p class="@(saved ? "note" : "error")" role="@(saved ? "status" : "alert")">@(saved ? Texts.Get("Saved") : Texts.Fixed(message))</p>
     }
 </div>
 <section class="refused card-section">
-    <h2>Refused messages</h2>
-    <p class="refused-count">@refusedCount.ToString(CultureInfo.InvariantCulture)</p>
+    <h2>@Texts.Get("RefusedMessages")</h2>
+    <p class="refused-count">@Texts.Number(refusedCount)</p>
     @if (lastRefusal is not null)
     {
-        <p class="last-refusal">@lastRefusal</p>
+        <p class="last-refusal">@Texts.Fixed(lastRefusal)</p>
     }
 </section>
 <section class="intake-refused card-section">
-    <h2>Refused pushed questions</h2>
-    <p class="intake-refused-count">@intakeRefusedCount.ToString(CultureInfo.InvariantCulture)</p>
+    <h2>@Texts.Get("RefusedPushed")</h2>
+    <p class="intake-refused-count">@Texts.Number(intakeRefusedCount)</p>
     @if (lastIntakeRefusal is not null)
     {
-        <p class="last-intake-refusal">@lastIntakeRefusal</p>
+        <p class="last-intake-refusal">@Texts.Fixed(lastIntakeRefusal)</p>
     }
 </section>
 <section class="updates card-section">
-    <h2>Updates</h2>
-    <label><input type="checkbox" class="update-enabled" @bind="updateEnabled" /> Update automatically</label>
-    <label>Channel
+    <h2>@Texts.Get("Updates")</h2>
+    <label><input type="checkbox" class="update-enabled" @bind="updateEnabled" /> @Texts.Get("UpdateAutomatically")</label>
+    <label>@Texts.Get("Channel")
         <select class="update-channel" @bind="updateChannel">
-            <option value="">Same as this build (@UpdateChannels.Label(App.BuildChannel))</option>
-            <option value="@UpdateSettings.Release">Releases</option>
-            <option value="@UpdateSettings.Develop">Develop prereleases</option>
+            <option value="">@Texts.Format("SameAsBuild", UpdateChannels.Label(App.BuildChannel, Texts))</option>
+            <option value="@UpdateSettings.Release">@UpdateChannels.Label(UpdateChannel.Release, Texts)</option>
+            <option value="@UpdateSettings.Develop">@UpdateChannels.Label(UpdateChannel.Develop, Texts)</option>
         </select>
     </label>
-    <label>Check every
+    <label>@Texts.Get("CheckEvery")
         <select class="update-interval" @bind="updateInterval">
             @foreach ((int hours, string label) in Intervals())
             {
@@ -57,21 +74,18 @@
             }
         </select>
     </label>
-    <button class="update-save btn btn-primary" @onclick="SaveUpdates">Save</button>
+    <button class="update-save btn btn-primary" @onclick="SaveUpdates">@Texts.Get("Save")</button>
     @if (updateMessage is not null)
     {
         <p class="update-message @(updateSaved ? "note" : "error")"
-           role="@(updateSaved ? "status" : "alert")">@updateMessage</p>
+           role="@(updateSaved ? "status" : "alert")">@(updateSaved ? Texts.Get("Saved") : Texts.Fixed(updateMessage))</p>
     }
-    <p class="app-version">Version @App.ShownVersion</p>
-    <p class="update-last" role="status">@lastUpdate</p>
+    <p class="app-version">@Texts.Format("Version", ShownVersion)</p>
+    <p class="update-last" role="status">@LastUpdate()</p>
 </section>
 
 @code {
-    private static readonly (int Hours, string Label)[] Choices =
-    [
-        (1, "1 hour"), (6, "6 hours"), (12, "12 hours"), (24, "1 day"), (168, "7 days"),
-    ];
+    private static readonly int[] Choices = [1, 6, 12, 24, 168];
 
     private string name = "";
     private string relayUrl = "";
@@ -86,7 +100,9 @@
     private string updateInterval = "";
     private string? updateMessage;
     private bool updateSaved;
-    private string lastUpdate = "";
+    private UpdateOutcome? last;
+    private string language = VerdictSettings.LanguageSystem;
+    private string? languageMessage;
 
     protected override void OnInitialized()
     {
@@ -111,25 +127,58 @@
         lastRefusal = App.LastRefusal;
         intakeRefusedCount = App.IntakeRefusedCount;
         lastIntakeRefusal = App.LastIntakeRefusal;
-        UpdateOutcome? last = App.UpdateStatus.Last;
-        lastUpdate = last is null
-            ? "No update check yet."
-            : "Last check " + Shown.Time(last.Utc, App.Time) + ": " + last.Text;
+        last = App.UpdateStatus.Last;
+        language = App.Language;
+    }
+
+    /// <summary>The running version; a build without one shows "development build" in the current language.</summary>
+    private string ShownVersion => App.ShownVersion == UpdateChannels.DevelopmentBuild
+        ? Texts.Get("DevelopmentBuild")
+        : App.ShownVersion;
+
+    /// <summary>The last update outcome in the current language (update.log keeps the English line).</summary>
+    private string LastUpdate()
+    {
+        return last is null
+            ? Texts.Get("NoUpdateCheck")
+            : Texts.Format("LastCheck", Texts.Date(last.Utc, App.Time), last.Label(Texts));
+    }
+
+    /// <summary>The language choices; the names "English" and "Deutsch" are never translated.</summary>
+    private IEnumerable<(string Value, string Label)> Languages()
+    {
+        yield return (VerdictSettings.LanguageSystem, Texts.Get("LanguageSystem"));
+        yield return (VerdictSettings.LanguageEnglish, "English");
+        yield return (VerdictSettings.LanguageGerman, "Deutsch");
+    }
+
+    private void SetLanguage(string value)
+    {
+        languageMessage = App.SetLanguage(value);
+        Refresh();
     }
 
     /// <summary>The fixed choices, plus the saved interval when the file holds another one.</summary>
     private IEnumerable<(int Hours, string Label)> Intervals()
     {
         int saved = App.Updates.IntervalHours;
-        if (Choices.All(choice => choice.Hours != saved))
+        if (Choices.All(choice => choice != saved))
         {
-            yield return (saved, saved.ToString(CultureInfo.InvariantCulture) + " hours");
+            yield return (saved, Texts.Count(saved, "HoursOne", "HoursMany"));
         }
 
-        foreach ((int Hours, string Label) choice in Choices)
+        foreach (int choice in Choices)
         {
-            yield return choice;
+            yield return (choice, IntervalLabel(choice));
         }
+    }
+
+    /// <summary>"1 hour", "N hours", or whole days ("1 day", "7 days").</summary>
+    private string IntervalLabel(int hours)
+    {
+        return hours >= 24 && hours % 24 == 0
+            ? Texts.Count(hours / 24, "DaysOne", "DaysMany")
+            : Texts.Count(hours, "HoursOne", "HoursMany");
     }
 
     private void SaveUpdates()

@@ -138,7 +138,9 @@ public sealed class LayoutTests : IDisposable
         AssertPill(sent, "status-pill status-open", "Open");
         Assert.Equal("Alice", inboxB.Find(".details .asker").TextContent);
         Assert.Equal("Consult, then owner", inboxB.Find(".details .rule").TextContent);
-        Assert.Equal("due " + Shown.Time(draft.Deadline.Value, trio.B.Time), inboxB.Find(".details .due").TextContent);
+        Assert.Equal(
+            "due " + TestCulture.Date(draft.Deadline.Value),
+            TestCulture.Plain(inboxB.Find(".details .due").TextContent));
         Assert.Equal("0 of 1 deciders answered", sent.Find(".details .answered").TextContent);
         Assert.Empty(sent.FindAll(".details .asker"));
         Assert.Equal(2, sent.FindAll("tr.participant").Count);
@@ -279,7 +281,8 @@ public sealed class LayoutTests : IDisposable
         Assert.Equal("Decided: Postgres", banner.QuerySelector("h2.decided-title")!.TextContent);
         DateTimeOffset decidedAt = trio.A.Find(key)!.DecidedAt!.Value;
         Assert.Equal(Network.Start.AddHours(2), decidedAt);
-        Assert.Equal(Shown.Time(decidedAt, trio.A.Time), banner.QuerySelector("p.decided-at")!.TextContent);
+        Assert.Equal(
+            TestCulture.Date(decidedAt), TestCulture.Plain(banner.QuerySelector("p.decided-at")!.TextContent));
         Assert.Equal("Decided by Bob", banner.QuerySelector("p.decided-by")!.TextContent.Trim());
         IElement reason = Assert.Single(banner.QuerySelectorAll("li.decided-reason"));
         Assert.Equal("Bob", reason.QuerySelector(".reason-author")!.TextContent);
@@ -288,7 +291,8 @@ public sealed class LayoutTests : IDisposable
 
         IElement atCBanner = atC.Find("section.decided-banner");
         Assert.Equal("Decided: Postgres", atCBanner.QuerySelector("h2.decided-title")!.TextContent);
-        Assert.Equal(Shown.Time(decidedAt, trio.C.Time), atCBanner.QuerySelector("p.decided-at")!.TextContent);
+        Assert.Equal(
+            TestCulture.Date(decidedAt), TestCulture.Plain(atCBanner.QuerySelector("p.decided-at")!.TextContent));
         Assert.Null(atCBanner.QuerySelector("p.decided-by"));
         Assert.Null(atCBanner.QuerySelector(".decided-reason"));
         Assert.Empty(atC.FindAll("button.reopen"));
@@ -457,7 +461,7 @@ public sealed class LayoutTests : IDisposable
             peers.FindAll("section.card-section").Select(section => section.QuerySelector("h2")!.TextContent));
         Assert.Equal(2, peers.FindAll("section.peer-list li.peer").Count);
         Assert.Equal(
-            ["Appearance", "Profile", "Relay", "Refused messages", "Refused pushed questions", "Updates"],
+            ["Appearance", "Language", "Profile", "Relay", "Refused messages", "Refused pushed questions", "Updates"],
             settings.FindAll("section.card-section").Select(section => section.QuerySelector("h2")!.TextContent));
         Assert.NotNull(settings.Find("section.relay-settings").QuerySelector(".relay-inline-status"));
     }

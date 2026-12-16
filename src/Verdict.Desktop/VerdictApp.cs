@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Globalization;
 using System.Text;
 using Verdict.Core;
 using Verdict.Core.Identity;
@@ -51,6 +52,10 @@ internal sealed class VerdictAppOptions
     /// would make it larger is dropped (<see cref="VerdictApp.StoreFull"/>), so the rest of the 64 MiB file cap stays
     /// free for the user's own actions.</summary>
     public long InboundStoreBytes { get; init; } = 48L * 1024 * 1024;
+
+    /// <summary>The system's culture: the language <c>system</c> follows it (docs/desktop.md, "Language"). Tests pin
+    /// it, so their results do not depend on the machine.</summary>
+    public CultureInfo SystemCulture { get; init; } = CultureInfo.CurrentUICulture;
 }
 
 /// <summary>
@@ -70,6 +75,7 @@ internal sealed partial class VerdictApp : IDisposable
     public const string NameTooLong = "The name is longer than 100 bytes.";
     public const string RelayRefused = "The relay URL must use https://, or http:// to this computer.";
     public const string SaveFailed = "The change could not be saved.";
+    public const string LanguageRefused = "The language is not known.";
     public const string PeerUnknown = "The peer is not known.";
     public const string ConsultPending =
         "The owner can decide only after every consulted person has commented or the deadline has passed.";
@@ -130,6 +136,7 @@ internal sealed partial class VerdictApp : IDisposable
     private readonly string version;
     private readonly UpdateStatus updateStatus = new();
     private readonly StartupUpdate? updater;
+    private readonly CultureInfo systemCulture;
     private VerdictSettings settings;
     private PeerBook book;
     private List<StoredRequest> requests;
@@ -147,6 +154,7 @@ internal sealed partial class VerdictApp : IDisposable
     private string? lastRefusal;
     private int intakeRefusedCount;
     private string? lastIntakeRefusal;
+    private volatile Texts texts;
 
     /// <summary>Opens the data folder: creates the keys on first start and loads settings, peers, requests and the
     /// outbox. Throws <see cref="IdentityException"/> (a fixed text) when a file is refused.</summary>
@@ -171,6 +179,8 @@ internal sealed partial class VerdictApp : IDisposable
         requestStore = new RequestStore(options.Folder);
         themeStore = new ThemeStore(options.Folder, ThemeTokens.BaseColours);
         settings = settingsStore.Load();
+        systemCulture = options.SystemCulture;
+        texts = TextsFor(settings.Language);
         book = peerStore.Load(OwnIdentity(settings.Name));
         requests = requestStore.Load().ToList();
         foreach (StoredRequest stored in requests)
@@ -439,7 +449,7 @@ internal sealed partial class VerdictApp : IDisposable
         bool restart;
         lock (gate)
         {
-            VerdictSettings next = new(name, url, settings.Updates, settings.Theme);
+            VerdictSettings next = new(name, url, settings.Updates, settings.Theme, settings.Language);
             try
             {
                 settingsStore.Save(next);
@@ -518,7 +528,7 @@ internal sealed partial class VerdictApp : IDisposable
             changed = !settings.Updates.SameAs(updates);
             if (changed)
             {
-                VerdictSettings next = new(settings.Name, settings.RelayUrl, updates, settings.Theme);
+                VerdictSettings next = new(settings.Name, settings.RelayUrl, updates, settings.Theme, settings.Language);
                 try
                 {
                     settingsStore.Save(next);
@@ -1711,10 +1721,10 @@ internal sealed partial class VerdictApp : IDisposable
     {
         if (participant == own)
         {
-            return string.IsNullOrWhiteSpace(settings.Name) ? "me" : settings.Name;
+            return string.IsNullOrWhiteSpace(settings.Name) ? texts.Get("Me") : settings.Name;
         }
 
-        return PeerOf(participant)?.Name ?? "Unknown peer";
+        return PeerOf(participant)?.Name ?? texts.Get("UnknownPeer");
     }
 
     /// <summary>True when <paramref name="participant"/> is a peer marked Verified; never the own instance.</summary>
@@ -1978,12 +1988,12 @@ internal sealed partial class VerdictApp : IDisposable
             {
                 Core.Verdict? verdict = request.Verdicts.FirstOrDefault(given => given.Decider == participant);
                 answered = verdict is not null;
-                answer = verdict is null ? "Waiting" : TitleOf(request, verdict.OptionId);
+                answer = verdict is null ? texts.Get("Waiting") : TitleOf(request, verdict.OptionId);
             }
             else
             {
                 answered = stored.Answered.Contains(participant);
-                answer = answered ? "Answered" : "Waiting";
+                answer = texts.Get(answered ? "Answered" : "Waiting");
             }
         }
 

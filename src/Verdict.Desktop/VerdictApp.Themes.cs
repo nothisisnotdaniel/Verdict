@@ -38,6 +38,21 @@ internal static class ThemeChoice
         return null;
     }
 
+    /// <summary>The name Settings shows for a base in the language of <paramref name="texts"/> ("Verdict" is never
+    /// translated).</summary>
+    public static string NameOf(ThemeBase theme, Texts texts)
+    {
+        ArgumentNullException.ThrowIfNull(texts);
+        return theme switch
+        {
+            ThemeBase.Verdict => "Verdict",
+            ThemeBase.Light => texts.Get("ThemeLight"),
+            ThemeBase.Dark => texts.Get("ThemeDark"),
+            ThemeBase.Cream => texts.Get("ThemeCream"),
+            _ => texts.Get("ThemeSystem"),
+        };
+    }
+
     /// <summary>The name Settings shows for a base.</summary>
     public static string NameOf(ThemeBase theme)
     {
@@ -376,7 +391,7 @@ internal sealed partial class VerdictApp
     {
         lock (gate)
         {
-            VerdictSettings next = new(settings.Name, settings.RelayUrl, settings.Updates, choice);
+            VerdictSettings next = new(settings.Name, settings.RelayUrl, settings.Updates, choice, settings.Language);
             try
             {
                 settingsStore.Save(next);

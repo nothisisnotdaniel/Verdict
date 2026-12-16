@@ -6,9 +6,9 @@
 <aside class="sidebar">
     <div class="sidebar-header">
         <span class="app-brand"><span class="app-brand-mark"><Icon Name="check" /></span>Verdict</span>
-        <span class="e2ee" title="End-to-end encrypted"><Icon Name="lock" />E2EE</span>
+        <span class="e2ee" title="@Texts.Get("E2eeTitle")"><Icon Name="lock" />E2EE</span>
     </div>
-    <nav class="nav" aria-label="Pages">
+    <nav class="nav" aria-label="@Texts.Get("NavPages")">
         @foreach ((NavPage target, string label, string icon, int count) in Items())
         {
             NavPage to = target;
@@ -17,7 +17,7 @@
                 <Icon Name="@icon" /><span class="nav-label">@label</span>
                 @if (count > 0)
                 {
-                    <span class="nav-badge">@count.ToString(CultureInfo.InvariantCulture)</span>
+                    <span class="nav-badge">@Texts.Number(count)</span>
                 }
             </button>
         }
@@ -32,9 +32,6 @@
 </aside>
 
 @code {
-    /// <summary>The text when no own name is set.</summary>
-    public const string NoName = "No name set";
-
     private string name = "";
     private int inbox;
     private int sent;
@@ -47,7 +44,8 @@
     [Parameter]
     public EventCallback<NavPage> OnShow { get; set; }
 
-    private string ShownName => SafeText.OneLine(name).Trim().Length == 0 ? NoName : SafeText.OneLine(name);
+    private string ShownName =>
+        SafeText.OneLine(name).Trim().Length == 0 ? Texts.Get("NoName") : SafeText.OneLine(name);
 
     protected override void Refresh()
     {
@@ -61,11 +59,11 @@
 
     private IEnumerable<(NavPage Target, string Label, string Icon, int Count)> Items()
     {
-        yield return (NavPage.Inbox, "Inbox", "inbox", inbox);
-        yield return (NavPage.Sent, "Sent", "sent", sent);
-        yield return (NavPage.Drafts, "Drafts", "drafts", drafts);
-        yield return (NavPage.Propose, "Propose", "propose", 0);
-        yield return (NavPage.Peers, "Peers", "peers", peers);
-        yield return (NavPage.Settings, "Settings", "settings", 0);
+        yield return (NavPage.Inbox, Texts.Get("NavInbox"), "inbox", inbox);
+        yield return (NavPage.Sent, Texts.Get("NavSent"), "sent", sent);
+        yield return (NavPage.Drafts, Texts.Get("NavDrafts"), "drafts", drafts);
+        yield return (NavPage.Propose, Texts.Get("NavPropose"), "propose", 0);
+        yield return (NavPage.Peers, Texts.Get("NavPeers"), "peers", peers);
+        yield return (NavPage.Settings, Texts.Get("NavSettings"), "settings", 0);
     }
 }

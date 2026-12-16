@@ -63,7 +63,7 @@ public sealed class ThemeSettingsPageTests : IDisposable
         Assert.Equal(["Verdict"], Pressed(cut));
     }
 
-    // AC-2: a click saves the choice in version 3, keeps the other settings, shows the status and raises Changed.
+    // AC-2: a click saves the choice (version 4 since job 737, which adds the language), keeps the other settings, shows the status and raises Changed.
     [Theory]
     [InlineData("Dark", "dark")]
     [InlineData("Dim Cream", "preset:dim-cream")]
@@ -81,7 +81,7 @@ public sealed class ThemeSettingsPageTests : IDisposable
         IElement message = cut.Find("p.theme-message");
         Assert.Equal(("Theme: " + name + ".", "status"), (message.TextContent, message.GetAttribute("role")));
         string json = File.ReadAllText(SettingsPath);
-        Assert.Contains("\"version\": 3", json, StringComparison.Ordinal);
+        Assert.Contains("\"version\": 4", json, StringComparison.Ordinal);
         Assert.Contains("\"theme\": \"" + stored + "\"", json, StringComparison.Ordinal);
         VerdictSettings saved = new SettingsStore(solo.Folder).Load();
         Assert.Equal(("Alice", "https://relay.example/", 24), (saved.Name, saved.RelayUrl, saved.Updates.IntervalHours));

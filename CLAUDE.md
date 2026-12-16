@@ -75,7 +75,7 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Identity](docs/identity.md): instance keys on disk, peer cards and the peer book, the sealed and signed envelope,
   refusals, signed verdicts.
 - [Desktop app](docs/desktop.md): the Photino.Blazor app: data folder and its files, `VerdictApp`, inbound rules,
-  pages, look (colour tokens, themes, CSP styling rules), peer text, tests.
+  pages, look (colour tokens, themes, CSP styling rules), language (English/German, resx), peer text, tests.
 - [Intake](docs/intake.md): questions pushed from Context: the `intake/` drop folder, the file format, how Context
   writes a file, the scan and its refusals, drafts.
 - [Messages](docs/messages.md): the request, comment and update payloads, strict readers, decision records.

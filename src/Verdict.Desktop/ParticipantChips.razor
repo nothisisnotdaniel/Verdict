@@ -7,8 +7,8 @@
 {
     int deciders = view.Participants.Count(person => person.Role == "Decider");
     int answered = view.Participants.Count(person => person.Role == "Decider" && person.HasAnswered);
-    string progress = Shown.Answered(answered, deciders);
-    <section class="participants-section" aria-label="Participants">
+    string progress = Shown.Answered(answered, deciders, Texts);
+    <section class="participants-section" aria-label="@Texts.Get("Participants")">
         <p class="progress-label">@progress</p>
         @if (deciders > 0)
         {
@@ -17,19 +17,19 @@
         <ul class="participant-chips">
             @foreach (ParticipantView person in view.Participants)
             {
-                string name = SafeText.OneLine(person.Name) + (person.IsMe ? " (me)" : "");
+                string name = Shown.PersonName(person, Texts);
                 <li class="participant-chip" data-id="@person.Id">
                     <span class="avatar" aria-hidden="true">@Shown.Initial(person.Name)</span>
                     <span class="chip-name line" title="@name">@name</span><VerifiedMark Verified="@person.Verified" />
-                    <span class="chip-role">@person.Role</span>
+                    <span class="chip-role">@Shown.Role(person.Role, Texts)</span>
                     @if (person.Role == "Decider")
                     {
-                        string state = person.HasAnswered ? "Answered" : "Waiting";
-                        <span class="chip-state @state.ToLowerInvariant()">@state</span>
+                        string state = person.HasAnswered ? "answered" : "waiting";
+                        <span class="chip-state @state">@Texts.Get(person.HasAnswered ? "Answered" : "Waiting")</span>
                     }
                     else if (view.IsMine)
                     {
-                        <span class="chip-state comments">@Shown.Comments(person.CommentCount)</span>
+                        <span class="chip-state comments">@Shown.Comments(person.CommentCount, Texts)</span>
                     }
                 </li>
             }

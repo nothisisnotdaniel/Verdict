@@ -87,6 +87,13 @@ internal static class UpdateChannels
     /// <summary>The label the Settings page shows.</summary>
     public static string Label(UpdateChannel channel)
     {
-        return channel == UpdateChannel.Develop ? "Develop prereleases" : "Releases";
+        return Label(channel, Texts.English);
+    }
+
+    /// <summary>The label the Settings page shows, in the language of <paramref name="texts"/>.</summary>
+    public static string Label(UpdateChannel channel, Texts texts)
+    {
+        ArgumentNullException.ThrowIfNull(texts);
+        return texts.Get(channel == UpdateChannel.Develop ? "ChannelDevelop" : "ChannelRelease");
     }
 }

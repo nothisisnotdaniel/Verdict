@@ -2,10 +2,13 @@
 
 @if (Verified)
 {
-    <span class="verified" role="img" title="Verified peer" aria-label="Verified peer">✓</span>
+    <span class="verified" role="img" title="@App.Texts.Get("VerifiedPeer")" aria-label="@App.Texts.Get("VerifiedPeer")">✓</span>
 }
 
 @code {
+    [Inject]
+    internal VerdictApp App { get; set; } = null!;
+
     [Parameter]
     public bool Verified { get; set; }
 }
