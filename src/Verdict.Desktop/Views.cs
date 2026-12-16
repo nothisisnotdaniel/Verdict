@@ -149,7 +149,7 @@ internal sealed class RequestView
     /// the asker's reminder came (participant), or the reminder time has come (the asker as decider).</summary>
     public required bool ReminderDue { get; init; }
 
-    /// <summary>True when this instance asked the request, it is open and escalated: the asker decides.</summary>
+    /// <summary>True when this instance proposed the request, it is open and escalated: the asker decides.</summary>
     public required bool CanDecideAsAsker { get; init; }
 
     /// <summary>The Context note the request was pushed from (untrusted text), or null.</summary>
@@ -164,7 +164,7 @@ internal sealed class RequestView
     /// <summary>The decided rounds before the current one, oldest first.</summary>
     public required IReadOnlyList<PastRoundView> PastRounds { get; init; }
 
-    /// <summary>True when this instance asked the request and it is decided: the asker may reopen it.</summary>
+    /// <summary>True when this instance proposed the request and it is decided: the asker may reopen it.</summary>
     public required bool CanReopen { get; init; }
 
     /// <summary>When the request was decided, or null while it is not.</summary>
@@ -229,7 +229,7 @@ internal sealed class ProposeDraft
 
     public DeadlineOutcome Outcome { get; set; } = DeadlineOutcome.CloseUndecided;
 
-    /// <summary>The key of the decided request (asked by this instance) this one supersedes, or null.</summary>
+    /// <summary>The key of the decided request (proposed by this instance) this one supersedes, or null.</summary>
     public string? Supersedes { get; set; }
 
     /// <summary>The round of <see cref="Supersedes"/> that was chosen; <see cref="VerdictApp.Send"/> refuses when

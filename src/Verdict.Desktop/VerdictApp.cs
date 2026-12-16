@@ -378,7 +378,7 @@ internal sealed partial class VerdictApp : IDisposable
     /// <summary>Requests sent to this instance, newest first.</summary>
     public IReadOnlyList<RequestView> Inbox => Views(mine: false, drafts: false);
 
-    /// <summary>Requests this instance asked (drafts not included), newest first.</summary>
+    /// <summary>Requests this instance proposed (drafts not included), newest first.</summary>
     public IReadOnlyList<RequestView> Sent => Views(mine: true, drafts: false);
 
     /// <summary>Drafts (questions pushed from Context, not sent yet), newest first.</summary>
@@ -396,7 +396,7 @@ internal sealed partial class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>The view of the draft (a <see cref="RequestStatus.Draft"/> request this instance asked) under
+    /// <summary>The view of the draft (a <see cref="RequestStatus.Draft"/> request this instance proposed) under
     /// <paramref name="key"/>, or null when there is none (unknown key, sent or discarded draft, received
     /// request).</summary>
     public RequestView? FindDraft(string key)
@@ -688,7 +688,7 @@ internal sealed partial class VerdictApp : IDisposable
     }
 
     /// <summary>One scan of <c>intake/</c> (the intake loop calls it; tests call it directly): each question taken
-    /// becomes a <see cref="RequestStatus.Draft"/> request asked by this instance (a new id, options <c>o1</c>, …,
+    /// becomes a <see cref="RequestStatus.Draft"/> request proposed by this instance (a new id, options <c>o1</c>, …,
     /// the Context source), stored before its file is deleted; nothing is sent. Refusals raise
     /// <see cref="IntakeRefusedCount"/>. Returns the number of drafts made; 0 when the save failed (the files stay
     /// for the next scan).</summary>
@@ -942,7 +942,7 @@ internal sealed partial class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>Keeps the deadlines of the requests this instance asked (the deadline loop calls it; tests call it
+    /// <summary>Keeps the deadlines of the requests this instance proposed (the deadline loop calls it; tests call it
     /// directly). Before the deadline, from <see cref="DeadlineSchedule.ReminderAt"/> on, it seals one
     /// <c>reminder</c> to every decider of an open request who has no verdict and is not this instance, once (it
     /// stores <see cref="StoredRequest.Reminded"/>). At or after the deadline it applies the outcome
@@ -1260,7 +1260,7 @@ internal sealed partial class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>A draft asked by this instance from a pushed question: a new id, options o1, ... and the
+    /// <summary>A draft proposed by this instance from a pushed question: a new id, options o1, ... and the
     /// source.</summary>
     private StoredRequest DraftOf(PushedQuestion pushed, DateTimeOffset now)
     {
@@ -1342,7 +1342,7 @@ internal sealed partial class VerdictApp : IDisposable
             return "The request is already known.";
         }
 
-        // Counted by the asker of the verified envelope (sender); requests this instance asked never count.
+        // Counted by the asker of the verified envelope (sender); requests this instance proposed never count.
         if (requests.Count(stored => stored.Record.Asker == sender && stored.Record.Status == RequestStatus.Open)
             >= inboundOpenPerAsker)
         {
@@ -1527,7 +1527,7 @@ internal sealed partial class VerdictApp : IDisposable
         return Commit(Replace(stored, WithReminded(stored, now)), items) is null;
     }
 
-    /// <summary>When this instance asked the open request and its deadline is due but not applied yet, applies it
+    /// <summary>When this instance proposed the open request and its deadline is due but not applied yet, applies it
     /// (<see cref="DecisionRequest.CheckDeadline"/>) and sends the update, giving the saved entry
     /// (<paramref name="current"/>). Returns null, or the fixed text when the change could not be saved.</summary>
     private string? ApplyDueDeadline(StoredRequest stored, out StoredRequest current)
