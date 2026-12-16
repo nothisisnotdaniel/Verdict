@@ -45,7 +45,8 @@ public sealed class IntakeScan
 /// <see cref="PushedQuestions.Read"/> refuses is deleted; a file those checks refuse (a link, not a regular file,
 /// another owner, group or other access, too large) is left in place and remembered in memory by name, length and
 /// write time: it is skipped without opening, is not counted again and takes no part in the limit until it changes
-/// or is gone; so is a file that could not be deleted (<see cref="Delete"/>). A refused folder is counted once until a scan finds it owner-only again. Thread-safe.
+/// or is gone; so is a file that could not be deleted (<see cref="Delete"/>). A refused folder is counted once until
+/// a scan finds it owner-only again. Thread-safe.
 /// </summary>
 public sealed class IntakeFolder
 {

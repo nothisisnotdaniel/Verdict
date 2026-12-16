@@ -9,7 +9,8 @@ namespace Verdict.Core.Intake;
 /// at most <see cref="MaxFileBytes"/>. <see cref="Read"/> is strict: any other shape, a blank question or option
 /// title, more than 10 options, more than 20 pros or cons on an option, a pro or con that is blank, longer than 500
 /// characters or holds a control character, or a note or key <see cref="ContextSource"/> refuses throws
-/// <see cref="IdentityException"/> with <see cref="Error"/>. No file access here: the desktop reads the folder.</summary>
+/// <see cref="IdentityException"/> with <see cref="Error"/>. No file access here: the desktop reads the
+/// folder.</summary>
 public static class PushedQuestions
 {
     public const string Error = "The pushed question is not valid.";

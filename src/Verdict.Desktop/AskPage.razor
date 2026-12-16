@@ -95,7 +95,8 @@
     [Parameter]
     public string? DraftKey { get; set; }
 
-    private string FromContext => $"From Context: {SafeText.OneLine(contextNote ?? "")} (?d {SafeText.OneLine(contextKey ?? "")})";
+    private string FromContext =>
+        $"From Context: {SafeText.OneLine(contextNote ?? "")} (?d {SafeText.OneLine(contextKey ?? "")})";
 
     protected override void OnParametersSet()
     {

@@ -418,8 +418,11 @@ public sealed class DeadlineReminderTests : IDisposable
         }
 
         File.WriteAllText(path, file.ToJsonString());
+        byte[] version1 = File.ReadAllBytes(path);
+        string copy = Path.Combine(folder, RequestStore.CopyFileName(1));
 
         StoredRequest loaded = StoredAt("Alice");
+        Assert.False(File.Exists(copy));
         Assert.Equal(RequestRecords.ToBytes(original.Record), RequestRecords.ToBytes(loaded.Record));
         Assert.Equal((original.At, original.Revision), (loaded.At, loaded.Revision));
         Assert.Null(loaded.Reminded);
@@ -437,6 +440,12 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.True(request["record"]!.AsObject().ContainsKey("escalatedAt"));
         Assert.True(request["record"]!.AsObject().ContainsKey("decidedByAsker"));
         Assert.True(request["record"]!.AsObject().ContainsKey("contextSource"));
+        Assert.Equal(version1, File.ReadAllBytes(copy));
+        Assert.False(File.Exists(Path.Combine(folder, RequestStore.CopyFileName(2))));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(copy));
+        }
 
         saved["version"] = 4;
         string refusedText = saved.ToJsonString();
@@ -472,6 +481,17 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Null(reopened.Comment(key, "Still open."));
         JsonObject saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         Assert.Equal(3, (int)saved["version"]!);
+        string copy = Path.Combine(folder, RequestStore.CopyFileName(2));
+        Assert.Equal(file.ToJsonString(), File.ReadAllText(copy));
+
+        // A later version 2 file never overwrites the copy kept first; saves of a version 3 file make no copy.
+        Assert.Null(reopened.Comment(key, "Again."));
+        Assert.Equal(file.ToJsonString(), File.ReadAllText(copy));
+        File.WriteAllText(path, file.ToJsonString() + "\n");
+        RequestStore store = new(folder);
+        store.Save(store.Load());
+        Assert.Equal(file.ToJsonString(), File.ReadAllText(copy));
+        Assert.Equal(3, (int)JsonNode.Parse(File.ReadAllText(path))!["version"]!);
 
         file["requests"]![0]!["record"]!.AsObject()["contextSource"] = null;
         File.WriteAllText(path, file.ToJsonString());

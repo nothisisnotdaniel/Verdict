@@ -23,7 +23,7 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `signing.key`, `sealing.key` | `KeyStore` | the instance keys |
 | `peers.json` | `PeerStore` | the peer book |
 | `settings.json` | `SettingsStore` | `{"version":1,"name","relayUrl"}`; no file: no name, no relay |
-| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant and `reminded` (when the reminder was sent or taken, else null); version 3 (version 1, without `reminded`, `escalatedAt`, `decidedByAsker` and `contextSource`, and version 2, without `contextSource`, still load with no source; the next save writes version 3) |
+| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant and `reminded` (when the reminder was sent or taken, else null); version 3 (version 1, without `reminded`, `escalatedAt`, `decidedByAsker` and `contextSource`, and version 2, without `contextSource`, still load with no source; the next save writes version 3, after it first keeps the older file as it is in `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy) |
 | `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
 
