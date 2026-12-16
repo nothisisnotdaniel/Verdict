@@ -132,6 +132,20 @@ public sealed class PeerStoreVersionTests : IDisposable
         Assert.False(File.Exists(CopyPath));
     }
 
+    // A duplicate peer (the same card twice) is refused by PeerBook.Add with its own fixed text, as in version 1;
+    // the file stays.
+    [Fact]
+    public void ADuplicatePeerIsRefusedAndTheFileStays()
+    {
+        WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":[" + Entry(Ann, "null") + "," + Entry(Ann, "null") + "]}");
+        byte[] before = File.ReadAllBytes(PeersPath);
+
+        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+
+        Assert.Equal("A peer with this signing key is already added.", error.Message);
+        Assert.Equal(before, File.ReadAllBytes(PeersPath));
+    }
+
     [Fact]
     public void AVersion1FileLoadsWithEveryPeerUnverified()
     {

@@ -41,7 +41,7 @@
         <li class="peer" data-id="@peer.Id">
             <span class="name line" title="@SafeText.OneLine(peer.Name)">@SafeText.OneLine(peer.Name)</span><VerifiedMark Verified="@peer.Verified" />
             <code class="fingerprint">@peer.Fingerprint</code>
-            <span class="verification">@(peer.Verified ? "Verified" : "Unverified")</span>
+            <span class="verification@(peer.Verified ? " is-verified" : "")">@(peer.Verified ? "Verified" : "Unverified")</span>
             @if (peer.Verified)
             {
                 <button class="unverify" @onclick="() => SetVerified(peer.Id, false)">Remove verification</button>

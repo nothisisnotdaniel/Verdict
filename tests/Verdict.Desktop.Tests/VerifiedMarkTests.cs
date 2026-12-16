@@ -103,6 +103,7 @@ public sealed class VerifiedMarkTests : IDisposable
     {
         Assert.Equal("SPAN", mark.TagName);
         Assert.Equal("verified", mark.ClassName);
+        Assert.Equal("img", mark.GetAttribute("role"));
         Assert.Equal("Verified peer", mark.GetAttribute("title"));
         Assert.Equal("Verified peer", mark.GetAttribute("aria-label"));
     }
