@@ -35,11 +35,13 @@ spikes #3/#13 (job 679): self-hosted, by default behind Tailscale.
 | `DELETE /mailboxes/{key}/messages/{id}` (signed) | Claims the mailbox (also on `404`). `204` deleted; `404` missing or in another mailbox (which stays untouched); `400`; `401` |
 | `GET /health` | `200` `ok` (not rate limited) |
 
-Error bodies are fixed short texts. Only `application/octet-stream` posts are taken because a browser page can send
-`text/plain`, form or multipart posts as simple requests without a CORS preflight; an octet-stream post needs a
-preflight, which the relay never answers, so a web page open on the relay host cannot fill mailboxes. The body limit
-is enforced before the blob is buffered: a declared length over the limit is refused at once, a chunked body is read
-at most to the limit plus one byte, and Kestrel's `MaxRequestBodySize` is the same limit.
+Error bodies are fixed short texts. The body limit is enforced before the blob is buffered: a declared length over the
+limit is refused at once, a chunked body is read at most to the limit plus one byte, and Kestrel's
+`MaxRequestBodySize` is the same limit.
+
+Only `application/octet-stream` posts are taken because a browser page can send `text/plain`, form or multipart posts
+as simple requests without a CORS preflight; an octet-stream post needs a preflight, which the relay never answers, so
+a web page open on the relay host cannot fill mailboxes.
 
 ## Settings
 
