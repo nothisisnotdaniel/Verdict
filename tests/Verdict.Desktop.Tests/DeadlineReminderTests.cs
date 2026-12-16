@@ -285,7 +285,8 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Equal("Escalated", atA.Find("p.status").TextContent);
         Assert.Equal("The deadline passed; you decide.", atA.Find("p.escalated").TextContent);
         string label = atA.Find("section.asker-decide label").TextContent.Trim();
-        Assert.StartsWith("Decide", label, StringComparison.Ordinal);
+        Assert.StartsWith("Option", label, StringComparison.Ordinal);
+        Assert.Equal("Decide as asker", atA.Find("button.asker-decide-button").TextContent);
         foreach (VerdictApp app in new[] { b, c })
         {
             IRenderedComponent<RequestList> inbox = pages.Render<RequestList>(app, p => p.Add(x => x.Mine, false));

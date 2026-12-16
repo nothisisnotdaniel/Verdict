@@ -702,10 +702,8 @@ internal sealed class VerdictApp : IDisposable
 
         StopLoop();
         stopping?.Cancel();
-        if (loop is not null && !loop.Wait(StopLimit))
-        {
-            // A check still running finishes on its own; it holds no file open.
-        }
+        // A check still running after the limit finishes on its own; it holds no file open.
+        loop?.Wait(StopLimit);
 
         stopping?.Dispose();
     }
@@ -764,17 +762,31 @@ internal sealed class VerdictApp : IDisposable
     {
         try
         {
-            CheckDeadlines();
+            CheckDeadlinesOnce();
             await first;
             while (true)
             {
-                CheckDeadlines();
+                CheckDeadlinesOnce();
                 await Task.Delay(deadlineInterval, time, stop);
             }
         }
         catch (OperationCanceledException)
         {
             // Stopped.
+        }
+    }
+
+    /// <summary>One check of the deadline loop: a failure (a save that fails, ...) does not end the loop; the next
+    /// check tries again, as the relay poller does.</summary>
+    private void CheckDeadlinesOnce()
+    {
+        try
+        {
+            CheckDeadlines();
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // Tried again at the next check.
         }
     }
 

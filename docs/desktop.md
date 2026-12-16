@@ -12,7 +12,7 @@ on macOS and Linux, `%APPDATA%\Verdict` on Windows) through `VerdictApp`, regist
 pages; nothing is overwritten. Once settings name a relay URL, `VerdictApp.Start` runs `RelayPoller.RunAsync` in the
 background (every 60 s); saving another relay URL restarts it. `Start` also runs the deadline loop, with or
 without a relay URL: `CheckDeadlines` at once and then every `VerdictAppOptions.DeadlineInterval` (60 s) on the
-clock; `Stop` ends both loops.
+clock; a check that fails is tried again at the next one. `Stop` ends both loops.
 
 The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked like the keys, see
 [identity.md](identity.md)):
@@ -90,7 +90,8 @@ update still goes out; after an `Escalate` deadline they are taken on the escala
 - `reminder`: it comes from the asker of a known request ("The reminder is for an unknown request."), this instance
   decides it ("The reminder is for a request this instance does not decide."), the request is open ("The reminder
   is for a request that is not open.") and no reminder was taken before ("The reminder was already taken."). It
-  sets only `reminded`;
+  sets only `reminded`, also when this instance already sent its verdict (kept on purpose: the asker may not have
+  taken that verdict yet, and the note shows only while no verdict is sent);
 - any other kind is refused.
 
 Every other blob is dropped: it changes nothing, is never answered, is deleted from the relay (accepted, so 100
@@ -116,7 +117,7 @@ visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
   commented and before the deadline), it is disabled and shows why. A decider without a verdict on an open request
   sees "Reminder: your verdict is due by <deadline>." once it took a reminder (the asker as decider: from the
   reminder time). An escalated request says "The deadline passed; you decide." to the asker, with an option list
-  and a Decide button, and "The deadline passed; the asker decides." to everyone else.
+  and a "Decide as asker" button, and "The deadline passed; the asker decides." to everyone else.
 - **Ask**: question, context, two or more options (title, pros and cons one per line, add and remove), the
   recommendation, deciders and consulted people from the peers and "me", the rule, an optional deadline (local time
   of the clock's time zone) and what happens at it, with the note "Deciders who have not answered get one reminder

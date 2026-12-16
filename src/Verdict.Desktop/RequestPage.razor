@@ -33,7 +33,7 @@ else
         {
             <section class="asker-decide">
                 <h2>Your decision</h2>
-                <label>Decide
+                <label>Option
                     <select class="asker-option" @bind="askerChoice">
                         <option value="">Choose an option</option>
                         @foreach (OptionView option in view.Options)
@@ -42,7 +42,7 @@ else
                         }
                     </select>
                 </label>
-                <button class="asker-decide-button" @onclick="DecideAsAsker">Decide</button>
+                <button class="asker-decide-button" @onclick="DecideAsAsker">Decide as asker</button>
                 @if (askerMessage is not null)
                 {
                     <p class="error asker-error" role="alert">@askerMessage</p>
