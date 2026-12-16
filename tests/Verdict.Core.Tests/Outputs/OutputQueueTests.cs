@@ -1,4 +1,8 @@
+using System.Net;
+using System.Runtime.Versioning;
 using Verdict.Core.Outputs;
+using Verdict.Core.Tests.Relay;
+using Verdict.Outputs;
 
 namespace Verdict.Core.Tests.Outputs;
 
@@ -146,5 +150,48 @@ public sealed class OutputQueueTests
         ScriptedChannel two = new("adr", () => PublishResult.Published);
 
         Assert.Throws<ArgumentException>(() => new OutputQueue([one, two], new InMemoryOutputStore(), clock));
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task PublishesOnAnAdrAContextAndAWebhookChannelAndRetriesOnlyTheWebhook()
+    {
+        using GitRepo repo = new();
+        string drop = Path.Combine(repo.Root, "context-inbox");
+        string secret = Path.Combine(repo.Root, "hook.secret");
+        File.WriteAllText(secret, new string('s', 40));
+        File.SetUnixFileMode(secret, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        FakeTimeProvider clock = new(Requests.Start);
+        int posts = 0;
+        FakeHttpHandler handler = new(_ => FakeHttpHandler.Status(
+            Interlocked.Increment(ref posts) == 1 ? HttpStatusCode.ServiceUnavailable
+                : HttpStatusCode.OK));
+        using HttpClient http = new(handler);
+        WebhookChannel hook = new(
+            new WebhookChannelConfig("hook", new Uri("https://hooks.example.test/v"), secret), clock, http);
+        ContextDropChannel context = new(new ContextChannelConfig("context", drop));
+        OutputQueue queue = new([repo.Channel(), context, hook], new InMemoryOutputStore(), clock);
+        DecisionRecord record = Records.Decided();
+
+        IReadOnlyList<OutputItem> items = queue.Enqueue(record);
+        await queue.RunDueAsync(CancellationToken.None);
+
+        Assert.Equal(
+            [OutputState.Published, OutputState.Published, OutputState.Pending],
+            items.Select(item => item.State));
+        Assert.Equal("hook", Assert.Single(queue.Failures).ChannelName);
+        Assert.Equal(WebhookChannel.ServerError, items[2].LastError);
+        Assert.Equal(["0001-which-database.md"], repo.AdrFiles());
+        Assert.Equal(["request-1.json"], Directory.GetFiles(drop).Select(Path.GetFileName));
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        await queue.RunDueAsync(CancellationToken.None);
+
+        Assert.All(items, item => Assert.Equal(OutputState.Published, item.State));
+        Assert.Equal(2, handler.Count);
+        Assert.Equal(["ADR 0001: Which database?"], repo.Subjects());
+        Assert.Equal(["request-1.json"], Directory.GetFiles(drop).Select(Path.GetFileName));
+        Assert.Equal(DecisionJson.Write(record), handler.Requests[1].Body);
+        Assert.Empty(queue.Failures);
     }
 }

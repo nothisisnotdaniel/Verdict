@@ -40,6 +40,25 @@ public sealed class JsonOutputStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task TheContextSourceSurvivesANewInstance()
+    {
+        string file = Path.Combine(temp.FullName, "outputs-queue.json");
+        FakeTimeProvider clock = new(Requests.Start);
+        ScriptedChannel channel = new("context", () => PublishResult.RetryLater("Down."));
+        OutputQueue queue = new([channel], new JsonOutputStore(file), clock);
+        queue.Enqueue(Records.With(id: "r1", source: new ContextSource("Projects/Queue.md", "q-12")));
+        queue.Enqueue(Records.With(id: "r2"));
+        await queue.RunDueAsync(CancellationToken.None);
+
+        List<OutputItem> items = new JsonOutputStore(file).All().OrderBy(item => item.Record.Id, StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Equal("Projects/Queue.md", items[0].Record.ContextSource?.Note);
+        Assert.Equal("q-12", items[0].Record.ContextSource?.QuestionKey);
+        Assert.Null(items[1].Record.ContextSource);
+    }
+
+    [Fact]
     public async Task AQueueOnTheReloadedStoreRetriesThePendingItem()
     {
         string file = Path.Combine(temp.FullName, "outputs-queue.json");

@@ -21,7 +21,9 @@ internal static class Records
         string reason = "cheaper",
         string pro = "cheap",
         string con = "slow",
-        string decider = "ann")
+        string decider = "ann",
+        ContextSource? source = null,
+        DecisionRule rule = DecisionRule.SingleOwner)
     {
         DecisionOption a = new("a", "Option A", ["fast"], ["costly"]);
         DecisionOption b = new("b", titleB, [pro], [con]);
@@ -35,10 +37,40 @@ internal static class Records
             "a",
             [ann],
             [Requests.Eve],
-            DecisionRule.SingleOwner,
+            rule,
             [new Verdict(ann, "b", Requests.Start, reason)],
             "b",
-            Requests.Start);
+            Requests.Start,
+            source);
+    }
+
+    /// <summary>A majority record of two deciders (one without a reason), from Context, with times that have
+    /// fractions of a second and a non-UTC offset.</summary>
+    public static DecisionRecord Rich()
+    {
+        DecisionOption a = new("a", "Option A", ["fast", "proven"], []);
+        DecisionOption b = new("b", "Option \"B\" <b>&amp;</b>", [], ["slow\r\nreally"]);
+        DecisionOption c = new("c", "Option C", [], []);
+        ParticipantId bob = new("bob");
+        ParticipantId cid = new("cid");
+        DateTimeOffset decided = new DateTimeOffset(2026, 12, 15, 10, 30, 0, TimeSpan.FromHours(1)).AddTicks(1234567);
+        return new DecisionRecord(
+            "request-9",
+            Requests.Asker,
+            "Which queue?\u2028Really?",
+            "Line one\nline two \u202E evil",
+            [a, b, c],
+            null,
+            [Requests.Ann, bob, cid],
+            [],
+            DecisionRule.Majority,
+            [
+                new Verdict(Requests.Ann, "a", Requests.Start.AddMinutes(1), null),
+                new Verdict(bob, "a", decided, "it is \"fast\"\n!d fake"),
+            ],
+            "a",
+            decided,
+            new ContextSource("Projects/Queue.md", "q-12"));
     }
 }
 

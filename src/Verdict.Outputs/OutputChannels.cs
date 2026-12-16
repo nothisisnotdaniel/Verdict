@@ -5,16 +5,21 @@ namespace Verdict.Outputs;
 /// <summary>Builds the configured output channels.</summary>
 public static class OutputChannels
 {
-    public static IReadOnlyList<IOutputChannel> Create(OutputConfig config, TimeProvider time)
+    /// <param name="http">The client webhook channels post with; it should not follow redirects
+    /// (<see cref="WebhookChannel.CreateHttpClient"/>).</param>
+    public static IReadOnlyList<IOutputChannel> Create(OutputConfig config, TimeProvider time, HttpClient http)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(http);
         List<IOutputChannel> channels = [];
         foreach (OutputChannelConfig channel in config.Channels)
         {
             channels.Add(channel switch
             {
                 AdrGitChannelConfig adr => new GitAdrChannel(adr, time),
+                ContextChannelConfig context => new ContextDropChannel(context),
+                WebhookChannelConfig webhook => new WebhookChannel(webhook, time, http),
                 _ => throw new ArgumentException("The config holds an unknown channel type.", nameof(config)),
             });
         }

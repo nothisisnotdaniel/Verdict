@@ -19,7 +19,8 @@ public sealed class DecisionRecord
         DecisionRule rule,
         IEnumerable<Verdict> verdicts,
         string decidedOptionId,
-        DateTimeOffset decidedAt)
+        DateTimeOffset decidedAt,
+        ContextSource? contextSource = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(asker);
@@ -44,6 +45,7 @@ public sealed class DecisionRecord
                 option => string.Equals(option.Id, decidedOptionId, StringComparison.Ordinal))
             ?? throw new ArgumentException("The decided option is not one of the options.", nameof(decidedOptionId));
         DecidedAt = decidedAt;
+        ContextSource = contextSource;
     }
 
     public string Id { get; }
@@ -72,6 +74,10 @@ public sealed class DecisionRecord
 
     public DateTimeOffset DecidedAt { get; }
 
+    /// <summary>The Context note and <c>?d</c> question the request came from, or null. Not to be confused with
+    /// <see cref="Context"/>, the request's context text.</summary>
+    public ContextSource? ContextSource { get; }
+
     /// <summary>Copies a <see cref="RequestStatus.Decided"/> request; any other status is refused.</summary>
     public static DecisionRecord From(DecisionRequest request)
     {
@@ -93,7 +99,8 @@ public sealed class DecisionRecord
             request.Rule,
             request.Verdicts,
             request.DecidedOption.Id,
-            request.DecidedAt.Value);
+            request.DecidedAt.Value,
+            request.ContextSource);
     }
 
     private static IReadOnlyList<T> Copy<T>(IEnumerable<T> items, string name)

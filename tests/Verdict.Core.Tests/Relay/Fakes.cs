@@ -55,12 +55,14 @@ internal sealed class FakeNonceSource : INonceSource
 /// <summary>One request as the handler saw it.</summary>
 internal sealed class RecordedRequest
 {
-    public RecordedRequest(HttpMethod method, Uri uri, Dictionary<string, string> headers, byte[] body)
+    public RecordedRequest(
+        HttpMethod method, Uri uri, Dictionary<string, string> headers, byte[] body, string? contentType = null)
     {
         Method = method;
         Uri = uri;
         Headers = headers;
         Body = body;
+        ContentType = contentType;
     }
 
     public HttpMethod Method { get; }
@@ -70,6 +72,9 @@ internal sealed class RecordedRequest
     public Dictionary<string, string> Headers { get; }
 
     public byte[] Body { get; }
+
+    /// <summary>The body's Content-Type header, or null without a body.</summary>
+    public string? ContentType { get; }
 }
 
 /// <summary>An HTTP handler that records each request and answers from a script (a function of the request);
@@ -133,7 +138,8 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
             header => header.Key,
             header => string.Join(",", header.Value),
             StringComparer.OrdinalIgnoreCase);
-        RecordedRequest recorded = new(request.Method, request.RequestUri!, headers, body);
+        RecordedRequest recorded = new(
+            request.Method, request.RequestUri!, headers, body, request.Content?.Headers.ContentType?.ToString());
         Func<RecordedRequest, HttpResponseMessage> answer;
         lock (gate)
         {

@@ -50,9 +50,10 @@ later decision can **supersede** an earlier one; both are recorded in the ADR (s
 A channel interface in Core; channels are configured in a JSON file. Details: [outputs.md](outputs.md).
 
 - **ADR**: MADR-style Markdown (`docs/adr/NNNN-title.md`) committed to a git repository named per project/config.
-- **Context**: the decision lands in Context as a numbered `!d` decision (and replaces the open question when it
-  came from Context).
-- **Webhook**: a generic signed HTTP POST of the decision JSON, for anything else.
+- **Context**: Verdict drops the decision JSON into a folder Context reads; Context records it as a numbered `!d`
+  decision (and replaces the open `?d` question it came from), using Core's `DecisionJson` and
+  `ContextDecisionText`. Verdict never edits Context's notes.
+- **Webhook**: an HMAC-SHA256-signed HTTP POST of the decision JSON to a configured URL, for anything else.
 
 ## Context integration (Context's own backlog)
 
