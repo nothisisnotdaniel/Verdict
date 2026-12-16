@@ -21,6 +21,9 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
     FrameworkReference or ProjectReference and references only framework assemblies (checked by
     `CoreDependencyTests`). No UI, no host code, no file access; network access only through an injected
     `HttpClient` (`System.Net.Http`).
+  - `src/Verdict.Outputs/`: the output channels that touch files and processes (the ADR-in-git channel, the
+    config file, the JSON queue store); references Core only, no packages. The interface and queue are in
+    `src/Verdict.Core/Outputs/`. See docs/outputs.md.
   - `src/Verdict.Relay/`: the self-hosted mailbox relay (ASP.NET minimal API, SQLite, BouncyCastle Ed25519 in
     `Ed25519Verifier` only). `public partial class Program` for `WebApplicationFactory`. See docs/relay.md.
   - `src/Verdict.Desktop/`: the desktop entry point (a placeholder `Main` returning 0 until #5).
@@ -58,6 +61,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Decision model](docs/model.md): `DecisionRequest` and its types, the decision rules, transitions and refused actions.
 - [Relay](docs/relay.md): the mailbox relay and its client: protocol, endpoints, settings, quotas, retention, backup,
   install and setups.
+- [Outputs](docs/outputs.md): output channels: the queue and retries, the config file, the ADR layout, numbering and
+  git behaviour.
 - [CI](docs/ci.md): the GitHub Actions workflow `ci.yml`: triggers, steps, limits and pinned actions.
 - [Release](docs/release.md): the `Release` workflow: develop prereleases and releases with desktop and relay builds,
   version, re-run and prune rules, pinned actions, attestations, unsigned macOS builds.

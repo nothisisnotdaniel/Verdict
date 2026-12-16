@@ -1,0 +1,93 @@
+using Verdict.Core.Outputs;
+
+namespace Verdict.Core.Tests.Outputs;
+
+/// <summary>Decision records for the output tests, built from <see cref="Requests"/> on a fixed fake clock.</summary>
+internal static class Records
+{
+    /// <summary>The decided request from <see cref="Requests.InStatus"/> (Ann chose b, "cheaper").</summary>
+    public static DecisionRecord Decided()
+    {
+        FakeTimeProvider clock = new(Requests.Start);
+        return DecisionRecord.From(Requests.InStatus(clock, RequestStatus.Decided));
+    }
+
+    /// <summary>A decided single-owner record with the given id, question, context and option b's title.</summary>
+    public static DecisionRecord With(
+        string id = "request-1",
+        string question = "Which database?",
+        string context = "We need one by Q1.",
+        string titleB = "Option B",
+        string reason = "cheaper",
+        string pro = "cheap",
+        string con = "slow",
+        string decider = "ann")
+    {
+        DecisionOption a = new("a", "Option A", ["fast"], ["costly"]);
+        DecisionOption b = new("b", titleB, [pro], [con]);
+        ParticipantId ann = new(decider);
+        return new DecisionRecord(
+            id,
+            Requests.Asker,
+            question,
+            context,
+            [a, b],
+            "a",
+            [ann],
+            [Requests.Eve],
+            DecisionRule.SingleOwner,
+            [new Verdict(ann, "b", Requests.Start, reason)],
+            "b",
+            Requests.Start);
+    }
+}
+
+/// <summary>A channel that answers from a script and counts its calls; it can block until released.</summary>
+internal sealed class ScriptedChannel : IOutputChannel
+{
+    private readonly Queue<Func<PublishResult>> script = new();
+    private readonly Lock gate = new();
+    private int calls;
+    private TaskCompletionSource? gateOpen;
+
+    public ScriptedChannel(string name, params Func<PublishResult>[] answers)
+    {
+        Name = name;
+        foreach (Func<PublishResult> answer in answers)
+        {
+            script.Enqueue(answer);
+        }
+    }
+
+    public string Name { get; }
+
+    public int Calls => Volatile.Read(ref calls);
+
+    /// <summary>Makes every call wait until <see cref="Release"/>.</summary>
+    public void Block()
+    {
+        gateOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    public void Release()
+    {
+        gateOpen?.TrySetResult();
+    }
+
+    public async Task<PublishResult> PublishAsync(DecisionRecord record, CancellationToken cancel)
+    {
+        Interlocked.Increment(ref calls);
+        if (gateOpen is not null)
+        {
+            await gateOpen.Task.WaitAsync(cancel);
+        }
+
+        Func<PublishResult> answer;
+        lock (gate)
+        {
+            answer = script.Count > 1 ? script.Dequeue() : script.Peek();
+        }
+
+        return answer();
+    }
+}

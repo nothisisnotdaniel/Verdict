@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Verdict.Core\Verdict.Core.csproj" />
+    <ProjectReference Include="..\..\src\Verdict.Outputs\Verdict.Outputs.csproj" />
     <ProjectReference Include="..\..\src\Verdict.Relay\Verdict.Relay.csproj" />
   </ItemGroup>
 
