@@ -3,14 +3,14 @@
    (docs/desktop.md). *@
 @inherits LiveComponent
 
-<h1 class="page-title">@(Mine ? "Sent" : "Inbox")</h1>
+<h1 class="page-title">@Texts.Get(Mine ? "NavSent" : "NavInbox")</h1>
 @if (items.Count == 0)
 {
     <EmptyState IconName="@(Mine ? "sent" : "inbox")"
-                Text="@(Mine ? "You have not proposed anything yet." : "No requests yet. You are all caught up.")">
+                Text="@Texts.Get(Mine ? "SentEmpty" : "InboxEmpty")">
         @if (!Mine && App.RelayUrl is null)
         {
-            <p class="hint no-relay">Set a relay URL in Settings to receive requests.</p>
+            <p class="hint no-relay">@Texts.Get("InboxNoRelay")</p>
         }
     </EmptyState>
 }
@@ -24,26 +24,26 @@
                     <p class="details">
                         @if (Mine)
                         {
-                            <span class="rule">@Shown.Rule(item.Rule)</span>
+                            <span class="rule">@Shown.Rule(item.Rule, Texts)</span>
                             <span class="sep" aria-hidden="true">·</span>
-                            <span class="answered">@Shown.Answered(item)</span>
+                            <span class="answered">@Shown.Answered(item, Texts)</span>
                         }
                         else
                         {
                             <span class="asker line" title="@SafeText.OneLine(item.AskerName)">@SafeText.OneLine(item.AskerName)</span><VerifiedMark Verified="@item.AskerVerified" />
                             <span class="sep" aria-hidden="true">·</span>
-                            <span class="rule">@Shown.Rule(item.Rule)</span>
+                            <span class="rule">@Shown.Rule(item.Rule, Texts)</span>
                             @if (item.Deadline is { } due)
                             {
                                 <span class="sep" aria-hidden="true">·</span>
-                                <span class="due">due @Shown.Time(due, App.Time)</span>
+                                <span class="due">@Texts.Format("Due", Texts.Date(due, App.Time))</span>
                             }
                         }
                     </p>
                 </div>
                 <div class="request-side">
-                    <StatusPill Value="@(Mine ? Shown.SentPill(item) : Shown.InboxPill(item))" />
-                    <span class="at">@Shown.Time(item.At, App.Time)</span>
+                    <StatusPill Value="@(Mine ? Shown.SentPill(item, Texts) : Shown.InboxPill(item, Texts))" />
+                    <span class="at">@Texts.Date(item.At, App.Time)</span>
                 </div>
             </div>
             @if (Mine)

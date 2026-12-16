@@ -6,19 +6,19 @@
 {
     <table class="participants">
         <thead>
-            <tr><th>Person</th><th>Role</th>@if (view.IsMine) { <th>Delivery</th> }<th>Comments</th><th>Answer</th></tr>
+            <tr><th>@Texts.Get("ColPerson")</th><th>@Texts.Get("ColRole")</th>@if (view.IsMine) { <th>@Texts.Get("ColDelivery")</th> }<th>@Texts.Get("ColComments")</th><th>@Texts.Get("ColAnswer")</th></tr>
         </thead>
         <tbody>
             @foreach (ParticipantView person in view.Participants)
             {
                 <tr class="participant" data-id="@person.Id">
-                    <td class="name"><span class="line" title="@SafeText.OneLine(person.Name)">@SafeText.OneLine(person.Name)@(person.IsMe ? " (me)" : "")</span><VerifiedMark Verified="@person.Verified" /></td>
-                    <td class="role">@person.Role</td>
+                    <td class="name"><span class="line" title="@SafeText.OneLine(person.Name)">@Shown.PersonName(person, Texts)</span><VerifiedMark Verified="@person.Verified" /></td>
+                    <td class="role">@Shown.Role(person.Role, Texts)</td>
                     @if (view.IsMine)
                     {
-                        <td class="delivery">@Shown.Delivery(person.Delivery)</td>
+                        <td class="delivery">@Shown.Delivery(person.Delivery, Texts)</td>
                     }
-                    <td class="comments">@person.CommentCount.ToString(CultureInfo.InvariantCulture)</td>
+                    <td class="comments">@Texts.Number(person.CommentCount)</td>
                     <td class="answer line" title="@SafeText.OneLine(person.Answer)">@SafeText.OneLine(person.Answer)</td>
                 </tr>
             }

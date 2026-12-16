@@ -1,0 +1,612 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="NavInbox" xml:space="preserve">
+    <value>Inbox</value>
+  </data>
+  <data name="NavSent" xml:space="preserve">
+    <value>Sent</value>
+  </data>
+  <data name="NavDrafts" xml:space="preserve">
+    <value>Drafts</value>
+  </data>
+  <data name="NavPropose" xml:space="preserve">
+    <value>Propose</value>
+  </data>
+  <data name="NavPeers" xml:space="preserve">
+    <value>Peers</value>
+  </data>
+  <data name="NavSettings" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="NavPages" xml:space="preserve">
+    <value>Pages</value>
+  </data>
+  <data name="E2eeTitle" xml:space="preserve">
+    <value>End-to-end encrypted</value>
+  </data>
+  <data name="NoName" xml:space="preserve">
+    <value>No name set</value>
+  </data>
+  <data name="Me" xml:space="preserve">
+    <value>me</value>
+  </data>
+  <data name="NameMe" xml:space="preserve">
+    <value>{0} (me)</value>
+  </data>
+  <data name="UnknownPeer" xml:space="preserve">
+    <value>Unknown peer</value>
+  </data>
+  <data name="Waiting" xml:space="preserve">
+    <value>Waiting</value>
+  </data>
+  <data name="Answered" xml:space="preserve">
+    <value>Answered</value>
+  </data>
+  <data name="VerifiedPeer" xml:space="preserve">
+    <value>Verified peer</value>
+  </data>
+  <data name="RelayNotSetSidebar" xml:space="preserve">
+    <value>No relay — set one in Settings</value>
+  </data>
+  <data name="RelayNotSetInline" xml:space="preserve">
+    <value>No relay — enter a URL above</value>
+  </data>
+  <data name="RelayChecking" xml:space="preserve">
+    <value>Connecting to relay…</value>
+  </data>
+  <data name="RelayConnected" xml:space="preserve">
+    <value>Relay connected</value>
+  </data>
+  <data name="RelayOffline" xml:space="preserve">
+    <value>Relay offline · retrying</value>
+  </data>
+  <data name="RelayOfflineInline" xml:space="preserve">
+    <value>Relay offline · retrying ({0})</value>
+  </data>
+  <data name="RelayInline" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="RelayNoContact" xml:space="preserve">
+    <value>No contact since start</value>
+  </data>
+  <data name="RelayJustNow" xml:space="preserve">
+    <value>Last contact just now</value>
+  </data>
+  <data name="RelayMinutesAgo" xml:space="preserve">
+    <value>Last contact {0} min ago</value>
+  </data>
+  <data name="StatusDraft" xml:space="preserve">
+    <value>Draft</value>
+  </data>
+  <data name="StatusOpen" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="StatusDecided" xml:space="preserve">
+    <value>Decided</value>
+  </data>
+  <data name="StatusUndecided" xml:space="preserve">
+    <value>Undecided</value>
+  </data>
+  <data name="StatusWithdrawn" xml:space="preserve">
+    <value>Withdrawn</value>
+  </data>
+  <data name="StatusDecidedOption" xml:space="preserve">
+    <value>Decided: {0}</value>
+  </data>
+  <data name="StatusEscalated" xml:space="preserve">
+    <value>Escalated</value>
+  </data>
+  <data name="StatusReminder" xml:space="preserve">
+    <value>Reminder</value>
+  </data>
+  <data name="RuleExplainSingleOwner" xml:space="preserve">
+    <value>The one decider decides at once with their verdict.</value>
+  </data>
+  <data name="RuleExplainAllAgree" xml:space="preserve">
+    <value>Decided once every decider has chosen the same option.</value>
+  </data>
+  <data name="RuleExplainMajority" xml:space="preserve">
+    <value>Decided once one option has the verdicts of more than half of all deciders.</value>
+  </data>
+  <data name="RuleExplainConsultThenOwner" xml:space="preserve">
+    <value>The one decider decides once every consulted person has commented or the deadline has passed.</value>
+  </data>
+  <data name="AnsweredOne" xml:space="preserve">
+    <value>{0} of {1} deciders answered</value>
+  </data>
+  <data name="AnsweredMany" xml:space="preserve">
+    <value>{0} of {1} deciders answered</value>
+  </data>
+  <data name="CommentsOne" xml:space="preserve">
+    <value>{0} comment</value>
+  </data>
+  <data name="CommentsMany" xml:space="preserve">
+    <value>{0} comments</value>
+  </data>
+  <data name="RoleDecider" xml:space="preserve">
+    <value>Decider</value>
+  </data>
+  <data name="RoleConsulted" xml:space="preserve">
+    <value>Consulted</value>
+  </data>
+  <data name="RuleSingleOwner" xml:space="preserve">
+    <value>Single owner</value>
+  </data>
+  <data name="RuleAllAgree" xml:space="preserve">
+    <value>All agree</value>
+  </data>
+  <data name="RuleMajority" xml:space="preserve">
+    <value>Majority</value>
+  </data>
+  <data name="RuleConsultThenOwner" xml:space="preserve">
+    <value>Consult, then owner</value>
+  </data>
+  <data name="DeliveryNotYet" xml:space="preserve">
+    <value>not yet delivered</value>
+  </data>
+  <data name="DeliveryDelivered" xml:space="preserve">
+    <value>delivered</value>
+  </data>
+  <data name="DeliveryFailed" xml:space="preserve">
+    <value>failed</value>
+  </data>
+  <data name="SentEmpty" xml:space="preserve">
+    <value>You have not proposed anything yet.</value>
+  </data>
+  <data name="InboxEmpty" xml:space="preserve">
+    <value>No requests yet. You are all caught up.</value>
+  </data>
+  <data name="InboxNoRelay" xml:space="preserve">
+    <value>Set a relay URL in Settings to receive requests.</value>
+  </data>
+  <data name="Due" xml:space="preserve">
+    <value>due {0}</value>
+  </data>
+  <data name="DraftsEmpty" xml:space="preserve">
+    <value>No drafts. Questions you push from Context show here.</value>
+  </data>
+  <data name="FromContext" xml:space="preserve">
+    <value>From Context: {0}</value>
+  </data>
+  <data name="FromContextKey" xml:space="preserve">
+    <value>From Context: {0} (?d {1})</value>
+  </data>
+  <data name="OpenDraftLabel" xml:space="preserve">
+    <value>Open draft: {0}</value>
+  </data>
+  <data name="DiscardDraftLabel" xml:space="preserve">
+    <value>Discard draft: {0}</value>
+  </data>
+  <data name="Open" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="Discard" xml:space="preserve">
+    <value>Discard</value>
+  </data>
+  <data name="ColPerson" xml:space="preserve">
+    <value>Person</value>
+  </data>
+  <data name="ColRole" xml:space="preserve">
+    <value>Role</value>
+  </data>
+  <data name="ColDelivery" xml:space="preserve">
+    <value>Delivery</value>
+  </data>
+  <data name="ColComments" xml:space="preserve">
+    <value>Comments</value>
+  </data>
+  <data name="ColAnswer" xml:space="preserve">
+    <value>Answer</value>
+  </data>
+  <data name="Participants" xml:space="preserve">
+    <value>Participants</value>
+  </data>
+  <data name="YourCard" xml:space="preserve">
+    <value>Your card</value>
+  </data>
+  <data name="CardNeedsName" xml:space="preserve">
+    <value>Set your name in Settings to get your card.</value>
+  </data>
+  <data name="Copy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="Copied" xml:space="preserve">
+    <value>Copied.</value>
+  </data>
+  <data name="CopyFailed" xml:space="preserve">
+    <value>The card could not be copied.</value>
+  </data>
+  <data name="YourFingerprint" xml:space="preserve">
+    <value>Your fingerprint</value>
+  </data>
+  <data name="AddPeer" xml:space="preserve">
+    <value>Add a peer</value>
+  </data>
+  <data name="PastePeerCard" xml:space="preserve">
+    <value>Paste a peer's card</value>
+  </data>
+  <data name="Add" xml:space="preserve">
+    <value>Add</value>
+  </data>
+  <data name="YourPeers" xml:space="preserve">
+    <value>Your peers</value>
+  </data>
+  <data name="PeersEmpty" xml:space="preserve">
+    <value>No peers yet. Paste a peer's card above to add one.</value>
+  </data>
+  <data name="Verified" xml:space="preserve">
+    <value>Verified</value>
+  </data>
+  <data name="Unverified" xml:space="preserve">
+    <value>Unverified</value>
+  </data>
+  <data name="RemoveVerification" xml:space="preserve">
+    <value>Remove verification</value>
+  </data>
+  <data name="Verify" xml:space="preserve">
+    <value>Verify</value>
+  </data>
+  <data name="PeerFingerprint" xml:space="preserve">
+    <value>{0}'s fingerprint</value>
+  </data>
+  <data name="TheyMatch" xml:space="preserve">
+    <value>They match: mark verified</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Language" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="LanguageSystem" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="Profile" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="Relay" xml:space="preserve">
+    <value>Relay</value>
+  </data>
+  <data name="RelayUrl" xml:space="preserve">
+    <value>Relay URL</value>
+  </data>
+  <data name="SaveSettingsTitle" xml:space="preserve">
+    <value>Saves the name and the relay URL</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Saved" xml:space="preserve">
+    <value>Saved.</value>
+  </data>
+  <data name="RefusedMessages" xml:space="preserve">
+    <value>Refused messages</value>
+  </data>
+  <data name="RefusedPushed" xml:space="preserve">
+    <value>Refused pushed questions</value>
+  </data>
+  <data name="Updates" xml:space="preserve">
+    <value>Updates</value>
+  </data>
+  <data name="UpdateAutomatically" xml:space="preserve">
+    <value>Update automatically</value>
+  </data>
+  <data name="Channel" xml:space="preserve">
+    <value>Channel</value>
+  </data>
+  <data name="SameAsBuild" xml:space="preserve">
+    <value>Same as this build ({0})</value>
+  </data>
+  <data name="ChannelRelease" xml:space="preserve">
+    <value>Releases</value>
+  </data>
+  <data name="ChannelDevelop" xml:space="preserve">
+    <value>Develop prereleases</value>
+  </data>
+  <data name="CheckEvery" xml:space="preserve">
+    <value>Check every</value>
+  </data>
+  <data name="HoursOne" xml:space="preserve">
+    <value>{0} hour</value>
+  </data>
+  <data name="HoursMany" xml:space="preserve">
+    <value>{0} hours</value>
+  </data>
+  <data name="DaysOne" xml:space="preserve">
+    <value>{0} day</value>
+  </data>
+  <data name="DaysMany" xml:space="preserve">
+    <value>{0} days</value>
+  </data>
+  <data name="Version" xml:space="preserve">
+    <value>Version {0}</value>
+  </data>
+  <data name="DevelopmentBuild" xml:space="preserve">
+    <value>development build</value>
+  </data>
+  <data name="NoUpdateCheck" xml:space="preserve">
+    <value>No update check yet.</value>
+  </data>
+  <data name="LastCheck" xml:space="preserve">
+    <value>Last check {0}: {1}</value>
+  </data>
+  <data name="UpdateNotInstalled" xml:space="preserve">
+    <value>not installed</value>
+  </data>
+  <data name="UpdateNoNewer" xml:space="preserve">
+    <value>no newer version</value>
+  </data>
+  <data name="UpdateDownloaded" xml:space="preserve">
+    <value>downloaded {0}, applies on restart</value>
+  </data>
+  <data name="UpdateDownloadedNewer" xml:space="preserve">
+    <value>downloaded a newer version, applies on restart</value>
+  </data>
+  <data name="UpdateFailed" xml:space="preserve">
+    <value>failed: {0}</value>
+  </data>
+  <data name="UpdateUnknownError" xml:space="preserve">
+    <value>unknown error</value>
+  </data>
+  <data name="RequestNotKnown" xml:space="preserve">
+    <value>The request is not known.</value>
+  </data>
+  <data name="Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="ProposedBy" xml:space="preserve">
+    <value>Proposed by {0}</value>
+  </data>
+  <data name="Round" xml:space="preserve">
+    <value>Round {0}</value>
+  </data>
+  <data name="Deadline" xml:space="preserve">
+    <value>Deadline {0}</value>
+  </data>
+  <data name="ReminderDue" xml:space="preserve">
+    <value>Reminder: your verdict is due by {0}.</value>
+  </data>
+  <data name="EscalatedYouDecide" xml:space="preserve">
+    <value>The deadline passed; you decide.</value>
+  </data>
+  <data name="EscalatedProposerDecides" xml:space="preserve">
+    <value>The deadline passed; the proposer decides.</value>
+  </data>
+  <data name="Decision" xml:space="preserve">
+    <value>Decision</value>
+  </data>
+  <data name="DecidedBy" xml:space="preserve">
+    <value>Decided by</value>
+  </data>
+  <data name="DecidedByProposer" xml:space="preserve">
+    <value>Decided by the proposer</value>
+  </data>
+  <data name="NewDeadline" xml:space="preserve">
+    <value>New deadline (optional, empty = none)</value>
+  </data>
+  <data name="Reopen" xml:space="preserve">
+    <value>Reopen</value>
+  </data>
+  <data name="Options" xml:space="preserve">
+    <value>Options</value>
+  </data>
+  <data name="ChooseOption" xml:space="preserve">
+    <value>Choose {0}</value>
+  </data>
+  <data name="Recommended" xml:space="preserve">
+    <value>Recommended</value>
+  </data>
+  <data name="Pro" xml:space="preserve">
+    <value>Pro</value>
+  </data>
+  <data name="Con" xml:space="preserve">
+    <value>Con</value>
+  </data>
+  <data name="YourVerdictIs" xml:space="preserve">
+    <value>Your verdict: {0}</value>
+  </data>
+  <data name="YourDecision" xml:space="preserve">
+    <value>Your decision</value>
+  </data>
+  <data name="ChooseThenDecide" xml:space="preserve">
+    <value>Choose an option above, then decide.</value>
+  </data>
+  <data name="DecideAsProposer" xml:space="preserve">
+    <value>Decide as proposer</value>
+  </data>
+  <data name="Comment" xml:space="preserve">
+    <value>Comment</value>
+  </data>
+  <data name="AddComment" xml:space="preserve">
+    <value>Add a comment</value>
+  </data>
+  <data name="YourVerdict" xml:space="preserve">
+    <value>Your verdict</value>
+  </data>
+  <data name="YouChose" xml:space="preserve">
+    <value>You chose {0}</value>
+  </data>
+  <data name="ReasonOptional" xml:space="preserve">
+    <value>Reason (optional)</value>
+  </data>
+  <data name="GiveVerdict" xml:space="preserve">
+    <value>Give verdict</value>
+  </data>
+  <data name="SendAgainLabel" xml:space="preserve">
+    <value>Send again: {0}</value>
+  </data>
+  <data name="SendAgain" xml:space="preserve">
+    <value>Send again</value>
+  </data>
+  <data name="PastRound" xml:space="preserve">
+    <value>Round {0}: {1}, {2}</value>
+  </data>
+  <data name="DeadlineNotTime" xml:space="preserve">
+    <value>The deadline is not a time.</value>
+  </data>
+  <data name="ChooseAnOption" xml:space="preserve">
+    <value>Choose an option.</value>
+  </data>
+  <data name="Question" xml:space="preserve">
+    <value>Question</value>
+  </data>
+  <data name="Context" xml:space="preserve">
+    <value>Context</value>
+  </data>
+  <data name="Title" xml:space="preserve">
+    <value>Title</value>
+  </data>
+  <data name="OptionTitleLabel" xml:space="preserve">
+    <value>Option {0} title</value>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="ProsPlaceholder" xml:space="preserve">
+    <value>Pros, one per line</value>
+  </data>
+  <data name="ConsPlaceholder" xml:space="preserve">
+    <value>Cons, one per line</value>
+  </data>
+  <data name="OptionProsLabel" xml:space="preserve">
+    <value>Option {0} pros</value>
+  </data>
+  <data name="OptionConsLabel" xml:space="preserve">
+    <value>Option {0} cons</value>
+  </data>
+  <data name="RecommendOptionLabel" xml:space="preserve">
+    <value>Recommend option {0}</value>
+  </data>
+  <data name="AddOption" xml:space="preserve">
+    <value>Add option</value>
+  </data>
+  <data name="People" xml:space="preserve">
+    <value>People</value>
+  </data>
+  <data name="RoleFor" xml:space="preserve">
+    <value>Role for {0}</value>
+  </data>
+  <data name="Decides" xml:space="preserve">
+    <value>Decides</value>
+  </data>
+  <data name="None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="Rules" xml:space="preserve">
+    <value>Rules</value>
+  </data>
+  <data name="DecisionRule" xml:space="preserve">
+    <value>Decision rule</value>
+  </data>
+  <data name="DeadlineLabel" xml:space="preserve">
+    <value>Deadline</value>
+  </data>
+  <data name="DeadlineHint" xml:space="preserve">
+    <value>Deciders who have not answered get one reminder a day before the deadline (or halfway there, if sooner).</value>
+  </data>
+  <data name="AtTheDeadline" xml:space="preserve">
+    <value>At the deadline</value>
+  </data>
+  <data name="CloseUndecided" xml:space="preserve">
+    <value>Close undecided</value>
+  </data>
+  <data name="Escalate" xml:space="preserve">
+    <value>Escalate</value>
+  </data>
+  <data name="Supersedes" xml:space="preserve">
+    <value>Supersedes</value>
+  </data>
+  <data name="Send" xml:space="preserve">
+    <value>Send</value>
+  </data>
+  <data name="DeciderPreview" xml:space="preserve">
+    <value>Decider preview</value>
+  </data>
+  <data name="SupersedesItem" xml:space="preserve">
+    <value>{0} (round {1}: {2})</value>
+  </data>
+  <data name="Appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="ThemeLight" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="ThemeDark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="ThemeCream" xml:space="preserve">
+    <value>Cream</value>
+  </data>
+  <data name="ThemeSystem" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="NewName" xml:space="preserve">
+    <value>New name</value>
+  </data>
+  <data name="DeleteThemeBefore" xml:space="preserve">
+    <value>Delete the theme </value>
+  </data>
+  <data name="DeleteThemeAfter" xml:space="preserve">
+    <value>? Its file is removed.</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Edit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="Rename" xml:space="preserve">
+    <value>Rename</value>
+  </data>
+  <data name="StartFrom" xml:space="preserve">
+    <value>Start from</value>
+  </data>
+  <data name="EditColours" xml:space="preserve">
+    <value>Edit colours</value>
+  </data>
+  <data name="NewTheme" xml:space="preserve">
+    <value>New theme…</value>
+  </data>
+  <data name="ThemeHeading" xml:space="preserve">
+    <value>Theme: {0}</value>
+  </data>
+  <data name="BasedOn" xml:space="preserve">
+    <value>Based on {0}.</value>
+  </data>
+  <data name="Warning" xml:space="preserve">
+    <value>Warning: {0}</value>
+  </data>
+  <data name="CardsColour" xml:space="preserve">
+    <value>Cards: {0}</value>
+  </data>
+  <data name="ThemeChosen" xml:space="preserve">
+    <value>Theme: {0}.</value>
+  </data>
+  <data name="ThemeRenamed" xml:space="preserve">
+    <value>Renamed theme to {0}.</value>
+  </data>
+  <data name="ThemeDeleted" xml:space="preserve">
+    <value>Deleted theme {0}.</value>
+  </data>
+  <data name="ThemeSaved" xml:space="preserve">
+    <value>Saved theme {0}.</value>
+  </data>
+  <data name="CompareFingerprints" xml:space="preserve">
+    <value>Compare fingerprints</value>
+  </data>
+</root>

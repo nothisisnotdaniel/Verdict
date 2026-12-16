@@ -440,6 +440,7 @@ public sealed class PeersSettingsPageTests : IDisposable
             Nonces = new Verdict.Core.Tests.Relay.FakeNonceSource(),
             Curve = Verdict.Core.Tests.Identity.Instances.Curve,
             Http = http,
+            SystemCulture = TestCulture.English,
         };
     }
 }

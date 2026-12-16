@@ -247,7 +247,8 @@ public sealed class DeadlineReminderTests : IDisposable
         {
             cut.WaitForAssertion(
                 () => Assert.Equal(
-                    "Reminder: your verdict is due by 2026-03-05 09:00.", cut.Find("p.reminder").TextContent),
+                    "Reminder: your verdict is due by 3/5/2026 9:00 AM.",
+                    TestCulture.Plain(cut.Find("p.reminder").TextContent)),
                 Wait.Limit);
             Assert.Equal("status", cut.Find("p.reminder").GetAttribute("role"));
         }
@@ -281,7 +282,8 @@ public sealed class DeadlineReminderTests : IDisposable
 
         net.Clock.Advance(TimeSpan.FromMinutes(1));
         IRenderedComponent<RequestPage> atA = pages.Render<RequestPage>(a, p => p.Add(x => x.Key, key));
-        Assert.Equal("Reminder: your verdict is due by 2026-03-05 09:00.", atA.Find("p.reminder").TextContent);
+        Assert.Equal(
+            "Reminder: your verdict is due by 3/5/2026 9:00 AM.", TestCulture.Plain(atA.Find("p.reminder").TextContent));
 
         Assert.Null(a.GiveVerdict(key, "o2", null));
         atA.WaitForAssertion(() => Assert.Empty(atA.FindAll("p.reminder")), Wait.Limit);

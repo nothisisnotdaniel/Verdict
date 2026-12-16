@@ -3,43 +3,43 @@
 @inherits LiveComponent
 @inject IJSRuntime JS
 
-<h1 class="page-title">Peers</h1>
+<h1 class="page-title">@Texts.Get("NavPeers")</h1>
 <section class="own-card card-section">
-    <h2>Your card</h2>
+    <h2>@Texts.Get("YourCard")</h2>
     @if (card is null)
     {
-        <p class="hint">Set your name in Settings to get your card.</p>
+        <p class="hint">@Texts.Get("CardNeedsName")</p>
     }
     else
     {
         <textarea class="card" readonly>@card</textarea>
-        <button class="copy btn" @onclick="CopyAsync">Copy</button>
+        <button class="copy btn" @onclick="CopyAsync">@Texts.Get("Copy")</button>
         @if (copied is not null)
         {
-            <span class="note" role="status">@copied</span>
+            <span class="note" role="status">@Texts.Get(copied)</span>
         }
     }
-    <h2>Your fingerprint</h2>
+    <h2>@Texts.Get("YourFingerprint")</h2>
     <code class="fingerprint own-fingerprint">@ownFingerprint</code>
 </section>
 <section class="add-peer card-section">
-    <h2>Add a peer</h2>
-    <textarea class="paste" placeholder="Paste a peer's card" @bind="pasted"></textarea>
-    <button class="add btn btn-primary" @onclick="Add">Add</button>
+    <h2>@Texts.Get("AddPeer")</h2>
+    <textarea class="paste" placeholder="@Texts.Get("PastePeerCard")" @bind="pasted"></textarea>
+    <button class="add btn btn-primary" @onclick="Add">@Texts.Get("Add")</button>
     @if (message is not null)
     {
-        <p class="error" role="alert">@message</p>
+        <p class="error" role="alert">@Texts.Fixed(message)</p>
     }
 </section>
 <section class="peer-list card-section">
-    <h2>Your peers</h2>
+    <h2>@Texts.Get("YourPeers")</h2>
     @if (verifyMessage is not null)
     {
-        <p class="error verify-error" role="alert">@verifyMessage</p>
+        <p class="error verify-error" role="alert">@Texts.Fixed(verifyMessage)</p>
     }
     @if (peers.Count == 0)
     {
-        <EmptyState IconName="peers" Text="No peers yet. Paste a peer's card above to add one." />
+        <EmptyState IconName="peers" Text="@Texts.Get("PeersEmpty")" />
     }
     <ul class="peers">
         @foreach (PeerView peer in peers)
@@ -47,28 +47,28 @@
             <li class="peer" data-id="@peer.Id">
                 <span class="name line" title="@SafeText.OneLine(peer.Name)">@SafeText.OneLine(peer.Name)</span><VerifiedMark Verified="@peer.Verified" />
                 <code class="fingerprint">@peer.Fingerprint</code>
-                <span class="verification@(peer.Verified ? " is-verified" : "")">@(peer.Verified ? "Verified" : "Unverified")</span>
+                <span class="verification@(peer.Verified ? " is-verified" : "")">@Texts.Get(peer.Verified ? "Verified" : "Unverified")</span>
                 @if (peer.Verified)
                 {
-                    <button class="unverify btn" @onclick="() => SetVerified(peer.Id, false)">Remove verification</button>
+                    <button class="unverify btn" @onclick="() => SetVerified(peer.Id, false)">@Texts.Get("RemoveVerification")</button>
                 }
                 else if (comparing != peer.Id)
                 {
-                    <button class="verify btn" @ref="verifyButtons[peer.Id]" @onclick="() => Compare(peer.Id)">Verify</button>
+                    <button class="verify btn" @ref="verifyButtons[peer.Id]" @onclick="() => Compare(peer.Id)">@Texts.Get("Verify")</button>
                 }
                 @if (comparing == peer.Id && !peer.Verified)
                 {
-                    <div class="compare" @ref="compareBox" tabindex="-1" role="group" aria-label="Compare fingerprints">
+                    <div class="compare" @ref="compareBox" tabindex="-1" role="group" aria-label="@Texts.Get("CompareFingerprints")">
                         <div class="side">
-                            <h3>Your fingerprint</h3>
+                            <h3>@Texts.Get("YourFingerprint")</h3>
                             <code class="fingerprint">@ownFingerprint</code>
                         </div>
                         <div class="side">
-                            <h3 class="line" title="@SafeText.OneLine(peer.Name)">@SafeText.OneLine(peer.Name)'s fingerprint</h3>
+                            <h3 class="line" title="@SafeText.OneLine(peer.Name)">@Texts.Format("PeerFingerprint", SafeText.OneLine(peer.Name))</h3>
                             <code class="fingerprint">@peer.Fingerprint</code>
                         </div>
-                        <button class="confirm btn btn-primary" @onclick="() => SetVerified(peer.Id, true)">They match: mark verified</button>
-                        <button class="cancel btn" @onclick="Cancel">Cancel</button>
+                        <button class="confirm btn btn-primary" @onclick="() => SetVerified(peer.Id, true)">@Texts.Get("TheyMatch")</button>
+                        <button class="cancel btn" @onclick="Cancel">@Texts.Get("Cancel")</button>
                     </div>
                 }
             </li>
@@ -81,6 +81,7 @@
     private List<PeerView> peers = [];
     private string pasted = "";
     private string? message;
+    // The key of the copy note ("Copied", "CopyFailed"), shown in the current language.
     private string? copied;
     private string ownFingerprint = "";
     private string? comparing;
@@ -156,11 +157,11 @@
         try
         {
             await JS.InvokeVoidAsync("verdictCopy", card);
-            copied = "Copied.";
+            copied = "Copied";
         }
         catch (JSException)
         {
-            copied = "The card could not be copied.";
+            copied = "CopyFailed";
         }
     }
 

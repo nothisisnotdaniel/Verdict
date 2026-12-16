@@ -6,7 +6,7 @@
 {
     <p class="relay-inline-status" role="status">
         <span class="conn-dot @DotClass" aria-hidden="true"></span>
-        <span class="relay-label">@InlineText(state, host, lastContact, App.Time.GetUtcNow())</span>
+        <span class="relay-label">@InlineText(state, host, lastContact, App.Time.GetUtcNow(), Texts)</span>
     </p>
 }
 else if (state == RelayState.NotSet)
@@ -14,7 +14,7 @@ else if (state == RelayState.NotSet)
     <button class="relay-status relay-missing" @onclick="OnOpenSettings">
         <span class="relay-status-line">
             <span class="conn-dot @DotClass" aria-hidden="true"></span>
-            <span class="relay-label">@NotSetSidebar</span>
+            <span class="relay-label">@Texts.Get("RelayNotSetSidebar")</span>
         </span>
     </button>
 }
@@ -23,21 +23,13 @@ else
     <div class="relay-status">
         <div class="relay-status-line">
             <span class="conn-dot @DotClass" aria-hidden="true"></span>
-            <span class="relay-label">@Label(state)</span>
+            <span class="relay-label">@Label(state, Texts)</span>
         </div>
-        <div class="relay-sub-line">@SubLine(state, host, lastContact, App.Time.GetUtcNow())</div>
+        <div class="relay-sub-line">@SubLine(state, host, lastContact, App.Time.GetUtcNow(), Texts)</div>
     </div>
 }
 
 @code {
-    public const string NotSetSidebar = "No relay — set one in Settings";
-    public const string NotSetInline = "No relay — enter a URL above";
-    public const string CheckingLabel = "Connecting to relay…";
-    public const string ConnectedLabel = "Relay connected";
-    public const string OfflineLabel = "Relay offline · retrying";
-    public const string NoContact = "No contact since start";
-    public const string JustNow = "Last contact just now";
-
     private RelayState state;
     private string host = "";
     private DateTimeOffset? lastContact;
@@ -59,47 +51,56 @@ else
     };
 
     /// <summary>The fixed label of a state with a relay URL.</summary>
-    internal static string Label(RelayState state)
+    internal static string Label(RelayState state, Texts texts)
     {
-        return state switch
+        return texts.Get(state switch
         {
-            RelayState.Connected => ConnectedLabel,
-            RelayState.Offline => OfflineLabel,
-            RelayState.Checking => CheckingLabel,
-            _ => NotSetSidebar,
-        };
+            RelayState.Connected => "RelayConnected",
+            RelayState.Offline => "RelayOffline",
+            RelayState.Checking => "RelayChecking",
+            _ => "RelayNotSetSidebar",
+        });
     }
 
     /// <summary>The sidebar's sub-line: the host, or for Offline the time since the last contact.</summary>
-    internal static string SubLine(RelayState state, string host, DateTimeOffset? lastContact, DateTimeOffset now)
+    internal static string SubLine(
+        RelayState state, string host, DateTimeOffset? lastContact, DateTimeOffset now, Texts texts)
     {
-        return state == RelayState.Offline ? Contact(lastContact, now) : host;
+        return state == RelayState.Offline ? Contact(lastContact, now, texts) : host;
     }
 
     /// <summary>The Settings line.</summary>
-    internal static string InlineText(RelayState state, string host, DateTimeOffset? lastContact, DateTimeOffset now)
+    internal static string InlineText(
+        RelayState state, string host, DateTimeOffset? lastContact, DateTimeOffset now, Texts texts)
     {
         return state switch
         {
-            RelayState.NotSet => NotSetInline,
-            RelayState.Offline => OfflineLabel + " (" + Contact(lastContact, now) + ")",
-            _ => Label(state) + " · " + host,
+            RelayState.NotSet => texts.Get("RelayNotSetInline"),
+            RelayState.Offline => texts.Format("RelayOfflineInline", Contact(lastContact, now, texts)),
+            _ => texts.Format("RelayInline", Label(state, texts), host),
         };
+    }
+
+    /// <summary>"Last contact N min ago" in English (the tests' form of <see cref="Contact(DateTimeOffset?,
+    /// DateTimeOffset, Texts)"/>).</summary>
+    internal static string Contact(DateTimeOffset? lastContact, DateTimeOffset now)
+    {
+        return Contact(lastContact, now, Texts.English);
     }
 
     /// <summary>"Last contact N min ago": whole minutes, rounded down; under one minute "just now"; none since start
     /// "No contact since start".</summary>
-    internal static string Contact(DateTimeOffset? lastContact, DateTimeOffset now)
+    internal static string Contact(DateTimeOffset? lastContact, DateTimeOffset now, Texts texts)
     {
         if (lastContact is null)
         {
-            return NoContact;
+            return texts.Get("RelayNoContact");
         }
 
         long minutes = (long)Math.Floor((now - lastContact.Value).TotalMinutes);
         return minutes < 1
-            ? JustNow
-            : "Last contact " + minutes.ToString(CultureInfo.InvariantCulture) + " min ago";
+            ? texts.Get("RelayJustNow")
+            : texts.Format("RelayMinutesAgo", texts.Number(minutes));
     }
 
     protected override void Refresh()

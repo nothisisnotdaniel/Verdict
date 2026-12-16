@@ -6,6 +6,9 @@
     <RootNamespace>Verdict.Desktop</RootNamespace>
     <!-- The RIDs release.yml publishes, so a locked restore has their runtime packages in packages.lock.json. -->
     <RuntimeIdentifiers>osx-arm64;win-x64</RuntimeIdentifiers>
+    <!-- The UI languages (docs/desktop.md, "Language"): Resources/*.resx are embedded by the SDK's default items;
+         the .de.resx files build the de satellite assembly. -->
+    <SatelliteResourceLanguages>en;de</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <!-- Photino.Blazor: the webview host Context uses and audits (spec 704). -->

@@ -111,7 +111,8 @@ public sealed class UpdateSettingsPageTests : IDisposable
         Waits.Until(() => app.UpdateStatus.Last is not null, "the first update outcome");
 
         cut.WaitForAssertion(
-            () => Assert.Equal("Last check 2026-03-02 09:00: no newer version", cut.Find("p.update-last").TextContent),
+            () => Assert.Equal(
+                "Last check 3/2/2026 9:00 AM: no newer version", TestCulture.Plain(cut.Find("p.update-last").TextContent)),
             Wait.Limit);
     }
 
