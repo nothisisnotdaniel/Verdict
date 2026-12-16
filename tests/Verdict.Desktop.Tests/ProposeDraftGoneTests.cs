@@ -53,9 +53,9 @@ public sealed class ProposeDraftGoneTests : IDisposable
             .Add(x => x.OnSent, key => sent = key));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.draft-gone")), Wait.Limit);
 
-        cut.Find("input.question").Change("Which editor?");
-        cut.FindAll("input.option-title")[0].Change("Vim");
-        cut.FindAll("input.option-title")[1].Change("Emacs");
+        cut.Find("input.question").Input("Which editor?");
+        cut.FindAll("input.option-title")[0].Input("Vim");
+        cut.FindAll("input.option-title")[1].Input("Emacs");
         Me(cut, solo.App.OwnId).QuerySelector("input.role-decides")!.Change(true);
         cut.Find("button.send").Click();
 
@@ -81,7 +81,7 @@ public sealed class ProposeDraftGoneTests : IDisposable
             .Add(x => x.DraftKey, key)
             .Add(x => x.OnSent, sentKey => sent = sentKey));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.from-context")), Wait.Limit);
-        cut.Find("input.question").Change("Which store, really?");
+        cut.Find("input.question").Input("Which store, really?");
 
         Assert.Null(solo.App.DiscardDraft(key));
 
