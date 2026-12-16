@@ -14,34 +14,45 @@ public sealed class PeerStore
     private const long MaxFileBytes = 1024 * 1024;
 
     private readonly string folder;
+    private readonly uint? owner;
 
     public PeerStore(string folder)
+        : this(folder, NativeFile.EffectiveUser())
+    {
+    }
+
+    /// <param name="owner">The uid that must own the folder and peers.json (the process's effective uid; tests pass
+    /// another one); null on Windows.</param>
+    internal PeerStore(string folder, uint? owner)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         this.folder = folder;
+        this.owner = owner;
     }
 
     /// <summary>The book of <paramref name="own"/> with the stored peers; empty when there is no file yet. Throws
     /// <see cref="IdentityException"/> when the file is not valid, or is not a regular owner-only file (a link, a
-    /// folder, a FIFO or device, or a mode that grants group or others any access; <see cref="OwnerOnlyFile"/>):
-    /// the peer book is the trust anchor.</summary>
+    /// folder, a FIFO or device, another owner, or a mode that grants group or others any access), or when the data
+    /// folder is a link or owned by another user (<see cref="OwnerOnlyFile"/>): the peer book is the trust
+    /// anchor.</summary>
     public PeerBook Load(PublicIdentity own)
     {
         ArgumentNullException.ThrowIfNull(own);
         PeerBook book = new(own);
-        if (Directory.Exists(folder))
+        if (OwnerOnlyFile.Exists(folder))
         {
-            // As KeyStore does: a data folder that others can write lets them swap peers.json between checks.
-            KeyStore.PrepareFolder(folder);
+            // As KeyStore does: a data folder that others can write lets them swap peers.json.
+            OwnerOnlyFile.PrepareFolder(folder, owner);
         }
 
         string path = Path.Combine(folder, FileName);
-        if (!File.Exists(path) && !Directory.Exists(path) && new FileInfo(path).LinkTarget is null)
+        if (!OwnerOnlyFile.Exists(path))
         {
             return book;
         }
 
-        byte[] bytes = OwnerOnlyFile.Read(path, "The peer file", 1, MaxFileBytes, "The peer file is not valid.");
+        byte[] bytes = OwnerOnlyFile.Read(
+            path, "The peer file", 1, MaxFileBytes, "The peer file is not valid.", owner);
         try
         {
             using JsonDocument document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 3 });
@@ -79,7 +90,7 @@ public sealed class PeerStore
     public void Save(PeerBook book)
     {
         ArgumentNullException.ThrowIfNull(book);
-        KeyStore.PrepareFolder(folder);
+        OwnerOnlyFile.PrepareFolder(folder, owner);
         using MemoryStream buffer = new();
         using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { Indented = true }))
         {

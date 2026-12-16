@@ -17,7 +17,8 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
   - `ParticipantId.FromSigningKey(key)` (in `Verdict.Core`): the canonical base64url (no padding) of the 32-byte
     signing key, the same text as the peer's relay mailbox.
 - `src/Verdict.Identity/` (BouncyCastle.Cryptography 2.6.2, the relay's version): `BouncyCurve25519`,
-  `InstanceKeys` (implements `IIdentityKeys` and the relay client's `IRelaySigner`), `KeyStore`, `PeerStore`.
+  `InstanceKeys` (implements `IIdentityKeys` and the relay client's `IRelaySigner`), `KeyStore`, `PeerStore`, and
+  internally `OwnerOnlyFile` (file and folder checks) and `NativeFile` (the native open and `fstat`).
   Desktop references it with #5; Context can reference it too.
 
 ## Keys on disk
@@ -31,23 +32,44 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
 
 - A missing key file is created with 32 new random bytes: written to `<file>.new` (created with `CreateNew`), then
   moved to its name. A missing folder is created.
-- macOS and Linux: the folder is made `0700` (an existing wider folder is narrowed). Each key file is created
-  `0600` through `UnixCreateMode`, so it is owner-only from the first moment (never `chmod` after the write).
-- Loading (`OwnerOnlyFile.Read`, shared with `peers.json`) refuses, with an `IdentityException`, and leaves the
-  file as it is:
+- The data folder (`OwnerOnlyFile.PrepareFolder`, also used by `PeerStore`) is created `0700` when nothing is
+  there. Otherwise it is opened without following a link (below) and refused, with nothing created in it, when it
+  is a symbolic link ("The data folder is a link."), not a folder ("The data folder is not a folder.") or, on macOS
+  and Linux, owned by another uid than the process's effective uid ("The data folder is owned by another user.").
+  A folder that grants group or others access is narrowed to `0700` on its open handle. Only the folder's own last
+  part is checked: the folders above it belong to the user (on macOS `/var` itself is a link).
+- macOS and Linux: each key file is created `0600` through `UnixCreateMode`, so it is owner-only from the first
+  moment (never `chmod` after the write).
+- Loading (`OwnerOnlyFile.Read`, shared with `peers.json`) opens the file once through `NativeFile`, then makes
+  every check on that open handle, never again by path, and refuses, with an `IdentityException`, leaving the file
+  as it is:
 
   | Key file | Message |
   |----------|---------|
   | a symbolic link | A key file is a link. |
-  | a folder, or a handle that cannot seek | A key file is not a regular file. |
-  | not exactly 32 bytes; also a FIFO or device, which show 0 bytes before opening, so it is refused before an open could block | A key file does not have 32 bytes. |
-  | macOS and Linux: a mode that grants the group or others any access (checked on the open handle) | A key file grants access to group or others. |
+  | a folder, a FIFO, a device or anything else that is not a regular file | A key file is not a regular file. |
+  | macOS and Linux: owned by another uid than the process's effective uid | A key file is owned by another user. |
+  | macOS and Linux: a mode that grants the group or others any access | A key file grants access to group or others. |
+  | not exactly 32 bytes | A key file does not have 32 bytes. |
+  | the open fails for another reason (no access, a socket) | A key file could not be opened. |
+  | the handle cannot be described | A key file could not be checked. |
 
-  The size is checked again on the open handle. The link check and the open are two steps; that only matters to
-  someone who can write the data folder, which is `0700`.
-- The data folder path comes from the app's own settings, not from a peer, so it is trusted as given: a linked
-  folder is followed and its owner is not checked (.NET has no API for the owner's uid).
-- Windows: no mode checks; the files get the user profile's default ACL. Windows ACLs are out of scope (701).
+- `NativeFile` is the one place that calls the operating system directly, because .NET has neither a
+  link-refusing, non-blocking open nor a file owner's uid:
+  - macOS and Linux: `open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)` from the C library
+    (`libc.so.6` on glibc). A link at the last part fails with `ELOOP` (the link message); a FIFO opens at once
+    without a writer and `fstat` names it. `fstat` gives the kind, owner and size; its `struct stat` offsets are
+    per platform (macOS; Linux x64 and arm64; other platforms throw `PlatformNotSupportedException`), and every call
+    checks them against .NET's `File.GetUnixFileMode(handle)` on the same handle (a mismatch is "could not be
+    checked"). `geteuid` gives the expected owner.
+  - Windows: `CreateFileW` with `FILE_FLAG_OPEN_REPARSE_POINT` (and `FILE_FLAG_BACKUP_SEMANTICS` for folders), so
+    a link opens as itself; `GetFileInformationByHandle` refuses a reparse point as a link and a folder, and
+    `GetFileType` anything that is not a disk file. Owner and mode are not checked (below).
+  - Tests cannot `chown`, so `KeyStore` and `PeerStore` have internal constructors that take the expected owner
+    uid; the tests pass another uid.
+- Windows: no owner or mode checks; the files get the user profile's default ACL. Windows ACLs and owners are out
+  of scope (701): a file an elevated process creates is owned by the Administrators group, so an owner check would
+  refuse the user's own files.
 - No rotation, revocation, backup or passphrase protection yet.
 - `InstanceKeys` never exposes a private key: no property, and `ToString()` names only the public signing key.
   `InstanceKeys.Generate(curve, random)` makes in-memory keys (tests, tools).
@@ -84,13 +106,16 @@ returns the peer or null.
 }
 ```
 
-`Load` first narrows an existing data folder to `0700` (as `KeyStore` does). `Save` writes `peers.json.new` owner-only (`0600` on Unix, from creation) and moves it over `peers.json`. `Load(own)`
-gives an empty book when there is no file, reads each card through `PeerCard.Parse` and `PeerBook.Add`, and refuses
-an empty file or one over 1 MiB, any other shape, version or a bad card with `IdentityException`. The peer book is
-the trust anchor (only its keys can sign a message `Open` accepts), so `Load` refuses `peers.json` the same way as a
-key file when it is not a regular owner-only file: "The peer file is a link.", "The peer file is not a regular
-file." (a folder, or a handle that cannot seek), "The peer file is not valid." (a FIFO or device: 0 bytes before
-opening) and, on macOS and Linux, "The peer file grants access to group or others."
+`Load` first checks an existing data folder as `KeyStore` does (a link, not a folder or another owner is refused; a
+wider folder is narrowed to `0700`); `Save` checks it the same way and creates a missing one. `Save` writes
+`peers.json.new` owner-only (`0600` on Unix, from creation) and moves it over `peers.json`. `Load(own)` gives an
+empty book when there is no file, reads each card through `PeerCard.Parse` and `PeerBook.Add`, and refuses an empty
+file or one over 1 MiB, any other shape, version or a bad card with `IdentityException`. The peer book is the trust
+anchor (only its keys can sign a message `Open` accepts), so `Load` reads `peers.json` through the same
+`OwnerOnlyFile.Read` as a key file, with every check on the open handle: "The peer file is a link.", "The peer file
+is not a regular file." (a folder, a FIFO or device), "The peer file is owned by another user." and "The peer file
+grants access to group or others." (macOS and Linux), "The peer file is not valid." (the size), "The peer file
+could not be opened." and "The peer file could not be checked."
 
 ## Envelope (one message, one recipient)
 

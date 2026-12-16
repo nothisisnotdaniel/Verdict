@@ -155,7 +155,9 @@ public sealed class KeyStoreTests : IDisposable
         SpecialFiles.MakeFifo(Path.Combine(temp.Path, "sealing.key"));
         KeyStore store = new(Instances.Curve, new FixedRandomSource(7));
 
-        Assert.Throws<IdentityException>(() => store.LoadOrCreate(temp.Path));
+        IdentityException error = Assert.Throws<IdentityException>(() => store.LoadOrCreate(temp.Path));
+
+        Assert.Equal("A key file is not a regular file.", error.Message);
     }
 
     [Fact]
@@ -168,5 +170,94 @@ public sealed class KeyStoreTests : IDisposable
 
         Assert.Equal("A key file is not a regular file.", error.Message);
         Assert.True(Directory.Exists(Path.Combine(temp.Path, "signing.key")));
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void KeyFileOwnedByAnotherUserIsRefusedAndLeftUnchanged()
+    {
+        string path = Path.Combine(temp.Path, "signing.key");
+        File.WriteAllBytes(path, Instances.Bytes(1));
+        File.SetUnixFileMode(path, OwnerReadWrite);
+
+        // The test cannot chown the file away, so it asks for another owner instead.
+        IdentityException error = Assert.Throws<IdentityException>(() => OwnerOnlyFile.Read(
+            path, "A key file", 32, 32, "A key file does not have 32 bytes.", AnotherUser()));
+
+        Assert.Equal("A key file is owned by another user.", error.Message);
+        Assert.Equal(Instances.Bytes(1), File.ReadAllBytes(path));
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void KeyFileOfTheOwnUserIsRead()
+    {
+        string path = Path.Combine(temp.Path, "signing.key");
+        File.WriteAllBytes(path, Instances.Bytes(1));
+        File.SetUnixFileMode(path, OwnerReadWrite);
+
+        byte[] bytes = OwnerOnlyFile.Read(
+            path, "A key file", 32, 32, "A key file does not have 32 bytes.", NativeFile.EffectiveUser());
+
+        Assert.Equal(Instances.Bytes(1), bytes);
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void DataFolderOwnedByAnotherUserIsRefusedAndGetsNoKey()
+    {
+        KeyStore store = new(Instances.Curve, new FixedRandomSource(7), AnotherUser());
+
+        IdentityException error = Assert.Throws<IdentityException>(() => store.LoadOrCreate(temp.Path));
+
+        Assert.Equal("The data folder is owned by another user.", error.Message);
+        Assert.Empty(Directory.GetFileSystemEntries(temp.Path));
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void DataFolderThatIsALinkIsRefusedAndGetsNoKey()
+    {
+        string target = Path.Combine(temp.Path, "real");
+        Directory.CreateDirectory(target);
+        File.SetUnixFileMode(target, OwnerReadWrite | UnixFileMode.UserExecute);
+        string link = Path.Combine(temp.Path, "data");
+        Directory.CreateSymbolicLink(link, target);
+        KeyStore store = new(Instances.Curve, new FixedRandomSource(7));
+
+        IdentityException error = Assert.Throws<IdentityException>(() => store.LoadOrCreate(link));
+
+        Assert.Equal("The data folder is a link.", error.Message);
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+    }
+
+    [Fact]
+    public void DataFolderThatIsAFileIsRefused()
+    {
+        string path = Path.Combine(temp.Path, "data");
+        File.WriteAllBytes(path, [1]);
+        KeyStore store = new(Instances.Curve, new FixedRandomSource(7));
+
+        IdentityException error = Assert.Throws<IdentityException>(() => store.LoadOrCreate(path));
+
+        Assert.Equal("The data folder is not a folder.", error.Message);
+        Assert.Equal([1], File.ReadAllBytes(path));
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void MissingDataFolderIsCreated0700()
+    {
+        string folder = Path.Combine(temp.Path, "new");
+        KeyStore store = new(Instances.Curve, new FixedRandomSource(7));
+
+        store.LoadOrCreate(folder);
+
+        Assert.Equal(OwnerReadWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(folder));
+    }
+
+    private static uint AnotherUser()
+    {
+        return NativeFile.EffectiveUser()!.Value + 1;
     }
 }

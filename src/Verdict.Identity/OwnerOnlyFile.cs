@@ -3,69 +3,147 @@ using Verdict.Core.Identity;
 
 namespace Verdict.Identity;
 
-/// <summary>Reads a file that must be a regular, owner-only file (the key files and peers.json). Refuses, with a
-/// fixed <see cref="IdentityException"/>, a link, a folder, a FIFO or device (they show 0 bytes before opening, so
-/// the size check refuses them before an open could block, and a handle that cannot seek is refused after it), a
-/// file whose mode grants group or others any access (macOS and Linux) and a size outside the allowed range. The
-/// mode and size are checked again on the open handle.</summary>
+/// <summary>Reads a file that must be a regular, owner-only file (the key files and peers.json), and checks the data
+/// folder that holds them. Each path is opened once with <see cref="NativeFile.TryOpen"/>, which neither follows a
+/// link at its last part nor blocks on a FIFO, and every check is made on that open handle, never again by path:
+/// the kind (a link, a folder, a FIFO or device are refused), the owner (macOS and Linux), the mode (macOS and
+/// Linux: no group or other access) and the size. Each refusal is a fixed <see cref="IdentityException"/>.</summary>
 internal static class OwnerOnlyFile
 {
     public const UnixFileMode GroupOrOther = UnixFileMode.GroupRead | UnixFileMode.GroupWrite
         | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
 
+    private const UnixFileMode OwnerFolder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+    private const string DataFolder = "The data folder";
+
     /// <param name="what">"A key file" or "The peer file": the start of each fixed message.</param>
     /// <param name="sizeMessage">The message for a size outside <paramref name="minBytes"/> to
     /// <paramref name="maxBytes"/>.</param>
-    public static byte[] Read(string path, string what, long minBytes, long maxBytes, string sizeMessage)
+    /// <param name="owner">The uid that must own the file; null on Windows (no owner check).</param>
+    public static byte[] Read(string path, string what, long minBytes, long maxBytes, string sizeMessage, uint? owner)
     {
-        FileInfo file = new(path);
-        if (file.LinkTarget is not null)
+        using SafeFileHandle handle = OpenChecked(path, what) ?? throw new IdentityException(what + " is missing.");
+        NativeFileFacts facts = Describe(handle, what);
+        if (facts.Kind == NativeFileKind.Link)
         {
             throw new IdentityException(what + " is a link.");
         }
 
-        if (Directory.Exists(path))
+        if (facts.Kind != NativeFileKind.Regular)
         {
             throw new IdentityException(what + " is not a regular file.");
         }
 
-        if (file.Length < minBytes || file.Length > maxBytes)
+        if (owner is not null && facts.Owner != owner)
         {
-            throw new IdentityException(sizeMessage);
+            throw new IdentityException(what + " is owned by another user.");
         }
 
-        using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(handle) & GroupOrOther) != 0)
         {
             throw new IdentityException(what + " grants access to group or others.");
         }
 
-        try
+        if (facts.Size < minBytes || facts.Size > maxBytes)
         {
-            long length = RandomAccess.GetLength(handle);
-            if (length < minBytes || length > maxBytes)
+            throw new IdentityException(sizeMessage);
+        }
+
+        byte[] bytes = new byte[facts.Size];
+        int read = 0;
+        while (read < bytes.Length)
+        {
+            int count = RandomAccess.Read(handle, bytes.AsSpan(read), read);
+            if (count == 0)
             {
                 throw new IdentityException(sizeMessage);
             }
 
-            byte[] bytes = new byte[length];
-            int read = 0;
-            while (read < bytes.Length)
-            {
-                int count = RandomAccess.Read(handle, bytes.AsSpan(read), read);
-                if (count == 0)
-                {
-                    throw new IdentityException(sizeMessage);
-                }
+            read += count;
+        }
 
-                read += count;
+        return bytes;
+    }
+
+    /// <summary>Creates <paramref name="folder"/> (0700 on macOS and Linux) when nothing is there, then opens it and
+    /// refuses a link, anything but a folder and (macOS and Linux) a folder owned by another uid than
+    /// <paramref name="owner"/>. A folder that grants group or others access is narrowed to 0700 on its handle (it
+    /// holds no key yet that others were not meant to read). Only the folder's own last part is checked; the
+    /// folders above it are the user's (macOS's <c>/var</c>, for one, is a link).</summary>
+    public static void PrepareFolder(string folder, uint? owner)
+    {
+        SafeFileHandle? opened = OpenChecked(folder, DataFolder);
+        if (opened is null)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(folder);
+            }
+            else
+            {
+                Directory.CreateDirectory(folder, OwnerFolder);
             }
 
-            return bytes;
+            opened = OpenChecked(folder, DataFolder)
+                ?? throw new IdentityException("The data folder could not be opened.");
         }
-        catch (NotSupportedException)
+
+        using SafeFileHandle handle = opened;
+        NativeFileFacts facts = Describe(handle, DataFolder);
+        if (facts.Kind == NativeFileKind.Link)
         {
-            throw new IdentityException(what + " is not a regular file.");
+            throw new IdentityException("The data folder is a link.");
+        }
+
+        if (facts.Kind != NativeFileKind.Folder)
+        {
+            throw new IdentityException("The data folder is not a folder.");
+        }
+
+        if (owner is not null && facts.Owner != owner)
+        {
+            throw new IdentityException("The data folder is owned by another user.");
+        }
+
+        if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(handle) & GroupOrOther) != 0)
+        {
+            File.SetUnixFileMode(handle, OwnerFolder);
+        }
+    }
+
+    /// <summary>True when anything (a file, a folder, a link, even a dangling one) is at <paramref name="path"/>.
+    /// </summary>
+    public static bool Exists(string path)
+    {
+        return File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget is not null;
+    }
+
+    private static SafeFileHandle? OpenChecked(string path, string what)
+    {
+        try
+        {
+            return NativeFile.TryOpen(path);
+        }
+        catch (LinkException)
+        {
+            throw new IdentityException(what + " is a link.");
+        }
+        catch (IOException)
+        {
+            throw new IdentityException(what + " could not be opened.");
+        }
+    }
+
+    private static NativeFileFacts Describe(SafeFileHandle handle, string what)
+    {
+        try
+        {
+            return NativeFile.Describe(handle);
+        }
+        catch (IOException)
+        {
+            throw new IdentityException(what + " could not be checked.");
         }
     }
 }

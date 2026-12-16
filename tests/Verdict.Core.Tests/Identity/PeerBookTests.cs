@@ -182,7 +182,9 @@ public sealed class PeerBookTests : IDisposable
     {
         SpecialFiles.MakeFifo(Path.Combine(temp.Path, "peers.json"));
 
-        Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+
+        Assert.Equal("The peer file is not a regular file.", error.Message);
     }
 
     [Fact]
@@ -193,5 +195,54 @@ public sealed class PeerBookTests : IDisposable
         IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
 
         Assert.Equal("The peer file is not a regular file.", error.Message);
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void PeersJsonOwnedByAnotherUserIsRefused()
+    {
+        new PeerStore(temp.Path).Save(new PeerBook(Own));
+        string path = Path.Combine(temp.Path, "peers.json");
+
+        // The test cannot chown the file away, so it asks for another owner instead.
+        IdentityException error = Assert.Throws<IdentityException>(() => OwnerOnlyFile.Read(
+            path, "The peer file", 1, 1024, "The peer file is not valid.", NativeFile.EffectiveUser()!.Value + 1));
+
+        Assert.Equal("The peer file is owned by another user.", error.Message);
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void LoadAndSaveRefuseADataFolderOwnedByAnotherUser()
+    {
+        PeerStore store = new(temp.Path, NativeFile.EffectiveUser()!.Value + 1);
+
+        IdentityException load = Assert.Throws<IdentityException>(() => store.Load(Own));
+        IdentityException save = Assert.Throws<IdentityException>(() => store.Save(new PeerBook(Own)));
+
+        Assert.Equal("The data folder is owned by another user.", load.Message);
+        Assert.Equal("The data folder is owned by another user.", save.Message);
+        Assert.Empty(Directory.GetFileSystemEntries(temp.Path));
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void LoadAndSaveRefuseADataFolderThatIsALink()
+    {
+        string target = Path.Combine(temp.Path, "real");
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        new PeerStore(target).Save(book);
+        byte[] before = File.ReadAllBytes(Path.Combine(target, "peers.json"));
+        string link = Path.Combine(temp.Path, "data");
+        Directory.CreateSymbolicLink(link, target);
+        PeerStore store = new(link);
+
+        IdentityException load = Assert.Throws<IdentityException>(() => store.Load(Own));
+        IdentityException save = Assert.Throws<IdentityException>(() => store.Save(new PeerBook(Own)));
+
+        Assert.Equal("The data folder is a link.", load.Message);
+        Assert.Equal("The data folder is a link.", save.Message);
+        Assert.Equal(before, File.ReadAllBytes(Path.Combine(target, "peers.json")));
     }
 }
