@@ -66,7 +66,9 @@ stray key from an old `appsettings.json` or a `Relay__...` environment variable,
 one line per problem to stderr (which systemd, launchd and Docker keep), for example
 `Relay setting MaxTotalBytes must be from 1 to 9223372036854775807.`, `Relay setting Relay:MaxBlobBytes must be a
 whole number from 1 to 65536.` or `Relay setting Relay:MaxTotalByte is not a known setting.`; the line names the
-setting and what it allows, never the configured value. Keys match without regard to case. All range failures come
+setting and what it allows, never the configured value. A range line names the setting as in the table above; a
+line about a key or a value that cannot be read gives the full configuration path (`Relay:...`) on purpose, as the
+key came from a file or an environment variable and may not be spelled like a setting. Keys match without regard to case. All range failures come
 in one go; the ranges are one table, `RelayOptions.Ranges`, read by validation (`ValidateOnStart`, each failure text
 is the setting's name) and by the error line. No rule relates two settings: a `ClientMaxBytes` or
 `UnclaimedMaxBytes` above `MaxTotalBytes` is allowed; it then never binds before `MaxTotalBytes` does.

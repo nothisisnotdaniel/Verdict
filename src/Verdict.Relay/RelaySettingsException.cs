@@ -52,7 +52,9 @@ internal sealed class RelaySettingsException : Exception
             return;
         }
 
-        // The same conversion the binder uses.
+        // The same conversion the binder uses. On .NET 10 the number converters throw ArgumentException (the
+        // FormatException or OverflowException inside), BooleanConverter a FormatException; the other two types
+        // are listed in case a converter throws them unwrapped.
         TypeConverter converter = TypeDescriptor.GetConverter(property.PropertyType);
         try
         {

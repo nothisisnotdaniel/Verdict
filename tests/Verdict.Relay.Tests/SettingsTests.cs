@@ -219,6 +219,19 @@ public sealed class SettingsTests
         Assert.Empty(error.ToString());
     }
 
+    // AC-7: several settings errors wrapped in an AggregateException (ValidateOnStart) are caught too.
+    [Fact]
+    public void SettingsErrorsUnwrapAnAggregate()
+    {
+        OptionsValidationException validation = new("", typeof(RelayOptions), ["MaxTotalBytes"]);
+        RelaySettingsException binding = new("Relay setting Relay:X is not a known setting.");
+        AggregateException aggregate = new(validation, binding);
+
+        Assert.Equal([validation, binding], Program.SettingsErrors(aggregate));
+        Assert.Null(Program.SettingsErrors(new AggregateException(validation, new InvalidOperationException())));
+        Assert.Null(Program.SettingsErrors(new OptionsValidationException("", typeof(string), ["x"])));
+    }
+
     /// <summary>As Main does: Program.Build, then start (see AvailabilityTests AC-11 for why not
     /// WebApplicationFactory).</summary>
     private static async Task StartAsync(TempFolder folder, params (string Key, string Value)[] settings)

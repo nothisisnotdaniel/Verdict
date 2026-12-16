@@ -28,21 +28,45 @@ public partial class Program
             Build(args).Run();
             return 0;
         }
-        catch (OptionsValidationException exception) when (exception.OptionsType == typeof(RelayOptions))
+        catch (Exception exception) when (SettingsErrors(exception) is { } errors)
         {
-            foreach (string failure in exception.Failures)
+            foreach (Exception settingsError in errors)
+            {
+                WriteSettingsError(settingsError, error);
+            }
+
+            return 1;
+        }
+    }
+
+    /// <summary>The settings errors in <paramref name="exception"/>: itself, or every inner exception of an
+    /// <see cref="AggregateException"/> (as <c>ValidateOnStart</c> throws for several failing options); null when
+    /// any part is another error, which then is not caught.</summary>
+    internal static IReadOnlyList<Exception>? SettingsErrors(Exception exception)
+    {
+        IReadOnlyList<Exception> parts = exception is AggregateException aggregate
+            ? aggregate.Flatten().InnerExceptions
+            : [exception];
+        bool all = parts.Count > 0 && parts.All(part =>
+            part is RelaySettingsException
+            || (part is OptionsValidationException validation && validation.OptionsType == typeof(RelayOptions)));
+        return all ? parts : null;
+    }
+
+    private static void WriteSettingsError(Exception exception, TextWriter error)
+    {
+        if (exception is OptionsValidationException validation)
+        {
+            foreach (string failure in validation.Failures)
             {
                 SettingRange? range = RelayOptions.Ranges.FirstOrDefault(row => row.Name == failure);
                 error.WriteLine(range is null ? "Relay setting " + failure + " is not valid." : range.Rule());
             }
 
-            return 1;
+            return;
         }
-        catch (RelaySettingsException exception)
-        {
-            error.WriteLine(exception.Message);
-            return 1;
-        }
+
+        error.WriteLine(exception.Message);
     }
 
     /// <summary>For container health checks (the runtime image has no curl): 0 when the relay answers /health.</summary>
