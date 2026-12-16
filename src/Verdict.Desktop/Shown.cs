@@ -23,6 +23,18 @@ internal static class Shown
         };
     }
 
+    /// <summary>The status a list or page shows: "Decided: &lt;option&gt;" once decided, "Escalated" for an open
+    /// escalated request, otherwise the status.</summary>
+    public static string Status(RequestView view)
+    {
+        if (view.DecidedTitle is { } title)
+        {
+            return "Decided: " + SafeText.OneLine(title);
+        }
+
+        return view.Escalated && view.Status == RequestStatus.Open ? "Escalated" : Status(view.Status);
+    }
+
     public static string Rule(DecisionRule rule)
     {
         return rule switch

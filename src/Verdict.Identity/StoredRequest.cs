@@ -30,6 +30,10 @@ public sealed class StoredRequest
 
     /// <summary>Asker only: the outbox item that carries the request to each participant.</summary>
     public required IReadOnlyList<Delivery> Deliveries { get; init; }
+
+    /// <summary>The reminder: when the asker sent it to the deciders who had not answered (asker), or when this
+    /// instance took the asker's reminder (decider); null before.</summary>
+    public required DateTimeOffset? Reminded { get; init; }
 }
 
 /// <summary>A comment id the asker took from one author.</summary>

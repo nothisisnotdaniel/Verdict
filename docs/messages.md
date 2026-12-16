@@ -9,7 +9,8 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
 |------|-----------|---------|---------------|
 | `request` | asker to each participant | `{"id","question","context","options":[{"id","title","pros":[],"cons":[]}],"recommendation","deciders":[ids],"consulted":[ids],"rule","deadline","outcome"}` | The request payload is not valid. |
 | `comment` | participant to asker | `{"requestId","commentId","text"}` | The comment payload is not valid. |
-| `update` | asker to each participant | `{"requestId","revision","status","decidedOption","decidedAt","comments":[{"author","at","text"}],"answered":[ids]}` | The update payload is not valid. |
+| `update` | asker to each participant | `{"requestId","revision","status","decidedOption","decidedAt","comments":[{"author","at","text"}],"answered":[ids],"escalatedAt","decidedByAsker"}` | The update payload is not valid. |
+| `reminder` | asker to each decider without a verdict | `{"requestId"}` | The reminder payload is not valid. |
 | `verdict` | decider to asker | `SignedVerdicts` (unchanged): `{"requestId","optionId","reason"}` | see identity.md |
 
 - `request`: `RequestMessages.Read(asker, payload, time)` gives the participant's copy: open, no comments or verdicts,
@@ -21,7 +22,11 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
 - `update`: the revision starts at 1 and rises with every change the asker makes; a participant keeps only an
   update above the revision it holds. `answered` lists the deciders who gave a verdict, never their options; the
   status `Draft` and a revision below 1 are refused. `UpdatePayload.ApplyTo` replaces the copy's status, comments
-  and decision ("The update is for another request." for another id).
+  and decision ("The update is for another request." for another id), and `escalatedAt` and `decidedByAsker`
+  (both required; refused when they could not come from the model: escalation without an `Escalate` deadline or
+  before it, `decidedByAsker` without escalation or decision).
+- `reminder`: one per decider and request, sent by the asker at the reminder time; the decider only notes it
+  ([desktop.md](desktop.md)).
 
 ## Records
 
@@ -29,3 +34,5 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
 `DecisionRequest.FromRecord(record, time)` rebuilds the request and refuses an inconsistent record ("The request
 record is not valid.", or `Open`'s own text for an open request that would not open). `RequestRecords` writes and
 reads a record as JSON (`requests.json` uses it), with the same strict reader ("The request record is not valid.").
+A record has `escalatedAt` and `decidedByAsker`; `RequestRecords.ReadVersion1` reads the older shape without them
+(null and false), for `requests.json` version 1.

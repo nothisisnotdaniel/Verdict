@@ -39,7 +39,8 @@ public sealed class PayloadTests
     public void Record_DecidedWithoutOption_Refused()
     {
         RequestRecord decided = Requests.InStatus(clock, RequestStatus.Decided).ToRecord();
-        RequestRecord broken = Copy(decided, decidedOption: null);
+        RequestRecord broken = Requests.Copy(
+            decided, decided.Status, null, decided.DecidedAt, decided.EscalatedAt, decided.DecidedByAsker);
 
         Assert.Equal(
             "The request record is not valid.",
@@ -142,6 +143,108 @@ public sealed class PayloadTests
         Refused(UpdateMessages.Error, () => UpdateMessages.Read(payload));
     }
 
+    // Job 708 AC-4: a record with escalation and an asker decision round-trips through JSON.
+    [Fact]
+    public void Record_EscalatedDecidedByAsker_RoundTrips()
+    {
+        RequestRecord record = AskerDecided().ToRecord();
+
+        RequestRecord reread = RequestRecords.FromBytes(RequestRecords.ToBytes(record));
+
+        Assert.Equal(Requests.Start.AddHours(1), reread.EscalatedAt);
+        Assert.True(reread.DecidedByAsker);
+        Assert.Equal(RequestRecords.ToBytes(record), RequestRecords.ToBytes(reread));
+        Assert.Equal(
+            Requests.Snapshot(AskerDecided()), Requests.Snapshot(DecisionRequest.FromRecord(reread, clock)));
+    }
+
+    // Job 708 AC-4: the record reader needs both new properties, with the right types.
+    [Theory]
+    [InlineData(",\"escalatedAt\":null", "")]
+    [InlineData(",\"decidedByAsker\":false", "")]
+    [InlineData("\"decidedByAsker\":false", "\"decidedByAsker\":0")]
+    [InlineData("\"escalatedAt\":null", "\"escalatedAt\":\"soon\"")]
+    [InlineData("\"decidedByAsker\":false", "\"decidedByAsker\":false,\"remindedAt\":null")]
+    public void Record_DeadlineState_Refused(string valid, string broken)
+    {
+        RequestRecord record = Requests.InStatus(clock, RequestStatus.Open).ToRecord();
+        string json = Encoding.UTF8.GetString(RequestRecords.ToBytes(record));
+        Assert.Contains(valid, json, StringComparison.Ordinal);
+        byte[] bytes = Encoding.UTF8.GetBytes(ReplaceFirst(json, valid, broken));
+
+        Refused(RequestRecords.Error, () => RequestRecords.FromBytes(bytes));
+    }
+
+    // Job 708 AC-4: an update carries escalation and the asker's decision to the participant's copy.
+    [Fact]
+    public void Update_EscalatedDecidedByAsker_Applies()
+    {
+        DecisionRequest asker = AskerDecided();
+        DecisionRequest copy = RequestMessages.Read(Requests.Asker, RequestMessages.Payload(Escalating()), clock);
+
+        UpdatePayload update = UpdateMessages.Read(UpdateMessages.Payload(asker, 4));
+        DecisionRequest applied = update.ApplyTo(copy, clock);
+
+        Assert.Equal(Requests.Start.AddHours(1), update.EscalatedAt);
+        Assert.True(update.DecidedByAsker);
+        Assert.Equal(RequestStatus.Decided, applied.Status);
+        Assert.Equal(Requests.Start.AddHours(1), applied.EscalatedAt);
+        Assert.True(applied.DecidedByAsker);
+        Assert.Equal("b", applied.DecidedOption!.Id);
+    }
+
+    // Job 708 AC-4: an update without either new property, or with another one, is refused.
+    [Theory]
+    [InlineData(",\"escalatedAt\":null", "")]
+    [InlineData(",\"decidedByAsker\":false", "")]
+    [InlineData("\"decidedByAsker\":false", "\"decidedByAsker\":\"false\"")]
+    [InlineData("\"decidedByAsker\":false", "\"decidedByAsker\":false,\"reminded\":null")]
+    public void Update_DeadlineState_Refused(string valid, string broken)
+    {
+        DecisionRequest open = Requests.Open(clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve]);
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(open, 2));
+        Assert.Contains(valid, json, StringComparison.Ordinal);
+        byte[] payload = Encoding.UTF8.GetBytes(ReplaceFirst(json, valid, broken));
+
+        Refused(UpdateMessages.Error, () => UpdateMessages.Read(payload));
+    }
+
+    // Job 708 AC-4: a forged update cannot claim an asker decision on a request that was not escalated.
+    [Fact]
+    public void Update_DecidedByAskerWithoutEscalation_Refused()
+    {
+        DecisionRequest asker = AskerDecided();
+        DecisionRequest copy = RequestMessages.Read(Requests.Asker, RequestMessages.Payload(Escalating()), clock);
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(asker, 4));
+        int at = json.IndexOf("\"escalatedAt\":\"", StringComparison.Ordinal);
+        int end = json.IndexOf('"', at + "\"escalatedAt\":\"".Length) + 1;
+        json = json[..at] + "\"escalatedAt\":null" + json[end..];
+        UpdatePayload update = UpdateMessages.Read(Encoding.UTF8.GetBytes(json));
+
+        DecisionException error = Assert.Throws<DecisionException>(() => update.ApplyTo(copy, clock));
+
+        Assert.Equal("The request record is not valid.", error.Message);
+    }
+
+    // Job 708: the reminder payload is {"requestId"} and nothing else.
+    [Fact]
+    public void Reminder_RoundTripsAndRefuses()
+    {
+        Assert.Equal("request-1", ReminderMessages.Read(ReminderMessages.Payload("request-1")).RequestId);
+
+        foreach (string bad in new[]
+        {
+            "{\"requestId\":\"r\",\"text\":\"hurry\"}",
+            "{}",
+            "{\"requestId\":\"r r\"}",
+            "{\"requestId\":\"r\",\"requestId\":\"r\"}",
+            "[]",
+        })
+        {
+            Refused(ReminderMessages.Error, () => ReminderMessages.Read(Encoding.UTF8.GetBytes(bad)));
+        }
+    }
+
     [Fact]
     public void Record_Refused_FixedText()
     {
@@ -162,6 +265,21 @@ public sealed class PayloadTests
         }
     }
 
+    private DecisionRequest Escalating()
+    {
+        return Requests.Open(
+            clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve], Requests.Start.AddHours(1),
+            DeadlineOutcome.Escalate);
+    }
+
+    private DecisionRequest AskerDecided()
+    {
+        DecisionRequest request = Escalating();
+        request.CheckDeadline(Requests.Start.AddHours(1));
+        request.DecideAsAsker(Requests.Asker, "b");
+        return request;
+    }
+
     private static void Refused(string expected, Action read)
     {
         IdentityException error = Assert.Throws<IdentityException>(read);
@@ -172,28 +290,5 @@ public sealed class PayloadTests
     {
         int at = text.IndexOf(old, StringComparison.Ordinal);
         return text[..at] + replacement + text[(at + old.Length)..];
-    }
-
-    private static RequestRecord Copy(RequestRecord record, string? decidedOption)
-    {
-        return new RequestRecord
-        {
-            Id = record.Id,
-            Asker = record.Asker,
-            Status = record.Status,
-            Question = record.Question,
-            Context = record.Context,
-            Options = record.Options,
-            Recommendation = record.Recommendation,
-            Deciders = record.Deciders,
-            Consulted = record.Consulted,
-            Rule = record.Rule,
-            Deadline = record.Deadline,
-            DeadlineOutcome = record.DeadlineOutcome,
-            Comments = record.Comments,
-            Verdicts = record.Verdicts,
-            DecidedOptionId = decidedOption,
-            DecidedAt = record.DecidedAt,
-        };
     }
 }

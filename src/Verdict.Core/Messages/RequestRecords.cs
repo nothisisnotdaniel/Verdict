@@ -6,7 +6,8 @@ namespace Verdict.Core.Messages;
 /// <summary>Writes a <see cref="RequestRecord"/> as one JSON object and reads it back strictly (docs/messages.md):
 /// the desktop keeps each request this way in <c>requests.json</c>. The reader refuses unknown, missing or duplicate
 /// properties, wrong types and unknown enum names with <see cref="IdentityException"/> ("The request record is not
-/// valid."); <see cref="DecisionRequest.FromRecord"/> then checks the content.</summary>
+/// valid."); <see cref="DecisionRequest.FromRecord"/> then checks the content. <see cref="ReadVersion1"/> reads a
+/// record as <c>requests.json</c> version 1 wrote it (without <c>escalatedAt</c> and <c>decidedByAsker</c>).</summary>
 public static class RequestRecords
 {
     public const string Error = "The request record is not valid.";
@@ -14,8 +15,10 @@ public static class RequestRecords
     private static readonly string[] Names =
     [
         "id", "asker", "status", "question", "context", "options", "recommendation", "deciders", "consulted", "rule",
-        "deadline", "outcome", "comments", "verdicts", "decidedOption", "decidedAt",
+        "deadline", "outcome", "comments", "verdicts", "decidedOption", "decidedAt", "escalatedAt", "decidedByAsker",
     ];
+
+    private static readonly string[] Version1Names = Names[..^2];
 
     public static void Write(Utf8JsonWriter writer, RequestRecord record)
     {
@@ -49,6 +52,8 @@ public static class RequestRecords
         writer.WriteEndArray();
         StrictJson.WriteStringOrNull(writer, "decidedOption", record.DecidedOptionId);
         StrictJson.WriteTime(writer, "decidedAt", record.DecidedAt);
+        StrictJson.WriteTime(writer, "escalatedAt", record.EscalatedAt);
+        writer.WriteBoolean("decidedByAsker", record.DecidedByAsker);
         writer.WriteEndObject();
     }
 
@@ -67,7 +72,19 @@ public static class RequestRecords
     /// <summary>Reads one record object (shape and types only).</summary>
     public static RequestRecord Read(JsonElement element)
     {
-        StrictJson json = StrictJson.Object(element, Error, Names);
+        return Read(element, version1: false);
+    }
+
+    /// <summary>Reads one record object without <c>escalatedAt</c> and <c>decidedByAsker</c> (as
+    /// <c>requests.json</c> version 1 wrote it): not escalated, not decided by the asker.</summary>
+    public static RequestRecord ReadVersion1(JsonElement element)
+    {
+        return Read(element, version1: true);
+    }
+
+    private static RequestRecord Read(JsonElement element, bool version1)
+    {
+        StrictJson json = StrictJson.Object(element, Error, version1 ? Version1Names : Names);
         List<Verdict> verdicts = [];
         foreach (JsonElement item in json.Array("verdicts"))
         {
@@ -97,6 +114,8 @@ public static class RequestRecords
             Verdicts = verdicts,
             DecidedOptionId = json.StringOrNull("decidedOption"),
             DecidedAt = json.TimeOrNull("decidedAt"),
+            EscalatedAt = version1 ? null : json.TimeOrNull("escalatedAt"),
+            DecidedByAsker = !version1 && json.Bool("decidedByAsker"),
         };
     }
 
