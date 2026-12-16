@@ -12,7 +12,8 @@ on macOS and Linux, `%APPDATA%\Verdict` on Windows) through `VerdictApp`, regist
 pages; nothing is overwritten. Once settings name a relay URL, `VerdictApp.Start` runs `RelayPoller.RunAsync` in the
 background (every 60 s); saving another relay URL restarts it. `Start` also runs the deadline loop, with or
 without a relay URL: `CheckDeadlines` at once and then every `VerdictAppOptions.DeadlineInterval` (60 s) on the
-clock; a check that fails is tried again at the next one. `Stop` ends both loops.
+clock; a check that fails is tried again at the next one. Likewise it runs the intake loop: `TakeIntake` at once
+and then every `VerdictAppOptions.IntakeInterval` (5 s) ([intake.md](intake.md)). `Stop` ends the loops.
 
 The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked like the keys, see
 [identity.md](identity.md)):
@@ -22,7 +23,8 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `signing.key`, `sealing.key` | `KeyStore` | the instance keys |
 | `peers.json` | `PeerStore` | the peer book |
 | `settings.json` | `SettingsStore` | `{"version":1,"name","relayUrl"}`; no file: no name, no relay |
-| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant and `reminded` (when the reminder was sent or taken, else null); version 2 (version 1, without `reminded`, `escalatedAt` and `decidedByAsker`, still loads; the next save writes version 2) |
+| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant and `reminded` (when the reminder was sent or taken, else null); version 3 (version 1, without `reminded`, `escalatedAt`, `decidedByAsker` and `contextSource`, and version 2, without `contextSource`, still load with no source; the next save writes version 3) |
+| `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
 
 Every store writes a `.new` file (created owner-only) and renames it over the old one. A file that is a link, not a
@@ -44,6 +46,8 @@ Actions return null or a fixed text (never peer text):
   relay URL that is not `https://`, or `http://` to a loopback host (`localhost`, `127.0.0.1`, `::1`), or holds user
   info ("The relay URL must use https://, or http:// to this computer."). A blank relay URL means none.
 - `AddPeer(card)`: `PeerCard.Parse` then `PeerBook.Add`; their refusal text is shown and nothing changes.
+- `TakeIntake()`, `DiscardDraft(key)`: drafts pushed from Context ([intake.md](intake.md)); `Send` with
+  `AskDraft.DraftKey` opens that draft (same id and source) instead of a new request ("The draft is not known.").
 - `Send(draft)`: builds the request (id: 16 bytes from `IRandomSource`, base64url; option ids `o1`, `o2`, ...;
   pros and cons one per line), `Open`s it (a `DecisionException` text is shown and nothing is sent), seals one
   `request` message per participant other than this instance (every participant must be a peer), stores the request
@@ -101,7 +105,7 @@ own texts, ...). Only a failed save leaves a blob on the relay for the next poll
 
 ## Pages
 
-A left navigation switches between Inbox, Sent, Ask, Peers and Settings (the current one has
+A left navigation switches between Inbox, Sent, Drafts, Ask, Peers and Settings (the current one has
 `aria-current="page"`); a request opens from Inbox or Sent, and its Back button returns there. Errors have
 `role="alert"`, notes ("Saved.", "Copied.", why the verdict is disabled) `role="status"`; form fields without a
 visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
@@ -118,13 +122,17 @@ visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
   sees "Reminder: your verdict is due by <deadline>." once it took a reminder (the asker as decider: from the
   reminder time). An escalated request says "The deadline passed; you decide." to the asker, with an option list
   and a "Decide as asker" button, and "The deadline passed; the asker decides." to everyone else.
+- **Drafts**: drafts pushed from Context, newest first: the question, "From Context: <note>", Open (the Ask page
+  filled from the draft, showing "From Context: <note> (?d <key>)"; Send opens that draft) and Discard. Inbox and
+  Sent list no drafts. The Request page of a request with a source shows the same "From Context" line.
 - **Ask**: question, context, two or more options (title, pros and cons one per line, add and remove), the
   recommendation, deciders and consulted people from the peers and "me", the rule, an optional deadline (local time
   of the clock's time zone) and what happens at it, with the note "Deciders who have not answered get one reminder
   a day before the deadline (or halfway there, if sooner)." A refusal shows next to Send and the form stays filled in.
 - **Peers**: the own card with a Copy button (`verdict.js` writes the clipboard; the only script besides Blazor's),
   a box to paste a peer's card, and the peer list.
-- **Settings**: name, relay URL, the refused-message count and last reason.
+- **Settings**: name, relay URL, the refused-message count and last reason, and the refused pushed questions
+  (count since start and last fixed reason).
 
 ## Peer text
 

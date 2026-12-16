@@ -34,5 +34,7 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
 `DecisionRequest.FromRecord(record, time)` rebuilds the request and refuses an inconsistent record ("The request
 record is not valid.", or `Open`'s own text for an open request that would not open). `RequestRecords` writes and
 reads a record as JSON (`requests.json` uses it), with the same strict reader ("The request record is not valid.").
-A record has `escalatedAt` and `decidedByAsker`; `RequestRecords.ReadVersion1` reads the older shape without them
-(null and false), for `requests.json` version 1.
+A record has `escalatedAt`, `decidedByAsker` and `contextSource` (`{"note","question"}` or null, strict like the
+rest); `RequestRecords.ReadVersion1` reads the oldest shape without them (null, false and no source), for
+`requests.json` version 1, and `ReadVersion2` the shape without `contextSource`, for version 2. The source stays
+in the record: the `request` payload to peers has no source field.

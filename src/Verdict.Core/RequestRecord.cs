@@ -44,4 +44,8 @@ public sealed class RequestRecord
 
     /// <summary>True when the asker decided the escalated request.</summary>
     public required bool DecidedByAsker { get; init; }
+
+    /// <summary>The Context note and <c>?d</c> question the request came from, or null. Kept on this instance only:
+    /// the <c>request</c> message to peers does not carry it.</summary>
+    public ContextSource? ContextSource { get; init; }
 }

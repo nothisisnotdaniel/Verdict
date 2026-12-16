@@ -1,9 +1,14 @@
 @* The Ask form: question, context, two or more options with pros and cons, a recommendation, deciders and consulted
    people from the peers and "me", the rule, an optional deadline and its outcome (docs/desktop.md). A refused send
-   shows the fixed message and keeps the form. *@
+   shows the fixed message and keeps the form. Opened from a draft (a question pushed from Context), it is filled from
+   it and shows where in Context the question came from. *@
 @inherits LiveComponent
 
 <h1>Ask</h1>
+@if (contextNote is not null)
+{
+    <p class="from-context line" role="status" title="@FromContext">@FromContext</p>
+}
 <label>Question <input class="question" @bind="draft.Question" /></label>
 <label>Context <textarea class="context" @bind="draft.Context"></textarea></label>
 <fieldset class="options">
@@ -79,9 +84,34 @@
     private List<PeerView> people = [];
     private string deadline = "";
     private string? message;
+    private string? loadedKey;
+    private string? contextNote;
+    private string? contextKey;
 
     [Parameter]
     public EventCallback<string> OnSent { get; set; }
+
+    /// <summary>The key of the stored draft to complete, or null for a new request.</summary>
+    [Parameter]
+    public string? DraftKey { get; set; }
+
+    private string FromContext => $"From Context: {SafeText.OneLine(contextNote ?? "")} (?d {SafeText.OneLine(contextKey ?? "")})";
+
+    protected override void OnParametersSet()
+    {
+        if (!string.Equals(DraftKey, loadedKey, StringComparison.Ordinal))
+        {
+            loadedKey = DraftKey;
+            RequestView? stored = DraftKey is null ? null : App.Find(DraftKey);
+            draft = stored is null ? new AskDraft() : AskDraft.From(stored);
+            contextNote = stored?.ContextNote;
+            contextKey = stored?.ContextKey;
+            deadline = "";
+            message = DraftKey is not null && stored is null ? VerdictApp.DraftUnknown : null;
+        }
+
+        base.OnParametersSet();
+    }
 
     protected override void Refresh()
     {
@@ -133,6 +163,8 @@
         if (key is not null)
         {
             draft = new AskDraft();
+            contextNote = null;
+            contextKey = null;
             deadline = "";
             await OnSent.InvokeAsync(key);
         }

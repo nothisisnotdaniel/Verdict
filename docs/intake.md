@@ -1,0 +1,69 @@
+# Intake: questions pushed from Context
+
+A Context user marks an open `?d` question and pushes it to the local Verdict instance. Verdict turns it into a
+**draft** request that keeps the Context note and question key (`ContextSource`), so the `context` output channel
+can hand the decision back to that question later ([outputs.md](outputs.md)).
+
+## Transport: a drop folder
+
+The push is a file in `<data>/intake/`, inside the owner-only data folder (see [desktop.md](desktop.md)), not a
+socket or port: only the local user can write there, nothing listens on the network, and a push works while
+Verdict is closed. Core holds the file format (`Verdict.Core.Intake`); Context writes the files itself.
+
+## The file
+
+`PushedQuestions.Write(PushedQuestion)` gives the bytes, `PushedQuestions.Read(bytes)` reads them strictly
+(`StrictJson`):
+
+```json
+{"version":1,"question":"Which database?","note":"Projects/Queue.md","questionKey":"q-12",
+ "options":[{"title":"SQLite","pros":["fast"],"cons":["new"]}]}
+```
+
+- `version` is 1; every property is required, none unknown or repeated.
+- `question`: not blank. `note` and `questionKey`: as `ContextSource` takes them (note 1 to 255 characters without
+  control characters; key `[A-Za-z0-9._:-]{1,100}`), see [model.md](model.md).
+- `options`: 0 to 10 (`MaxOptions`); each `title` not blank; `pros` and `cons` at most 20 each (`MaxLines`), each
+  not blank, at most 500 characters (`MaxLineLength`) and without control characters, so each stays one line when
+  the Ask form joins them.
+- At most 65536 bytes (`MaxFileBytes`).
+
+Anything else throws `IdentityException` "The pushed question is not valid.".
+
+## How Context writes a file
+
+1. Create `<data>/intake/` as 0700 if it is missing (Verdict does the same at its first scan).
+2. Write `<id>.tmp` (created 0600) in that folder, where `<id>` matches `[A-Za-z0-9_-]{1,64}`.
+3. Rename it to `<id>.json`. Verdict only reads names that pass `PushedQuestions.IsFileName`
+   (`[A-Za-z0-9_-]{1,64}\.json`, ordinal), so a half-written `.tmp` is never read.
+
+Each pushed file becomes a new draft; Verdict never matches it against an existing request.
+
+## The scan
+
+`IntakeFolder.Scan()` (`Verdict.Identity`), run by `VerdictApp.TakeIntake()`:
+
+- A missing folder is created 0700. An existing one is checked with `OwnerOnlyFile.CheckFolder`, which never changes
+  its mode: a link, not a folder, owned by another user, or with group or other bits on Unix is refused as a whole
+  ("The intake folder is not owner-only."), and no file in it is read.
+- Names are listed in ordinal order; names that fail `IsFileName` are ignored and kept.
+- Each file is read with `OwnerOnlyFile.Read` (a regular file opened without following links, owned by the user, no
+  group or other bits on Unix, at most 65536 bytes: "The pushed file is too large."). A file refused by those checks
+  is left in place; a file whose content `Read` refuses is deleted. A taken file is deleted once its draft is saved.
+- At most 100 files are looked at per scan (`IntakeFolder.MaxFilesPerScan`); the rest wait for the next one.
+- Kept refusals are remembered in memory since start, never on disk: (name, length, last write time) per file left
+  in place, and one flag for a refused folder. A remembered file is skipped without opening it, is not counted again
+  and does not count towards the 100; once its length or write time changes, or it is gone, it is looked at anew.
+  The folder flag clears when a scan finds the folder owner-only again.
+
+## Drafts
+
+`TakeIntake()` stores every taken file as a `Draft` request asked by this instance (id: 16 bytes from
+`IRandomSource`, options `o1`, `o2`, ..., the source) in one save, then deletes the files, and returns the number
+taken. Refusals raise `IntakeRefusedCount` (since start) and set `LastIntakeRefusal` (a fixed text); Settings shows
+both. `Start` runs the intake loop at once and then every `VerdictAppOptions.IntakeInterval` (5 s) on the clock,
+with or without a relay URL.
+
+The Drafts page lists drafts; Open fills the Ask form (`AskDraft.From`, texts cleaned with `SafeText`), and Send
+with `AskDraft.DraftKey` opens that draft in place (same id and source) instead of creating a request; Discard
+(`DiscardDraft`) removes it. The source stays on this instance: the `request` message to peers has no source field.
