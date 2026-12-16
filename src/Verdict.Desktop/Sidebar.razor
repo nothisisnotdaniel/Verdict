@@ -14,7 +14,7 @@
             NavPage to = target;
             <button class="@(to == Current ? "nav-item active" : "nav-item")"
                     aria-current="@(to == Current ? "page" : null)" @onclick="() => OnShow.InvokeAsync(to)">
-                <Icon Name="@icon" /><span class="nav-label">@label</span>
+                <Icon Name="@icon" /><span class="nav-label" title="@label">@label</span>
                 @if (count > 0)
                 {
                     <span class="nav-badge">@Texts.Number(count)</span>
