@@ -94,6 +94,7 @@ public sealed class RelayClientTests
         Assert.Equal(HttpMethod.Post, post.Method);
         Assert.Equal(new Uri("http://relay.lan:5480/mailboxes/" + Base64Url.EncodeToString(Bob.PublicKey)), post.Uri);
         Assert.Equal([1, 2, 3], post.Body);
+        Assert.Equal("application/octet-stream", post.ContentType);
         Assert.False(post.Headers.ContainsKey("X-Verdict-Signature"));
         Assert.Equal("abc", result.MessageId);
     }

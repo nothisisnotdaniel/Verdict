@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Options;
 
@@ -48,6 +49,11 @@ internal static class MailboxEndpoints
         if (!MailboxKey.TryParse(key, out _))
         {
             return Results.Text("bad request", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (!IsOctetStream(context.Request.ContentType))
+        {
+            return Results.Text("unsupported media type", statusCode: StatusCodes.Status415UnsupportedMediaType);
         }
 
         long? declared = context.Request.ContentLength;
@@ -108,6 +114,15 @@ internal static class MailboxEndpoints
         return refusal == AddRefusal.None
             ? Results.Json(new PostResponse(stored!.Id), statusCode: StatusCodes.Status201Created)
             : Refused(refusal);
+    }
+
+    /// <summary>Only <c>application/octet-stream</c> (any case, any parameters) is taken: a browser sends that type
+    /// only after a CORS preflight, which the relay never answers, so a web page cannot post with a simple
+    /// request.</summary>
+    private static bool IsOctetStream(string? contentType)
+    {
+        return MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? parsed)
+            && string.Equals(parsed.MediaType, "application/octet-stream", StringComparison.OrdinalIgnoreCase);
     }
 
     private static IResult List(
