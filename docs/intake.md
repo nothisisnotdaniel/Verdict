@@ -46,6 +46,12 @@ Each pushed file becomes a new draft; Verdict never matches it against an existi
 - A missing folder is created 0700. An existing one is checked with `OwnerOnlyFile.CheckFolder`, which never changes
   its mode: a link, not a folder, owned by another user, or with group or other bits on Unix is refused as a whole
   ("The intake folder is not owner-only."), and no file in it is read.
+- The listing stops after 1000 entries (`IntakeFolder.MaxEntriesPerScan`) of any kind: files, folders, links,
+  `.tmp` files and names `IsFileName` refuses all count. The enumeration is lazy and breaks there, so a flooded folder
+  costs at most that much per scan. When the folder lists one more, the scan counts one refusal ("The intake folder
+  holds too many entries."), then not again while every later scan also hits the cap; a memory-only flag clears once
+  a scan lists the folder without hitting it. The entries listed are still handled as below; the order of a partial
+  listing is the file system's, so entries past the cap wait until the folder shrinks.
 - Names are listed in ordinal order; names that fail `IsFileName` are ignored and kept.
 - Each file is read with `OwnerOnlyFile.Read` (a regular file opened without following links, owned by the user, no
   group or other bits on Unix, at most 65536 bytes: "The pushed file is too large."). A file refused by those checks
@@ -57,6 +63,10 @@ Each pushed file becomes a new draft; Verdict never matches it against an existi
   in place, and one flag for a refused folder. A remembered file is skipped without opening it, is not counted again
   and does not count towards the 100; once its length or write time changes, or it is gone, it is looked at anew.
   The folder flag clears when a scan finds the folder owner-only again.
+  Under a capped listing, a remembered file is forgotten when its name is listed with a changed length or write
+  time, or when nothing is at that name any more. A name missing from a capped listing that is still on disk stays
+  remembered (it may simply not have been listed), so it is never counted again or made into a second draft; one
+  that is gone is dropped, so names that come and go cannot grow the memory.
 
 ## Drafts
 
