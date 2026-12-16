@@ -79,6 +79,47 @@ internal static class Relays
         return Scalar(file, "SELECT COUNT(*) FROM nonces;");
     }
 
+    public static long CountClaims(string file)
+    {
+        return Scalar(file, "SELECT COUNT(*) FROM claimed;");
+    }
+
+    /// <summary>The claim time of a mailbox, read straight from the SQLite file; null when it is not claimed.</summary>
+    public static DateTimeOffset? ClaimedAt(string file, string mailbox)
+    {
+        using SqliteConnection connection = Open(file);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT claimed_at FROM claimed WHERE mailbox = $mailbox;";
+        command.Parameters.AddWithValue("$mailbox", mailbox);
+        object? value = command.ExecuteScalar();
+        return value is long milliseconds ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds) : null;
+    }
+
+    public static long CountIndexes(string file, string name)
+    {
+        using SqliteConnection connection = Open(file);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = $name;";
+        command.Parameters.AddWithValue("$name", name);
+        return (long)command.ExecuteScalar()!;
+    }
+
+    /// <summary>Runs one statement on the SQLite file with a writable connection (to set up an older schema).</summary>
+    public static void Execute(string file, string sql)
+    {
+        SqliteConnectionStringBuilder builder = new()
+        {
+            DataSource = file,
+            Mode = SqliteOpenMode.ReadWrite,
+            Pooling = false,
+        };
+        using SqliteConnection connection = new(builder.ToString());
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>The blob column of one message, read straight from the SQLite file.</summary>
     public static byte[] StoredBlob(string file, string id)
     {

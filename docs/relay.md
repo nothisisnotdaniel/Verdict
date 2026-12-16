@@ -104,8 +104,13 @@ is the setting's name) and by the error line. No rule relates two settings: a `C
   rotating through the addresses of one /64 does not give a fresh budget.
 - **Claimed mailboxes.** A mailbox is claimed by the first signed `GET` or `DELETE` that passes the signature
   checks (even when the mailbox is empty or the message is missing); a request that gets `401` claims nothing. The
-  claim is kept in the `claimed` table of `relay.db` (mailbox key and time) and survives a restart; claims are never
-  pruned. A Verdict instance polls its mailbox at start, so it claims its mailbox at once.
+  claim is kept in the `claimed` table of `relay.db` (mailbox key and the time of the last signed request) and
+  survives a restart. Each signed `GET` or `DELETE` that passes the checks refreshes that time. The purge deletes
+  the claim of a mailbox that has had no signed request for `RetentionDays` (30) and holds no message (after the
+  purge's own message deletions); the mailbox is then unclaimed again until its next signed request claims it anew.
+  A Verdict instance polls its mailbox at start and often while it runs, so its claim stays. An instance offline for
+  longer than `RetentionDays` loses its claim: messages posted to it meanwhile fall under the unclaimed rules
+  (`UnclaimedMaxBytes`, `UnclaimedRetentionDays`) until it polls again.
 - **Unclaimed pool.** The messages of all mailboxes that are not claimed may hold at most `UnclaimedMaxBytes`
   together; a post to an unclaimed mailbox that would take the pool over it gets `507`, while posts to claimed
   mailboxes still go through. Once a mailbox is claimed, its bytes leave the pool at once. The purge deletes
@@ -127,6 +132,9 @@ is the setting's name) and by the error line. No rule relates two settings: a `C
   Claiming its own junk mailboxes also moves their bytes out of the unclaimed pool, so such an attacker can fill the
   pool again; only its client share bounds how much each address adds.
   These limits narrow that hole, they do not close it. Set `MaxTotalBytes` well below the free disk space.
+  Claims do not count toward `MaxTotalBytes` and have no size cap: anyone can add one with a signed `GET` from fresh
+  keys. The purge removes a claim after `RetentionDays` without a signed request (when its mailbox holds no
+  message), so the `claimed` table is bounded only by time and the request rate.
   Clients that share one IPv6 /64 (one household or office, some VPS hosts and carrier NATs) count as one client:
   they share the 120 requests a minute as they share `ClientMaxBytes`, so one of them can use up the budget of all.
   A client with a larger allocation (/48) can still use many /64s.
@@ -136,7 +144,8 @@ is the setting's name) and by the error line. No rule relates two settings: a `C
   client cannot pick its own address. Leave it off in the container (the proxy is not on its loopback).
 - Retention: a message older than `RetentionDays` is not returned by `GET` even before a purge. The purge runs at
   start and every 24 h and deletes expired messages, messages of unclaimed mailboxes older than
-  `UnclaimedRetentionDays`, and nonces outside the timestamp window.
+  `UnclaimedRetentionDays`, nonces outside the timestamp window, and the claims of mailboxes with no signed request
+  for `RetentionDays` and no message left. Its log line gives the three counts (never a mailbox key).
 - Backup: with `BackupFolder` set, the relay writes `relay-backup-<UTC time>.db` with SQLite `VACUUM INTO` (a
   consistent copy that opens as a normal database) at start when the newest copy is a day old or missing, then
   every 24 h, and deletes all but the newest `BackupsKept`. Without it no file is written.

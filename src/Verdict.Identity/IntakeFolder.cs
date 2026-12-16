@@ -39,14 +39,17 @@ public sealed class IntakeScan
 /// The drop folder <c>&lt;data&gt;/intake/</c> that Context pushes questions into (docs/intake.md). A missing folder
 /// is created 0700. An existing one is checked first with <see cref="OwnerOnlyFile.CheckFolder"/>, which never
 /// narrows its mode: a folder that is a link, not a folder, owned by another user or open to group or others is
-/// refused as a whole (<see cref="NotOwnerOnly"/>) and no file in it is read. Then the names that pass
-/// <see cref="PushedQuestions.IsFileName"/> are read in ordinal order, at most <see cref="MaxFilesPerScan"/> per scan,
-/// each with the handle-based <see cref="OwnerOnlyFile.Read"/> checks. A file whose content
-/// <see cref="PushedQuestions.Read"/> refuses is deleted; a file those checks refuse (a link, not a regular file,
-/// another owner, group or other access, too large) is left in place and remembered in memory by name, length and
-/// write time: it is skipped without opening, is not counted again and takes no part in the limit until it changes
-/// or is gone; so is a file that could not be deleted (<see cref="Delete"/>). A refused folder is counted once until
-/// a scan finds it owner-only again. Thread-safe.
+/// refused as a whole (<see cref="NotOwnerOnly"/>) and no file in it is read. The listing stops after
+/// <see cref="MaxEntriesPerScan"/> entries of any kind; a folder with more is counted once
+/// (<see cref="TooManyEntries"/>) until a scan lists it whole again, and only the entries listed are looked at.
+/// Then the listed names that pass <see cref="PushedQuestions.IsFileName"/> are read in ordinal order, at most
+/// <see cref="MaxFilesPerScan"/> per scan, each with the handle-based <see cref="OwnerOnlyFile.Read"/> checks. A
+/// file whose content <see cref="PushedQuestions.Read"/> refuses is deleted; a file those checks refuse (a link, not
+/// a regular file, another owner, group or other access, too large) is left in place and remembered in memory by
+/// name, length and write time: it is skipped without opening, is not counted again and takes no part in the limit
+/// until it changes or is gone (a name missing from a capped listing is gone only once nothing is at that name); so is
+/// a file that could not be deleted (<see cref="Delete"/>). A refused folder is counted once until a scan finds it
+/// owner-only again. Thread-safe.
 /// </summary>
 public sealed class IntakeFolder
 {
@@ -56,16 +59,22 @@ public sealed class IntakeFolder
 
     public const string NotDeleted = "The pushed file could not be deleted.";
 
+    public const string TooManyEntries = "The intake folder holds too many entries.";
+
     public const int MaxFilesPerScan = 100;
+
+    public const int MaxEntriesPerScan = 1000;
 
     private const string What = "The pushed file";
 
     private readonly string path;
     private readonly uint? owner;
     private readonly NativePlatform platform;
+    private readonly int maxEntries;
     private readonly Lock gate = new();
     private readonly Dictionary<string, Stamp> kept = new(StringComparer.Ordinal);
     private bool folderRefused;
+    private bool tooManyCounted;
 
     public IntakeFolder(string dataFolder)
         : this(dataFolder, NativeFile.EffectiveUser(), NativePlatform.Current)
@@ -75,15 +84,35 @@ public sealed class IntakeFolder
     /// <param name="owner">The uid that must own the folder and files (tests pass another one); null on
     /// Windows.</param>
     internal IntakeFolder(string dataFolder, uint? owner, NativePlatform platform)
+        : this(dataFolder, owner, platform, MaxEntriesPerScan)
+    {
+    }
+
+    /// <param name="maxEntries">The listing cap (tests pass a small one); see <see cref="MaxEntriesPerScan"/>.</param>
+    internal IntakeFolder(string dataFolder, uint? owner, NativePlatform platform, int maxEntries)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataFolder);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxEntries);
         path = Path.Combine(dataFolder, PushedQuestions.FolderName);
         this.owner = owner;
         this.platform = platform;
+        this.maxEntries = maxEntries;
     }
 
     /// <summary>The intake folder's path.</summary>
     public string FolderPath => path;
+
+    /// <summary>How many kept refusals are remembered (tests).</summary>
+    internal int KeptCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                return kept.Count;
+            }
+        }
+    }
 
     /// <summary>One scan; see the class summary.</summary>
     public IntakeScan Scan()
@@ -104,12 +133,16 @@ public sealed class IntakeFolder
             }
 
             folderRefused = false;
-            List<(string Name, Stamp Stamp)> entries = List();
+            List<(string Name, Stamp Stamp)> entries = List(out bool capped);
             Dictionary<string, Stamp> present = entries.ToDictionary(
                 entry => entry.Name, entry => entry.Stamp, StringComparer.Ordinal);
             foreach (string name in kept.Keys.ToList())
             {
-                if (!present.TryGetValue(name, out Stamp now) || now != kept[name])
+                // A capped listing is partial: a name missing from it stays remembered while something is still at
+                // that name, and is forgotten once it is gone, so the memory stays bounded by the folder.
+                bool listed = present.TryGetValue(name, out Stamp now);
+                bool gone = !listed && (!capped || !OwnerOnlyFile.Exists(Path.Combine(path, name)));
+                if (gone || (listed && now != kept[name]))
                 {
                     kept.Remove(name);
                 }
@@ -158,6 +191,16 @@ public sealed class IntakeFolder
                     Delete(name);
                     refusals.Add(PushedQuestions.Error);
                 }
+            }
+
+            if (!capped)
+            {
+                tooManyCounted = false;
+            }
+            else if (!tooManyCounted)
+            {
+                tooManyCounted = true;
+                refusals.Add(TooManyEntries);
             }
 
             return new IntakeScan(taken, refusals);
@@ -209,15 +252,25 @@ public sealed class IntakeFolder
         }
     }
 
-    /// <summary>The names <see cref="PushedQuestions.IsFileName"/> accepts, in ordinal order, with their stamps.
-    /// </summary>
-    private List<(string Name, Stamp Stamp)> List()
+    /// <summary>The names <see cref="PushedQuestions.IsFileName"/> accepts, in ordinal order, with their stamps,
+    /// among the first <c>maxEntries</c> entries of any kind the file system lists. The enumeration is lazy and stops
+    /// there: <paramref name="capped"/> is true when it yields one more entry.</summary>
+    private List<(string Name, Stamp Stamp)> List(out bool capped)
     {
         List<(string Name, Stamp Stamp)> entries = [];
+        capped = false;
+        int listed = 0;
         try
         {
             foreach (FileSystemInfo info in new DirectoryInfo(path).EnumerateFileSystemInfos())
             {
+                if (listed == maxEntries)
+                {
+                    capped = true;
+                    break;
+                }
+
+                listed++;
                 if (PushedQuestions.IsFileName(info.Name))
                 {
                     entries.Add((info.Name, StampOf(info)));

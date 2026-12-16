@@ -347,6 +347,35 @@ public sealed class IntakeTests : IDisposable
         Assert.Equal(3, Directory.GetFiles(solo.IntakePath).Length);
     }
 
+    // Job 731 AC-5: one entry over the listing cap makes no draft and counts "too many entries" once, over two
+    // scans; every entry stays.
+    [Fact]
+    public void OverListingCap_CountedOnce_EntriesKept()
+    {
+        DropIgnored(IntakeFolder.MaxEntriesPerScan + 1);
+
+        Assert.Equal(0, solo.App.TakeIntake());
+
+        Assert.Equal(1, solo.App.IntakeRefusedCount);
+        Assert.Equal(IntakeFolder.TooManyEntries, solo.App.LastIntakeRefusal);
+        Assert.Equal(0, solo.App.TakeIntake());
+        Assert.Equal(1, solo.App.IntakeRefusedCount);
+        Assert.Equal(IntakeFolder.MaxEntriesPerScan + 1, Directory.GetFiles(solo.IntakePath).Length);
+        Assert.Empty(solo.App.Drafts);
+    }
+
+    // Job 731 AC-6: exactly the listing cap counts no refusal.
+    [Fact]
+    public void AtListingCap_NoRefusal()
+    {
+        DropIgnored(IntakeFolder.MaxEntriesPerScan);
+
+        Assert.Equal(0, solo.App.TakeIntake());
+
+        Assert.Equal(0, solo.App.IntakeRefusedCount);
+        Assert.Null(solo.App.LastIntakeRefusal);
+    }
+
     // AC-7: the intake loop takes a file dropped while the app runs once the clock is advanced by the interval,
     // without a relay URL.
     [Fact]
@@ -402,6 +431,15 @@ public sealed class IntakeTests : IDisposable
             .ToList();
         return PushedQuestions.Write(new PushedQuestion(
             question, new ContextSource("Projects/Queue.md", "q-12"), options));
+    }
+
+    /// <summary>Empty files <c>x0000.tmp</c>, … that <see cref="PushedQuestions.IsFileName"/> ignores.</summary>
+    private void DropIgnored(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            solo.Drop($"x{i:D4}.tmp", []);
+        }
     }
 
     private static StoredRequest StoredDraft(string folder)
