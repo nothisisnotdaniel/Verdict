@@ -86,7 +86,7 @@ public sealed class WebhookChannel : IOutputChannel
     public async Task<PublishResult> PublishAsync(DecisionRecord record, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(record);
-        if (!AdrDocument.IsUsableRequestId(record.Id))
+        if (!AdrDocument.IsUsablePublicationId(record.PublicationId))
         {
             return PublishResult.Failed(BadRequestId);
         }
@@ -102,7 +102,7 @@ public sealed class WebhookChannel : IOutputChannel
         using HttpRequestMessage request = new(HttpMethod.Post, config.Url);
         request.Content = new ByteArrayContent(body);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        request.Headers.Add(DeliveryHeader, record.Id);
+        request.Headers.Add(DeliveryHeader, record.PublicationId);
         request.Headers.Add(TimestampHeader, timestamp.ToString(CultureInfo.InvariantCulture));
         try
         {

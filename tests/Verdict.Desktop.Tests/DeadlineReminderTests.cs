@@ -396,22 +396,25 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Equal(RequestStatus.Open, solo.Find(second!)!.Status);
     }
 
-    // AC-12 (job 711: the current version is 3): a version 1 requests.json loads unchanged (no reminder, not
-    // escalated, not decided by the asker, no Context source); the next save writes version 3 with the new fields;
-    // a version above 3 is refused with the fixed text and the file is left as it is.
+    // AC-12 (jobs 711 and 709: the current version is 4): a version 1 requests.json loads unchanged (no reminder, not
+    // escalated, not decided by the asker, no Context source); the next save writes version 4 with the new fields;
+    // a version above 4 is refused with the fixed text and the file is left as it is.
     [Fact]
-    public async Task RequestsFile_Version1_LoadsThenSavesVersion3()
+    public async Task RequestsFile_Version1_LoadsThenSavesVersion4()
     {
         string key = await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.Escalate));
         string folder = net.FolderOf("Alice");
         string path = Path.Combine(folder, RequestStore.FileName);
         StoredRequest original = StoredAt("Alice");
         JsonObject file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(3, (int)file["version"]!);
+        Assert.Equal(4, (int)file["version"]!);
         file["version"] = 1;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
             Assert.True(entry!.AsObject().Remove("reminded"));
+            Assert.True(entry["record"]!.AsObject().Remove("round"));
+            Assert.True(entry["record"]!.AsObject().Remove("pastRounds"));
+            Assert.True(entry["record"]!.AsObject().Remove("supersedes"));
             Assert.True(entry["record"]!.AsObject().Remove("escalatedAt"));
             Assert.True(entry["record"]!.AsObject().Remove("decidedByAsker"));
             Assert.True(entry["record"]!.AsObject().Remove("contextSource"));
@@ -434,12 +437,13 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Equal(RequestStatus.Open, reopened.Find(key)!.Status);
         Assert.Null(reopened.Comment(key, "Still open."));
         JsonObject saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(3, (int)saved["version"]!);
+        Assert.Equal(4, (int)saved["version"]!);
         JsonObject request = saved["requests"]![0]!.AsObject();
         Assert.True(request.ContainsKey("reminded"));
         Assert.True(request["record"]!.AsObject().ContainsKey("escalatedAt"));
         Assert.True(request["record"]!.AsObject().ContainsKey("decidedByAsker"));
         Assert.True(request["record"]!.AsObject().ContainsKey("contextSource"));
+        Assert.True(request["record"]!.AsObject().ContainsKey("round"));
         Assert.Equal(version1, File.ReadAllBytes(copy));
         Assert.False(File.Exists(Path.Combine(folder, RequestStore.CopyFileName(2))));
         if (!OperatingSystem.IsWindows())
@@ -447,7 +451,7 @@ public sealed class DeadlineReminderTests : IDisposable
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(copy));
         }
 
-        saved["version"] = 4;
+        saved["version"] = 5;
         string refusedText = saved.ToJsonString();
         File.WriteAllText(path, refusedText);
         IdentityException refused = Assert.Throws<IdentityException>(() => new RequestStore(folder).Load());
@@ -455,10 +459,10 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Equal(refusedText, File.ReadAllText(path));
     }
 
-    // Job 711 AC-3: a version 2 requests.json (before the Context source) loads with no source; the next save writes
-    // version 3.
+    // Job 711 AC-3: a version 2 requests.json (before the Context source and, job 709, rounds) loads with no source
+    // as round 1; the next save writes version 4.
     [Fact]
-    public async Task RequestsFile_Version2_LoadsThenSavesVersion3()
+    public async Task RequestsFile_Version2_LoadsThenSavesVersion4()
     {
         string key = await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.Escalate));
         string folder = net.FolderOf("Alice");
@@ -469,6 +473,9 @@ public sealed class DeadlineReminderTests : IDisposable
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
             Assert.True(entry!["record"]!.AsObject().Remove("contextSource"));
+            Assert.True(entry["record"]!.AsObject().Remove("round"));
+            Assert.True(entry["record"]!.AsObject().Remove("pastRounds"));
+            Assert.True(entry["record"]!.AsObject().Remove("supersedes"));
         }
 
         File.WriteAllText(path, file.ToJsonString());
@@ -476,24 +483,65 @@ public sealed class DeadlineReminderTests : IDisposable
         StoredRequest loaded = StoredAt("Alice");
         Assert.Equal(RequestRecords.ToBytes(original.Record), RequestRecords.ToBytes(loaded.Record));
         Assert.Null(loaded.Record.ContextSource);
+        Assert.Equal(1, loaded.Record.Round);
 
         VerdictApp reopened = net.Open("Alice", 11);
         Assert.Null(reopened.Comment(key, "Still open."));
         JsonObject saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(3, (int)saved["version"]!);
+        Assert.Equal(4, (int)saved["version"]!);
         string copy = Path.Combine(folder, RequestStore.CopyFileName(2));
         Assert.Equal(file.ToJsonString(), File.ReadAllText(copy));
 
-        // A later version 2 file never overwrites the copy kept first; saves of a version 3 file make no copy.
+        // A later version 2 file never overwrites the copy kept first; saves of a version 4 file make no copy.
         Assert.Null(reopened.Comment(key, "Again."));
         Assert.Equal(file.ToJsonString(), File.ReadAllText(copy));
         File.WriteAllText(path, file.ToJsonString() + "\n");
         RequestStore store = new(folder);
         store.Save(store.Load());
         Assert.Equal(file.ToJsonString(), File.ReadAllText(copy));
-        Assert.Equal(3, (int)JsonNode.Parse(File.ReadAllText(path))!["version"]!);
+        Assert.Equal(4, (int)JsonNode.Parse(File.ReadAllText(path))!["version"]!);
 
         file["requests"]![0]!["record"]!.AsObject()["contextSource"] = null;
+        File.WriteAllText(path, file.ToJsonString());
+        IdentityException refused = Assert.Throws<IdentityException>(() => new RequestStore(folder).Load());
+        Assert.Equal("The request file is not valid.", refused.Message);
+    }
+
+    // Job 709 AC-4: a version 3 requests.json (with the Context source, before rounds) loads as round 1, no past
+    // rounds, superseding nothing, source kept; the next save writes version 4 after keeping requests.v3.json.
+    [Fact]
+    public async Task RequestsFile_Version3_LoadsThenSavesVersion4()
+    {
+        string key = await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.Escalate));
+        string folder = net.FolderOf("Alice");
+        string path = Path.Combine(folder, RequestStore.FileName);
+        StoredRequest original = StoredAt("Alice");
+        JsonObject file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        file["version"] = 3;
+        foreach (JsonNode? entry in file["requests"]!.AsArray())
+        {
+            Assert.True(entry!["record"]!.AsObject().Remove("round"));
+            Assert.True(entry["record"]!.AsObject().Remove("pastRounds"));
+            Assert.True(entry["record"]!.AsObject().Remove("supersedes"));
+            Assert.True(entry["record"]!.AsObject().ContainsKey("contextSource"));
+        }
+
+        File.WriteAllText(path, file.ToJsonString());
+
+        StoredRequest loaded = StoredAt("Alice");
+        Assert.Equal(RequestRecords.ToBytes(original.Record), RequestRecords.ToBytes(loaded.Record));
+        Assert.Equal(1, loaded.Record.Round);
+        Assert.Empty(loaded.Record.PastRounds);
+        Assert.Null(loaded.Record.Supersedes);
+
+        VerdictApp reopened = net.Open("Alice", 11);
+        Assert.Null(reopened.Comment(key, "Still open."));
+        JsonObject saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        Assert.Equal(4, (int)saved["version"]!);
+        Assert.True(saved["requests"]![0]!["record"]!.AsObject().ContainsKey("round"));
+        Assert.Equal(file.ToJsonString(), File.ReadAllText(Path.Combine(folder, RequestStore.CopyFileName(3))));
+
+        file["requests"]![0]!["record"]!.AsObject()["round"] = 1;
         File.WriteAllText(path, file.ToJsonString());
         IdentityException refused = Assert.Throws<IdentityException>(() => new RequestStore(folder).Load());
         Assert.Equal("The request file is not valid.", refused.Message);

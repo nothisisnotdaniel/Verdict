@@ -3,7 +3,8 @@ using Verdict.Core.Outputs;
 namespace Verdict.Outputs;
 
 /// <summary>
-/// Hands each decision to Context: writes <c>&lt;folder&gt;/&lt;request-id&gt;.json</c> (the <see cref="DecisionJson"/>
+/// Hands each decision to Context: writes <c>&lt;folder&gt;/&lt;publication-id&gt;.json</c> (the request id for
+/// round 1, <c>&lt;request-id&gt;@&lt;N&gt;</c> for round N of 2 or more; the <see cref="DecisionJson"/>
 /// text) through a new temp file in the folder that is moved to that name without overwriting. A file or link
 /// already at that name counts as published, so publishing again writes nothing. On macOS and Linux a missing folder
 /// is created 0700 and each file 0600. Context reads the folder; Verdict never edits Context's notes. Behaviour:
@@ -27,19 +28,19 @@ public sealed class ContextDropChannel : IOutputChannel
     public async Task<PublishResult> PublishAsync(DecisionRecord record, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(record);
-        if (!IsUsableFileName(record.Id))
+        if (!IsUsableFileName(record.PublicationId))
         {
             return PublishResult.Failed(BadRequestId);
         }
 
         string folder = Path.GetFullPath(config.Folder);
-        string target = Path.Combine(folder, record.Id + ".json");
+        string target = Path.Combine(folder, record.PublicationId + ".json");
         if (Taken(target))
         {
             return PublishResult.Published;
         }
 
-        string temp = Path.Combine(folder, record.Id + "." + Path.GetRandomFileName() + ".tmp");
+        string temp = Path.Combine(folder, record.PublicationId + "." + Path.GetRandomFileName() + ".tmp");
         try
         {
             FileStreamOptions options = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
@@ -82,11 +83,12 @@ public sealed class ContextDropChannel : IOutputChannel
         }
     }
 
-    /// <summary><see cref="AdrDocument.IsUsableRequestId"/>, and on Windows no ':' (it names a file stream
-    /// there).</summary>
-    private static bool IsUsableFileName(string requestId)
+    /// <summary><see cref="AdrDocument.IsUsablePublicationId"/>, and on Windows no ':' (it names a file stream
+    /// there; '@' is allowed on every system).</summary>
+    private static bool IsUsableFileName(string publicationId)
     {
-        return AdrDocument.IsUsableRequestId(requestId) && !(OperatingSystem.IsWindows() && requestId.Contains(':'));
+        return AdrDocument.IsUsablePublicationId(publicationId)
+            && !(OperatingSystem.IsWindows() && publicationId.Contains(':'));
     }
 
     /// <summary>True when a file or a link (even a dangling one) is at the path.</summary>

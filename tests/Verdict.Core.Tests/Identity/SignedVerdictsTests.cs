@@ -33,13 +33,14 @@ public sealed class SignedVerdictsTests
     }
 
     [Fact]
-    public void PayloadHoldsRequestIdOptionIdAndReasonAndNoDecider()
+    public void PayloadHoldsRequestIdRoundOptionIdAndReasonAndNoDecider()
     {
-        byte[] payload = SignedVerdicts.Payload("request-1", "b", "cheaper");
+        byte[] payload = SignedVerdicts.Payload("request-1", 1, "b", "cheaper");
 
         using JsonDocument document = JsonDocument.Parse(payload);
         string[] names = document.RootElement.EnumerateObject().Select(property => property.Name).ToArray();
-        Assert.Equal(new[] { "requestId", "optionId", "reason" }, names);
+        Assert.Equal(new[] { "requestId", "round", "optionId", "reason" }, names);
+        Assert.Equal(1, document.RootElement.GetProperty("round").GetInt32());
         Assert.Equal("request-1", document.RootElement.GetProperty("requestId").GetString());
         Assert.Equal("b", document.RootElement.GetProperty("optionId").GetString());
         Assert.Equal("cheaper", document.RootElement.GetProperty("reason").GetString());
@@ -49,7 +50,7 @@ public sealed class SignedVerdictsTests
     public void VerdictSignedByTheNamedDecidersKeyDecidesASingleOwnerRequest()
     {
         DecisionRequest request = Requests.Open(clock, DecisionRule.SingleOwner, [AnnId], []);
-        OpenedMessage opened = Arrive(ann, SignedVerdicts.Payload("request-1", "b", "cheaper"));
+        OpenedMessage opened = Arrive(ann, SignedVerdicts.Payload("request-1", 1, "b", "cheaper"));
 
         SignedVerdicts.Apply(request, opened);
 
@@ -64,7 +65,7 @@ public sealed class SignedVerdictsTests
     public void VerdictFromAPeerWhoIsNotADeciderIsRefusedAndChangesNothing()
     {
         DecisionRequest request = Requests.Open(clock, DecisionRule.SingleOwner, [AnnId], []);
-        OpenedMessage opened = Arrive(bob, SignedVerdicts.Payload("request-1", "b", null));
+        OpenedMessage opened = Arrive(bob, SignedVerdicts.Payload("request-1", 1, "b", null));
 
         DecisionException error = Requests.Refused(request, r => SignedVerdicts.Apply(r, opened));
 
@@ -75,14 +76,35 @@ public sealed class SignedVerdictsTests
     public void VerdictForAnotherRequestIsRefusedAndChangesNothing()
     {
         DecisionRequest request = Requests.Open(clock, DecisionRule.SingleOwner, [AnnId], []);
-        OpenedMessage opened = Arrive(ann, SignedVerdicts.Payload("request-2", "b", null));
+        OpenedMessage opened = Arrive(ann, SignedVerdicts.Payload("request-2", 1, "b", null));
 
         DecisionException error = Requests.Refused(request, r => SignedVerdicts.Apply(r, opened));
 
         Assert.Equal("The verdict is for another request.", error.Message);
     }
 
+    // Job 709 AC-12: a verdict for another round than the request's current one is refused.
+    [Fact]
+    public void VerdictForAnotherRoundIsRefusedAndChangesNothing()
+    {
+        DecisionRequest request = Requests.Open(clock, DecisionRule.SingleOwner, [AnnId], []);
+        request.GiveVerdict(AnnId, "a", null);
+        request.Reopen(Requests.Start.AddHours(1), null);
+        OpenedMessage old = Arrive(ann, SignedVerdicts.Payload("request-1", 1, "b", null));
+
+        Assert.Equal(1, SignedVerdicts.RoundOf(old));
+        DecisionException error = Requests.Refused(request, r => SignedVerdicts.Apply(r, old));
+
+        Assert.Equal(SignedVerdicts.OtherRound, error.Message);
+        Assert.Equal("The verdict is for another round.", SignedVerdicts.OtherRound);
+        SignedVerdicts.Apply(request, Arrive(ann, SignedVerdicts.Payload("request-1", 2, "b", null)));
+        Assert.Equal("b", request.DecidedOption!.Id);
+    }
+
     [Theory]
+    [InlineData("verdict", "{\"requestId\":\"request-1\",\"round\":0,\"optionId\":\"b\",\"reason\":null}")]
+    [InlineData("verdict", "{\"requestId\":\"request-1\",\"round\":\"1\",\"optionId\":\"b\",\"reason\":null}")]
+    [InlineData("verdict", "{\"requestId\":\"request-1\",\"optionId\":\"b\",\"reason\":null}")]
     [InlineData("comment", "{\"requestId\":\"request-1\",\"optionId\":\"b\",\"reason\":null}")]
     [InlineData("verdict", "not json")]
     [InlineData("verdict", "{\"requestId\":\"request-1\",\"optionId\":\"b\"}")]

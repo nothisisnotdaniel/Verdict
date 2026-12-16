@@ -3,10 +3,13 @@ namespace Verdict.Core.Outputs;
 /// <summary>Keeps output items. The JSON file store is in Verdict.Outputs.</summary>
 public interface IOutputStore
 {
-    /// <summary>Adds an item; an item for the same channel and request must not exist.</summary>
+    /// <summary>Adds an item; an item for the same channel and publication (<see cref="DecisionRecord.PublicationId"/>:
+    /// request and round) must not exist.</summary>
     public void Add(OutputItem item);
 
-    public OutputItem? Find(string channelName, string requestId);
+    /// <summary>The item of the channel for the publication id (<see cref="DecisionRecord.PublicationId"/>), or
+    /// null.</summary>
+    public OutputItem? Find(string channelName, string publicationId);
 
     /// <summary>Pending items whose next attempt is due at <paramref name="now"/>, oldest first.</summary>
     public IReadOnlyList<OutputItem> Due(DateTimeOffset now);
@@ -29,20 +32,20 @@ public sealed class InMemoryOutputStore : IOutputStore
         ArgumentNullException.ThrowIfNull(item);
         lock (gate)
         {
-            if (items.Any(existing => Same(existing, item.ChannelName, item.Record.Id)))
+            if (items.Any(existing => Same(existing, item.ChannelName, item.Record.PublicationId)))
             {
-                throw new ArgumentException("An output item for this channel and request exists.", nameof(item));
+                throw new ArgumentException("An output item for this channel and round exists.", nameof(item));
             }
 
             items.Add(item);
         }
     }
 
-    public OutputItem? Find(string channelName, string requestId)
+    public OutputItem? Find(string channelName, string publicationId)
     {
         lock (gate)
         {
-            return items.FirstOrDefault(item => Same(item, channelName, requestId));
+            return items.FirstOrDefault(item => Same(item, channelName, publicationId));
         }
     }
 
@@ -70,11 +73,12 @@ public sealed class InMemoryOutputStore : IOutputStore
         // The items are kept by reference, so a change is already saved.
     }
 
-    /// <summary>True when the item belongs to this channel and request (both compared ordinally).</summary>
-    public static bool Same(OutputItem item, string channelName, string requestId)
+    /// <summary>True when the item belongs to this channel and publication id (request and round; both compared
+    /// ordinally).</summary>
+    public static bool Same(OutputItem item, string channelName, string publicationId)
     {
         ArgumentNullException.ThrowIfNull(item);
         return string.Equals(item.ChannelName, channelName, StringComparison.Ordinal)
-            && string.Equals(item.Record.Id, requestId, StringComparison.Ordinal);
+            && string.Equals(item.Record.PublicationId, publicationId, StringComparison.Ordinal);
     }
 }

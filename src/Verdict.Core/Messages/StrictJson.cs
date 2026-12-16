@@ -10,8 +10,9 @@ namespace Verdict.Core.Messages;
 /// reader's one fixed text (never peer text).</summary>
 public sealed class StrictJson
 {
-    /// <summary>The deepest nesting any Verdict message or record has, with room for one more level.</summary>
-    public const int MaxDepth = 8;
+    /// <summary>The deepest nesting any Verdict message or record has (a past round's verdict in
+    /// <c>requests.json</c>: 8 levels), with room for two more.</summary>
+    public const int MaxDepth = 10;
 
     private readonly Dictionary<string, JsonElement> values;
     private readonly string error;
@@ -183,6 +184,11 @@ public sealed class StrictJson
         }
 
         return value.GetBoolean();
+    }
+
+    public int Int(string name)
+    {
+        return IntOrNull(name) ?? throw new IdentityException(error);
     }
 
     public int? IntOrNull(string name)

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Win32.SafeHandles;
 using Verdict.Core.Outputs;
 
 namespace Verdict.Outputs;
@@ -6,7 +7,10 @@ namespace Verdict.Outputs;
 /// <summary>
 /// Writes each decision record as a MADR-style ADR (<c>NNNN-slug.md</c>) in the configured folder of a local git work
 /// tree and commits only that file. Publishing the same request again finds its file by the front-matter
-/// <c>verdict-request</c> id: it commits it when it is not committed yet, and otherwise does nothing. Every failure
+/// <c>verdict-request</c> id and <c>verdict-round</c> (none: round 1): it commits it when it is not committed yet,
+/// and otherwise does nothing. A record that supersedes a decision whose ADR is in the folder links both ways: the new
+/// ADR names the old one, the old one's status becomes "superseded by" the new one, and one commit holds both files.
+/// Every failure
 /// returns a fixed text (never peer text or a path). Git runs without a shell; peer text reaches it only as file
 /// content and the commit message on stdin. Behaviour: docs/outputs.md.
 /// </summary>
@@ -97,10 +101,11 @@ public sealed class GitAdrChannel : IOutputChannel
         }
 
         string? file;
+        string? superseded = null;
         try
         {
             Directory.CreateDirectory(folder);
-            file = FindExisting(folder, record.Id);
+            file = FindExisting(folder, record.Id, record.Round);
             if (file is null)
             {
                 int number = AdrDocument.NextNumber(
@@ -111,7 +116,36 @@ public sealed class GitAdrChannel : IOutputChannel
                     return PublishResult.RetryLater(FolderOutside);
                 }
 
-                await WriteNewAsync(file, AdrDocument.Render(record, number), cancel);
+                superseded = FindSuperseded(folder, record, Path.GetFileName(file));
+                string? oldName = superseded is null ? null : Path.GetFileName(superseded);
+                await WriteNewAsync(file, AdrDocument.Render(record, number, oldName), cancel);
+            }
+            else
+            {
+                GitResult done = await IsCommittedAsync(repository, file, cancel);
+                if (done.Error is not null)
+                {
+                    return PublishResult.RetryLater(done.Error);
+                }
+
+                if (done.ExitCode == 0)
+                {
+                    return PublishResult.Published;
+                }
+
+                // Not committed yet: the superseded ADR is the one the new ADR names (an earlier run wrote it).
+                string? named = ReadHead(file) is { } head ? AdrDocument.SupersedesOf(head) : null;
+                superseded = named is null ? null : FindSuperseded(folder, record, Path.GetFileName(file));
+                if (superseded is not null
+                    && !string.Equals(Path.GetFileName(superseded), named, StringComparison.Ordinal))
+                {
+                    superseded = null;
+                }
+            }
+
+            if (superseded is not null)
+            {
+                await MarkSupersededAsync(superseded, Path.GetFileName(file), cancel);
             }
         }
         catch (IOException)
@@ -123,7 +157,59 @@ public sealed class GitAdrChannel : IOutputChannel
             return PublishResult.RetryLater(FileNotWritten);
         }
 
-        return await CommitAsync(repository, file, record, cancel);
+        return await CommitAsync(repository, file, superseded, record, cancel);
+    }
+
+    /// <summary>The ADR of the decision <paramref name="record"/> supersedes, when it is in the folder (found as
+    /// <see cref="FindExisting"/> finds one), is not the new file and can be marked superseded; otherwise
+    /// null.</summary>
+    private static string? FindSuperseded(string folder, DecisionRecord record, string newName)
+    {
+        if (record.Supersedes is not { } reference || !AdrDocument.IsUsableRequestId(reference.RequestId))
+        {
+            return null;
+        }
+
+        string? old = FindExisting(folder, reference.RequestId, reference.Round);
+        if (old is null || string.Equals(Path.GetFileName(old), newName, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return AdrDocument.MarkSuperseded(ReadAdr(old).Text, newName) is null ? null : old;
+    }
+
+    /// <summary>Changes the superseded ADR's status and adds the link to the new one (only when it is not marked
+    /// yet): written to a new temp file next to it with the old file's mode (macOS and Linux), then moved over
+    /// it.</summary>
+    private static async Task MarkSupersededAsync(string oldFile, string newName, CancellationToken cancel)
+    {
+        (string text, UnixFileMode? mode) = ReadAdr(oldFile);
+        string? marked = AdrDocument.MarkSuperseded(text, newName);
+        if (marked is null || string.Equals(marked, text, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        string temp = oldFile + "." + Path.GetRandomFileName() + ".tmp";
+        try
+        {
+            await WriteNewAsync(temp, marked, cancel);
+            if (mode is { } kept && !OperatingSystem.IsWindows())
+            {
+                // The replaced ADR keeps the file mode it had (the temp file got the default one).
+                File.SetUnixFileMode(temp, kept);
+            }
+
+            File.Move(temp, oldFile, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                File.Delete(temp);
+            }
+        }
     }
 
     private static bool IsUnder(string path, string root)
@@ -170,10 +256,11 @@ public sealed class GitAdrChannel : IOutputChannel
     }
 
     /// <summary>
-    /// The request's ADR: a regular <c>NNNN-*.md</c> file (no link, at most 1 MB) whose front matter, in its first
-    /// 8 KB, names the request. Every other entry is skipped unread.
+    /// The ADR of the request's round: a regular <c>NNNN-*.md</c> file (no link, at most 1 MB) whose front matter, in
+    /// its first 8 KB, names the request and the round (no <c>verdict-round</c>: round 1). Every other entry is
+    /// skipped unread.
     /// </summary>
-    private static string? FindExisting(string folder, string requestId)
+    private static string? FindExisting(string folder, string requestId, int round)
     {
         IEnumerable<string> files = Directory.EnumerateFiles(folder, "*.md")
             .Where(path => AdrDocument.NumberOf(Path.GetFileName(path)) is not null)
@@ -188,8 +275,10 @@ public sealed class GitAdrChannel : IOutputChannel
                 continue;
             }
 
-            string? id = AdrDocument.RequestIdOf(ReadHead(path));
-            if (string.Equals(id, requestId, StringComparison.Ordinal))
+            string[]? head = ReadHead(path);
+            if (head is not null
+                && string.Equals(AdrDocument.RequestIdOf(head), requestId, StringComparison.Ordinal)
+                && AdrDocument.RoundOf(head) == round)
             {
                 return path;
             }
@@ -198,24 +287,74 @@ public sealed class GitAdrChannel : IOutputChannel
         return null;
     }
 
-    /// <summary>The lines of the first <see cref="FrontMatterBytes"/> bytes of the file.</summary>
-    private static string[] ReadHead(string path)
+    /// <summary>The whole text of an ADR found by <see cref="FindExisting"/>, and its file mode (null on Windows),
+    /// opened once without following a link at its name and checked on that handle (a regular file, at most
+    /// <see cref="MaxAdrBytes"/>), so a link or a large file swapped in after the search is never read. Throws
+    /// <see cref="IOException"/> otherwise.</summary>
+    private static (string Text, UnixFileMode? Mode) ReadAdr(string path)
     {
-        byte[] buffer = new byte[FrontMatterBytes];
-        int read = 0;
-        using (FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using SafeFileHandle handle = OpenAdr(path);
+        byte[] bytes = ReadFrom(handle, (int)RandomAccess.GetLength(handle));
+        UnixFileMode? mode = OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(handle);
+
+        // As File.ReadAllText: a leading byte order mark is not part of the text.
+        string text = new System.Text.UTF8Encoding(false).GetString(bytes);
+        return (text.StartsWith('\uFEFF') ? text[1..] : text, mode);
+    }
+
+    /// <summary>The lines of the first <see cref="FrontMatterBytes"/> bytes of the file, read as
+    /// <see cref="ReadAdr"/> reads (no link, a regular file, at most <see cref="MaxAdrBytes"/>); null when the file
+    /// is not one, so a link, FIFO or device swapped in after the search is skipped and never blocks.</summary>
+    private static string[]? ReadHead(string path)
+    {
+        byte[] bytes;
+        try
         {
-            int count;
-            while (read < buffer.Length && (count = stream.Read(buffer, read, buffer.Length - read)) > 0)
-            {
-                read += count;
-            }
+            using SafeFileHandle handle = OpenAdr(path);
+            bytes = ReadFrom(handle, FrontMatterBytes);
+        }
+        catch (IOException)
+        {
+            return null;
         }
 
-        return System.Text.Encoding.UTF8.GetString(buffer, 0, read)
+        return System.Text.Encoding.UTF8.GetString(bytes)
             .Split('\n')
             .Select(line => line.TrimEnd('\r'))
             .ToArray();
+    }
+
+    /// <summary>Opens an ADR without following a link at its name: a regular file of at most
+    /// <see cref="MaxAdrBytes"/>, else <see cref="IOException"/>.</summary>
+    private static SafeFileHandle OpenAdr(string path)
+    {
+        SafeFileHandle handle = RegularFile.OpenRead(path, noFollow: true);
+        if (RandomAccess.GetLength(handle) > MaxAdrBytes)
+        {
+            handle.Dispose();
+            throw new IOException("too large");
+        }
+
+        return handle;
+    }
+
+    /// <summary>Up to <paramref name="limit"/> bytes from the start of the open file.</summary>
+    private static byte[] ReadFrom(SafeFileHandle handle, int limit)
+    {
+        byte[] buffer = new byte[limit];
+        int read = 0;
+        while (read < buffer.Length)
+        {
+            int count = RandomAccess.Read(handle, buffer.AsSpan(read), read);
+            if (count == 0)
+            {
+                break;
+            }
+
+            read += count;
+        }
+
+        return buffer[..read];
     }
 
     private static async Task WriteNewAsync(string file, string text, CancellationToken cancel)
@@ -226,14 +365,27 @@ public sealed class GitAdrChannel : IOutputChannel
         await writer.WriteAsync(text.AsMemory(), cancel);
     }
 
+    private static string Relative(string repository, string file)
+    {
+        return Path.GetRelativePath(repository, file).Replace('\\', '/');
+    }
+
+    private Task<GitResult> IsCommittedAsync(string repository, string file, CancellationToken cancel)
+    {
+        return git.RunAsync(["cat-file", "-e", "HEAD:" + Relative(repository, file)], null, cancel);
+    }
+
+    /// <summary>Commits the new ADR, together with the superseded ADR when there is one; nothing when the new ADR is
+    /// committed already.</summary>
     private async Task<PublishResult> CommitAsync(
         string repository,
         string file,
+        string? superseded,
         DecisionRecord record,
         CancellationToken cancel)
     {
-        string relative = Path.GetRelativePath(repository, file).Replace('\\', '/');
-        GitResult committed = await git.RunAsync(["cat-file", "-e", "HEAD:" + relative], null, cancel);
+        string relative = Relative(repository, file);
+        GitResult committed = await IsCommittedAsync(repository, file, cancel);
         if (committed.Error is not null)
         {
             return PublishResult.RetryLater(committed.Error);
@@ -244,7 +396,13 @@ public sealed class GitAdrChannel : IOutputChannel
             return PublishResult.Published;
         }
 
-        GitResult add = await git.RunAsync(["add", "--", relative], null, cancel);
+        List<string> paths = [relative];
+        if (superseded is not null)
+        {
+            paths.Add(Relative(repository, superseded));
+        }
+
+        GitResult add = await git.RunAsync(["add", "--", .. paths], null, cancel);
         if (add.Error is not null || add.ExitCode != 0)
         {
             return PublishResult.RetryLater(add.Error ?? GitRunner.CommandFailed);
@@ -255,7 +413,7 @@ public sealed class GitAdrChannel : IOutputChannel
             + AdrDocument.SingleLine(record.Question).Trim() + "\n";
         DateTimeOffset now = time.GetUtcNow();
         GitResult commit = await git.RunAsync(
-            ["commit", "--quiet", "--only", "--file=-", "--", relative],
+            ["commit", "--quiet", "--only", "--file=-", "--", .. paths],
             message,
             cancel,
             now);

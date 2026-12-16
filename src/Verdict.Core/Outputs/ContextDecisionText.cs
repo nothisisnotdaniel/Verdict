@@ -33,8 +33,20 @@ public static class ContextDecisionText
             text.Append('\n');
         }
 
-        text.Append("Verdict request ").Append(Clean(record.Id)).Append(", decided ")
+        text.Append("Verdict request ").Append(Clean(record.Id));
+        if (record.Round >= 2)
+        {
+            text.Append(" (round ").Append(record.Round.ToString(CultureInfo.InvariantCulture)).Append(')');
+        }
+
+        text.Append(", decided ")
             .Append(record.DecidedAt.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append(".\n");
+        if (record.Supersedes is { } old)
+        {
+            text.Append("Supersedes verdict request ").Append(Clean(old.RequestId)).Append(" (round ")
+                .Append(old.Round.ToString(CultureInfo.InvariantCulture)).Append(").\n");
+        }
+
         return text.ToString();
     }
 

@@ -78,13 +78,28 @@ public static class DecisionJson
                 json.WriteEndObject();
             }
 
+            json.WriteNumber("round", record.Round);
+            if (record.Supersedes is null)
+            {
+                json.WriteNull("supersedes");
+            }
+            else
+            {
+                json.WriteStartObject("supersedes");
+                json.WriteString("id", record.Supersedes.RequestId);
+                json.WriteNumber("round", record.Supersedes.Round);
+                json.WriteEndObject();
+            }
+
             json.WriteEndObject();
         }
 
         return stream.ToArray();
     }
 
-    /// <summary>The record in <paramref name="json"/> (UTF-8). Unknown fields are ignored.</summary>
+    /// <summary>The record in <paramref name="json"/> (UTF-8). Unknown fields are ignored; a document without
+    /// <c>round</c> and <c>supersedes</c> (written before rounds existed) reads as round 1, superseding nothing. A
+    /// round below 1 or a bad <c>supersedes</c> is <see cref="BadRecord"/>.</summary>
     public static DecisionRecord Read(ReadOnlySpan<byte> json)
     {
         if (json.Length > MaxBytes)
@@ -178,7 +193,46 @@ public static class DecisionJson
             verdicts,
             Text(root, "decidedOption"),
             ParseTime(Text(root, "decidedAt")),
-            ReadContextSource(root));
+            ReadContextSource(root),
+            ReadRound(root),
+            ReadSupersedes(root));
+    }
+
+    private static int ReadRound(JsonElement root)
+    {
+        if (!root.TryGetProperty("round", out JsonElement value))
+        {
+            return 1;
+        }
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int round) || round < 1)
+        {
+            throw new DecisionJsonException(BadRecord);
+        }
+
+        return round;
+    }
+
+    private static DecisionRef? ReadSupersedes(JsonElement root)
+    {
+        if (!root.TryGetProperty("supersedes", out JsonElement value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Object
+            || !value.TryGetProperty("id", out JsonElement id)
+            || id.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(id.GetString())
+            || !value.TryGetProperty("round", out JsonElement round)
+            || round.ValueKind != JsonValueKind.Number
+            || !round.TryGetInt32(out int number)
+            || number < 1)
+        {
+            throw new DecisionJsonException(BadRecord);
+        }
+
+        return new DecisionRef(id.GetString()!, number);
     }
 
     private static ContextSource? ReadContextSource(JsonElement root)

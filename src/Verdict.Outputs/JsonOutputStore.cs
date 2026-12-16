@@ -7,7 +7,8 @@ namespace Verdict.Outputs;
 
 /// <summary>
 /// An output store in one JSON file, so pending items (with their records) survive a restart. Every change rewrites
-/// the file: written to a new temp file with a random name next to it, then renamed over it.
+/// the file: written to a new temp file with a random name next to it, then renamed over it. A record written before
+/// rounds existed (no <c>round</c>, <c>supersedes</c>) reads as round 1, superseding nothing.
 /// </summary>
 public sealed class JsonOutputStore : IOutputStore
 {
@@ -46,9 +47,9 @@ public sealed class JsonOutputStore : IOutputStore
         }
     }
 
-    public OutputItem? Find(string channelName, string requestId)
+    public OutputItem? Find(string channelName, string publicationId)
     {
-        return items.Find(channelName, requestId);
+        return items.Find(channelName, publicationId);
     }
 
     public IReadOnlyList<OutputItem> Due(DateTimeOffset now)
@@ -160,6 +161,10 @@ public sealed class JsonOutputStore : IOutputStore
                         Note = record.ContextSource.Note,
                         Question = record.ContextSource.QuestionKey,
                     },
+                Round = record.Round,
+                Supersedes = record.Supersedes is null
+                    ? null
+                    : new StoredRef { Id = record.Supersedes.RequestId, Round = record.Supersedes.Round },
             },
         };
     }
@@ -184,7 +189,9 @@ public sealed class JsonOutputStore : IOutputStore
                 verdict.Reason)),
             r.DecidedOptionId!,
             r.DecidedAt,
-            r.ContextSource is null ? null : new ContextSource(r.ContextSource.Note!, r.ContextSource.Question!));
+            r.ContextSource is null ? null : new ContextSource(r.ContextSource.Note!, r.ContextSource.Question!),
+            r.Round ?? 1,
+            r.Supersedes is null ? null : new DecisionRef(r.Supersedes.Id!, r.Supersedes.Round));
         return new OutputItem(
             stored.Channel!,
             record,
@@ -249,6 +256,18 @@ public sealed class JsonOutputStore : IOutputStore
         public DateTimeOffset DecidedAt { get; set; }
 
         public StoredContextSource? ContextSource { get; set; }
+
+        /// <summary>Null in a file written before rounds existed: round 1.</summary>
+        public int? Round { get; set; }
+
+        public StoredRef? Supersedes { get; set; }
+    }
+
+    private sealed class StoredRef
+    {
+        public string? Id { get; set; }
+
+        public int Round { get; set; }
     }
 
     private sealed class StoredContextSource

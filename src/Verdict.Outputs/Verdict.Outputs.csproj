@@ -12,4 +12,8 @@
     <ProjectReference Include="..\Verdict.Core\Verdict.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Verdict.Core.Tests" />
+  </ItemGroup>
+
 </Project>

@@ -5,21 +5,23 @@ using Verdict.Core.Messages;
 namespace Verdict.Identity;
 
 /// <summary>Keeps every <see cref="StoredRequest"/> in <c>requests.json</c> in the data folder (docs/desktop.md):
-/// <c>{"version":3,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
+/// <c>{"version":4,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
 /// "reminded"}]}</c>, the record as <see cref="RequestRecords"/> writes it; read and written like <c>peers.json</c>
-/// (<see cref="JsonFile"/>). A version 2 file (records without <c>contextSource</c>) loads with no source; a
-/// version 1 file (no <c>reminded</c>, records without <c>escalatedAt</c>, <c>decidedByAsker</c> and
-/// <c>contextSource</c>) loads with no reminder, not escalated, not decided by the asker and no source. The first
-/// save after such a load first keeps a copy of the older file, as it is, in <see cref="CopyFileName"/>
-/// (<c>requests.v2.json</c> or <c>requests.v1.json</c>, owner-only); an existing copy is never overwritten. Load
-/// checks the shape only; the desktop checks each record with <c>DecisionRequest.FromRecord</c>.</summary>
+/// (<see cref="JsonFile"/>). A version 3 file (records without <c>round</c>, <c>pastRounds</c> and
+/// <c>supersedes</c>) loads as round 1, no past rounds, superseding nothing; a version 2 file (records also without
+/// <c>contextSource</c>) loads with no source as well; a version 1 file (no <c>reminded</c>, records also without
+/// <c>escalatedAt</c> and <c>decidedByAsker</c>) loads with no reminder, not escalated and not decided by the asker
+/// as well. The first save after such a load first keeps a copy of the older file, as it is, in
+/// <see cref="CopyFileName"/> (<c>requests.v3.json</c>, <c>requests.v2.json</c> or <c>requests.v1.json</c>,
+/// owner-only); an existing copy is never overwritten. Load checks the shape only; the desktop checks each record
+/// with <c>DecisionRequest.FromRecord</c>.</summary>
 public sealed class RequestStore
 {
     public const string FileName = "requests.json";
 
     private const long MaxFileBytes = 64L * 1024 * 1024;
 
-    public const int Version = 3;
+    public const int Version = 4;
 
     private static readonly string[] Names =
     [
@@ -33,7 +35,7 @@ public sealed class RequestStore
     private readonly uint? owner;
     private readonly NativePlatform platform;
 
-    /// <summary>The version of the older file the last load read (1 or 2), until a save keeps its copy.</summary>
+    /// <summary>The version of the older file the last load read (1, 2 or 3), until a save keeps its copy.</summary>
     private int? olderVersion;
 
     public RequestStore(string folder)
@@ -211,6 +213,7 @@ public sealed class RequestStore
             {
                 1 => RequestRecords.ReadVersion1(json.Value("record")),
                 2 => RequestRecords.ReadVersion2(json.Value("record")),
+                3 => RequestRecords.ReadVersion3(json.Value("record")),
                 _ => RequestRecords.Read(json.Value("record")),
             },
             At = json.Time("at"),
