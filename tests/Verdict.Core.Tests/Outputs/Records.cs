@@ -12,7 +12,8 @@ internal static class Records
         return DecisionRecord.From(Requests.InStatus(clock, RequestStatus.Decided));
     }
 
-    /// <summary>A decided single-owner record with the given id, question, context and option b's title.</summary>
+    /// <summary>A decided single-owner record with the given id, question, context, option b's title, round and
+    /// superseded decision.</summary>
     public static DecisionRecord With(
         string id = "request-1",
         string question = "Which database?",
@@ -23,7 +24,9 @@ internal static class Records
         string con = "slow",
         string decider = "ann",
         ContextSource? source = null,
-        DecisionRule rule = DecisionRule.SingleOwner)
+        DecisionRule rule = DecisionRule.SingleOwner,
+        int round = 1,
+        DecisionRef? supersedes = null)
     {
         DecisionOption a = new("a", "Option A", ["fast"], ["costly"]);
         DecisionOption b = new("b", titleB, [pro], [con]);
@@ -41,7 +44,9 @@ internal static class Records
             [new Verdict(ann, "b", Requests.Start, reason)],
             "b",
             Requests.Start,
-            source);
+            source,
+            round,
+            supersedes);
     }
 
     /// <summary>A majority record of two deciders (one without a reason), from Context, with times that have

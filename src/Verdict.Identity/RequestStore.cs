@@ -5,18 +5,23 @@ using Verdict.Core.Messages;
 namespace Verdict.Identity;
 
 /// <summary>Keeps every <see cref="StoredRequest"/> in <c>requests.json</c> in the data folder (docs/desktop.md):
-/// <c>{"version":2,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
+/// <c>{"version":4,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
 /// "reminded"}]}</c>, the record as <see cref="RequestRecords"/> writes it; read and written like <c>peers.json</c>
-/// (<see cref="JsonFile"/>). A version 1 file (no <c>reminded</c>, records without <c>escalatedAt</c> and
-/// <c>decidedByAsker</c>) still loads: no reminder, not escalated, not decided by the asker. Load checks the shape
-/// only; the desktop checks each record with <c>DecisionRequest.FromRecord</c>.</summary>
+/// (<see cref="JsonFile"/>). A version 3 file (records without <c>round</c>, <c>pastRounds</c> and
+/// <c>supersedes</c>) loads as round 1, no past rounds, superseding nothing; a version 2 file (records also without
+/// <c>contextSource</c>) loads with no source as well; a version 1 file (no <c>reminded</c>, records also without
+/// <c>escalatedAt</c> and <c>decidedByAsker</c>) loads with no reminder, not escalated and not decided by the asker
+/// as well. The first save after such a load first keeps a copy of the older file, as it is, in
+/// <see cref="CopyFileName"/> (<c>requests.v3.json</c>, <c>requests.v2.json</c> or <c>requests.v1.json</c>,
+/// owner-only); an existing copy is never overwritten. Load checks the shape only; the desktop checks each record
+/// with <c>DecisionRequest.FromRecord</c>.</summary>
 public sealed class RequestStore
 {
     public const string FileName = "requests.json";
 
     private const long MaxFileBytes = 64L * 1024 * 1024;
 
-    public const int Version = 2;
+    public const int Version = 4;
 
     private static readonly string[] Names =
     [
@@ -26,6 +31,12 @@ public sealed class RequestStore
     private static readonly string[] Version1Names = Names[..^1];
 
     private readonly JsonFile file;
+    private readonly string folder;
+    private readonly uint? owner;
+    private readonly NativePlatform platform;
+
+    /// <summary>The version of the older file the last load read (1, 2 or 3), until a save keeps its copy.</summary>
+    private int? olderVersion;
 
     public RequestStore(string folder)
         : this(folder, NativeFile.EffectiveUser(), NativePlatform.Current)
@@ -37,6 +48,16 @@ public sealed class RequestStore
     internal RequestStore(string folder, uint? owner, NativePlatform platform)
     {
         file = new JsonFile(folder, FileName, "The request file", MaxFileBytes, owner, platform);
+        this.folder = folder;
+        this.owner = owner;
+        this.platform = platform;
+    }
+
+    /// <summary>The name of the one-time copy of a <paramref name="version"/> file kept before it is first saved as
+    /// the current version: <c>requests.v&lt;version&gt;.json</c>.</summary>
+    public static string CopyFileName(int version)
+    {
+        return "requests.v" + version.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".json";
     }
 
     /// <summary>Every stored request in the saved order; none when there is no file. Throws
@@ -50,21 +71,25 @@ public sealed class RequestStore
         }
 
         string error = file.Invalid;
+        long loaded = Version;
+        IReadOnlyList<StoredRequest> result;
         try
         {
-            return StrictJson.Parse(bytes, error, root =>
+            result = StrictJson.Parse(bytes, error, root =>
             {
                 StrictJson json = StrictJson.Object(root, error, "version", "requests");
                 long version = json.Long("version");
-                if (version != 1 && version != Version)
+                if (version is < 1 or > Version)
                 {
                     throw new IdentityException(error);
                 }
 
+                loaded = version;
+
                 List<StoredRequest> requests = [];
                 foreach (JsonElement element in json.Array("requests"))
                 {
-                    requests.Add(Read(element, error, version == 1));
+                    requests.Add(Read(element, error, (int)version));
                 }
 
                 return requests;
@@ -74,6 +99,9 @@ public sealed class RequestStore
         {
             throw new IdentityException(error);
         }
+
+        olderVersion = loaded < Version ? (int)loaded : null;
+        return result;
     }
 
     public void Save(IReadOnlyList<StoredRequest> requests)
@@ -122,11 +150,36 @@ public sealed class RequestStore
             writer.WriteEndObject();
         }
 
-        file.Write(buffer.ToArray());
+        byte[] bytes = buffer.ToArray();
+        if (olderVersion is int older)
+        {
+            KeepCopy(older);
+        }
+
+        file.Write(bytes);
+        olderVersion = null;
     }
 
-    private static StoredRequest Read(JsonElement element, string error, bool version1)
+    /// <summary>Copies the file as it is to <see cref="CopyFileName"/> of <paramref name="version"/>, unless that copy
+    /// exists already (it is never overwritten) or the file is gone.</summary>
+    private void KeepCopy(int version)
     {
+        string name = CopyFileName(version);
+        if (OwnerOnlyFile.Exists(Path.Combine(folder, name)))
+        {
+            return;
+        }
+
+        byte[]? current = file.ReadOrNull();
+        if (current is not null)
+        {
+            new JsonFile(folder, name, "The request file copy", MaxFileBytes, owner, platform).Write(current);
+        }
+    }
+
+    private static StoredRequest Read(JsonElement element, string error, int version)
+    {
+        bool version1 = version == 1;
         StrictJson json = StrictJson.Object(element, error, version1 ? Version1Names : Names);
         List<CommentKey> commentIds = [];
         foreach (JsonElement item in json.Array("commentIds"))
@@ -156,9 +209,13 @@ public sealed class RequestStore
 
         return new StoredRequest
         {
-            Record = version1
-                ? RequestRecords.ReadVersion1(json.Value("record"))
-                : RequestRecords.Read(json.Value("record")),
+            Record = version switch
+            {
+                1 => RequestRecords.ReadVersion1(json.Value("record")),
+                2 => RequestRecords.ReadVersion2(json.Value("record")),
+                3 => RequestRecords.ReadVersion3(json.Value("record")),
+                _ => RequestRecords.Read(json.Value("record")),
+            },
             At = json.Time("at"),
             Revision = revision,
             CommentIds = commentIds,

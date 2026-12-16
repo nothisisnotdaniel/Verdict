@@ -17,6 +17,8 @@ reopen/supersede come with later backlog items; this page covers only what the m
 | `DeadlineOutcome` | `CloseUndecided` (default) or `Escalate` (below). |
 | `RequestStatus` | `Draft`, `Open`, `Decided`, `Undecided`, `Withdrawn`. |
 | `ContextSource` | Where a question came from in Context: the `Note` (1 to 255 characters, no control characters) and the `QuestionKey` of its open `?d` question (`[A-Za-z0-9._:-]{1,100}`); other values throw `ArgumentException`. Output channels hand it back ([outputs.md](outputs.md)). |
+| `DecisionRound` | One decided round of a reopened request: `Round` (from 1), `DecidedOptionId`, `DecidedAt` and the `Verdicts` of that round. |
+| `DecisionRef` | A decision of a request: `RequestId` (non-blank) and `Round` (1 or more). A record type: two refs with the same id and round are equal. |
 | `DecisionException` | The one exception for a refused action. Its message is a fixed text naming the failed condition and never contains participant text. A refused action leaves the request unchanged. |
 
 All text (question, context, option titles, pros, cons, comments, reasons) is stored exactly as given and never
@@ -28,7 +30,25 @@ value) throw the usual `ArgumentException` family; refused actions throw `Decisi
 (or null), `DeadlineOutcome`, `Comments` (in the order added), `Verdicts` (the current verdict of each decider who
 gave one), `ContextSource` (null unless the question came from Context), once decided `DecidedOption` and
 `DecidedAt`, `EscalatedAt` (when an `Escalate` deadline passed, else null) and `DecidedByAsker` (true when the asker
-decided after escalation).
+decided after escalation), `Round` (1 until reopened), `PastRounds` (the decided rounds before the current one, oldest
+first) and `Supersedes` (the `DecisionRef` of an earlier decision this request replaces, or null).
+
+## Rounds, reopen and supersede (job 709)
+
+- `Reopen(now, deadline)` works only on a `Decided` request ("Only a decided request can be reopened."); a deadline
+  at or before `now` is refused ("The deadline must be in the future."); null means no deadline. It adds the decided
+  round (round, option id, decided at, verdicts) to `PastRounds`, raises `Round` by 1, clears `Verdicts`,
+  `DecidedOption`, `DecidedAt`, `EscalatedAt` and `DecidedByAsker`, sets `Deadline` and returns to `Open`. Comments,
+  options, participants, the rule and the deadline outcome stay. The new round is decided under the usual rules.
+- `SetSupersedes(DecisionRef?)` is a draft edit; a ref with the request's own id is refused ("A request cannot
+  supersede itself."). Only the asker's own decided requests are offered ([desktop.md](desktop.md)).
+- `FromRecord` refuses ("The request record is not valid.") a round below 1, `PastRounds` not numbered 1 to
+  `Round - 1` in order, a past round naming an unknown option, a past verdict by a non-decider, for an unknown option
+  or a second one by the same decider, a draft with past rounds, and `Supersedes` naming the request itself.
+
+`ToRecord()` gives a `RequestRecord` with every field, `ContextSource` included, and `FromRecord` carries it back,
+so a pushed draft keeps its source through a restart and the send ([intake.md](intake.md)); the source is never
+sent to peers.
 
 ## Draft edits
 
@@ -109,6 +129,7 @@ The desktop app sends one reminder then ([desktop.md](desktop.md)).
 | `Open` | `CheckDeadline(now)` at or after a `CloseUndecided` deadline | `Undecided` |
 | `Open` | `CheckDeadline(now)` at or after an `Escalate` deadline | `Open`, escalated |
 | `Open`, escalated | `DecideAsAsker` | `Decided` |
+| `Decided` | `Reopen(now, deadline)` | `Open`, next round |
 | `Open` | `Withdraw()` | `Withdrawn` |
 
 ## Refused actions
@@ -119,4 +140,6 @@ Every refused action throws `DecisionException` and changes nothing.
 |--------|---------|
 | `Draft` | `AddComment`, `GiveVerdict`, `CheckDeadline` ("The request is not open."); `Open` with a failed condition. |
 | `Open` | Every edit; `Open` again; comments and verdicts that break the rules above; `DecideAsAsker` by anyone but the asker or before escalation. |
+| `Decided` | As below, except `Reopen`. |
+| `Undecided`, `Withdrawn` | `Reopen` ("Only a decided request can be reopened."), and as below. |
 | `Decided`, `Undecided`, `Withdrawn` | Everything: `Open`, `Withdraw` ("Only a draft or open request can be withdrawn."), `AddComment`, `GiveVerdict`, `CheckDeadline`, `DecideAsAsker`, every edit. |

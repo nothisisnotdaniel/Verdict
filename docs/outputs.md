@@ -9,11 +9,15 @@ config file and the JSON queue store). The desktop service wires them up with #5
 
 - `DecisionRecord.From(request)` takes an immutable snapshot of a `Decided` request (lists are copies). Any other
   status throws `DecisionException` "Only a decided request can be published.".
+- Rounds (job 709): the record has `Round` and `Supersedes` (a `DecisionRef`). For round N ≥ 2 of a reopened
+  request `Supersedes` is (own id, N-1); for round 1 it is the request's own `Supersedes` (or null).
+  `PublicationId` is the request id for round 1 and `<id>@<N>` from round 2 on; the queue and every channel name a
+  publication by it, so round 2 of a published request is published again.
 - `IOutputChannel`: `Name` and `PublishAsync(record, cancel)` returning a `PublishResult`: `Published`,
   `RetryLater(error)` or `Failed(error)`. Errors are fixed texts, never peer text or paths.
 - `OutputQueue(channels, store, time)`: `Enqueue(record)` adds one `OutputItem` per channel (a channel that already
-  has an item for this request keeps it). `RunDueAsync` runs every due item, one run at a time (a second concurrent
-  call waits and then finds nothing due).
+  has an item for this `PublicationId` keeps it). `RunDueAsync` runs every due item, one run at a time (a second
+  concurrent call waits and then finds nothing due).
   - `Published`: the item is done.
   - `RetryLater`: `Attempts` goes up, `LastError` is set and the next attempt waits `RelayOutbox.RetryDelay`
     (30 s, doubling, capped at 1 h).
@@ -24,7 +28,8 @@ config file and the JSON queue store). The desktop service wires them up with #5
     error, until they are published.
 - Stores: `InMemoryOutputStore` (tests) and `JsonOutputStore(path)`: one JSON file with every item and its record,
   rewritten on each change through a new temp file (`<path>.<random>.tmp`, created, never reused) renamed over it, so
-  a restart keeps pending items (with each record's `ContextSource`). An
+  a restart keeps pending items (with each record's `ContextSource`, `Round` and `Supersedes`; an older file without
+  them reads as round 1, null). An
   unreadable file throws `InvalidDataException` "The output queue file cannot be read.".
 
 ## Config file
@@ -92,12 +97,17 @@ re-posts the signed body to the redirect target (the channel then still reports 
   "verdicts": [{ "decider": "<participant id>", "option": "b", "at": "2026-12-15T09:00:00Z", "reason": "cheaper" }],
   "decidedOption": "b",
   "decidedAt": "2026-12-15T09:00:00Z",
-  "contextSource": { "note": "Projects/Queue.md", "question": "q-12" }
+  "contextSource": { "note": "Projects/Queue.md", "question": "q-12" },
+  "round": 1,
+  "supersedes": { "id": "request-0", "round": 1 }
 }
 ```
 
 - `context` is the request's context **text**; `contextSource` is where the question came from in Context (the note
   and the key of its `?d` question), or `null` when it did not come from Context. The two are unrelated.
+- `round` is the decision's round (1 until reopened); `supersedes` is the decision it replaces or `null`. A document
+  without them reads as round 1, `null`; a round below 1 or a bad ref is refused ("does not describe a valid
+  decision").
 - `rule` is `single-owner`, `all-agree`, `majority` or `consult-then-owner`.
 - `recommendation`, a verdict's `reason` and `contextSource` may be `null`; every field is always present.
 - Times are UTC, ISO 8601, ending in `Z`, with up to seven fraction digits (none when zero).
@@ -117,9 +127,11 @@ characters) and the key of its open `?d` question (`[A-Za-z0-9._:-]{1,100}`); ot
 `DecisionRequest.SetContextSource(source?)` sets it while `Draft` (intake from Context, #10); `DecisionRecord.From`
 copies it.
 
-`ContextDropChannel` writes `<folder>/<request-id>.json` (the decision JSON) and never touches Context's notes:
+`ContextDropChannel` writes `<folder>/<PublicationId>.json` (the decision JSON; `<id>@<N>.json` from round 2) and
+never touches Context's notes:
 
-1. A request id outside `[A-Za-z0-9._:-]{1,100}` (and, on Windows, one with `:`, which names a file stream there):
+1. A `PublicationId` outside `[A-Za-z0-9._:-]{1,100}` plus an optional `@<round>` (and, on Windows, one with `:`,
+   which names a file stream there):
    `Failed` "The request id cannot be used as a file name.", nothing written.
 2. A file or link (even a dangling one) already at that name: `Published`, nothing written. So a second publish never
    writes again, and a link at the name is never written through.
@@ -137,7 +149,8 @@ insert, one paragraph with LF line ends and no blank line:
 !d <question>: <chosen title>
 Chosen: "<chosen title>" (rule: <single owner | all agree | majority | consult, then owner>).
 - <decider>: "<option title>", because <reason>     (one per verdict; ", because …" only with a reason)
-Verdict request <id>, decided <yyyy-MM-dd>.
+Verdict request <id>, decided <yyyy-MM-dd>.     (round N ≥ 2: "Verdict request <id> (round N), decided ...")
+Supersedes verdict request <id> (round M).       (only when the record supersedes a decision)
 ```
 
 Every peer field goes through `AdrDocument.SingleLine` and is trimmed, so peer text never starts a line and the only
@@ -150,7 +163,7 @@ become Context tags, links or references when Context imports it.
 
 | Header | Value |
 |--------|-------|
-| `X-Verdict-Delivery` | the request id (receivers deduplicate by it: a resend after a lost answer delivers twice) |
+| `X-Verdict-Delivery` | the `PublicationId` (`<id>` or `<id>@<N>`; receivers deduplicate by it: a resend after a lost answer delivers twice) |
 | `X-Verdict-Timestamp` | unix seconds from the `TimeProvider` |
 | `X-Verdict-Signature` | `sha256=` + lowercase hex HMAC-SHA256 of `<timestamp>.<body bytes>`, keyed with the secret |
 
@@ -161,7 +174,8 @@ than 5 minutes) and deduplicate by `X-Verdict-Delivery`; Verdict itself has no r
 
 Before sending, on every attempt:
 
-1. A request id outside `[A-Za-z0-9._:-]{1,100}`: `Failed` "The request id cannot be used as a webhook delivery id.".
+1. A `PublicationId` outside `[A-Za-z0-9._:-]{1,100}` plus an optional `@<round>`: `Failed` "The request id cannot
+   be used as a webhook delivery id.".
 2. The secret file is opened once (on macOS and Linux with `O_NONBLOCK`, so a FIFO or device cannot hold the open);
    its kind, mode and size are checked on that handle, never by path first. A symbolic link at the path is followed
    (the path is the user's own config); the checks apply to the file it leads to. Missing, unreadable or not a
@@ -200,9 +214,13 @@ date: 2026-12-15            (DecidedAt, UTC day)
 deciders: ann, bob
 consulted: eve              (only when someone was consulted)
 verdict-request: request-1
+verdict-round: 2            (only from round 2)
+supersedes: 0003-x.md       (only when the superseded ADR is in the folder)
 ---
 
 # <question>
+
+Supersedes [ADR 0003](0003-x.md).     (with supersedes:, then a blank line)
 
 ## Context and Problem Statement
 <context, or "No context was given.">
@@ -252,7 +270,10 @@ repository.
    write are separate steps, so a link made in between is not caught: acceptable for the user's own local
    repository, where only local processes can do that.
 4. The request's ADR is a regular `NNNN-*.md` file (not a link, at most 1 MB) whose front matter, in its first 8 KB,
-   has `verdict-request: <id>`; it keeps its number. Any other entry is skipped unread. Such a file is trusted: anyone
+   has `verdict-request: <id>` and `verdict-round: <N>` (none: round 1; the head is read through a handle opened
+   without following a link and checked to be a regular file of at most 1 MB, so an entry swapped for a link,
+   FIFO or device after the listing is skipped), so round 2 is never taken as published
+   because round 1's ADR exists; it keeps its number. Any other entry is skipped unread. Such a file is trusted: anyone
    who can commit to the repository can plant one and the request then counts as published. Otherwise a new file is
    written (never overwriting one, never through a link at its name).
 5. When that file is already in HEAD, the result is `Published` with no commit (even if it was edited since). Otherwise
@@ -261,6 +282,17 @@ repository.
    `TimeProvider`. A failing git command is `RetryLater` "A git command failed."; the file stays, so the retry commits
    it with the same number. Git that cannot start: "Git could not be started."; a command over 2 minutes is stopped:
    "A git command took too long.". File errors: "The ADR file could not be written.".
+
+6. Supersede (job 709): when the record's `Supersedes` (id and round) has an ADR in the folder (found as in step 4),
+   the new ADR names it (`supersedes:` and the "Supersedes" line). Before the commit the old ADR's `status:` line
+   becomes `status: superseded by <new file>` and the line `Superseded by [ADR MMMM](<new file>).` is added under
+   its title (its line ends kept; nothing else changes; no change when it is already marked); it is read once
+   through a handle opened without following a link at its name and checked on that handle (a regular file, at
+   most 1 MB; otherwise `RetryLater` "The ADR file could not be written."), then written to a new temp file with
+   the old file's mode (macOS and Linux) and moved over the old one.
+   One commit holds both files. No such ADR: the new ADR has no link
+   lines and no other file is touched. A rerun after the commit is `Published`; a rerun before it uses the old file
+   its front matter names.
 
 Git runs without a shell (`ProcessStartInfo.ArgumentList`) in the repository folder, with `GIT_TERMINAL_PROMPT=0`,
 `GIT_LITERAL_PATHSPECS=1`, `GIT_CEILING_DIRECTORIES=<parent>` and without inherited `GIT_DIR`, `GIT_WORK_TREE`,

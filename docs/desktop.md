@@ -12,7 +12,8 @@ on macOS and Linux, `%APPDATA%\Verdict` on Windows) through `VerdictApp`, regist
 pages; nothing is overwritten. Once settings name a relay URL, `VerdictApp.Start` runs `RelayPoller.RunAsync` in the
 background (every 60 s); saving another relay URL restarts it. `Start` also runs the deadline loop, with or
 without a relay URL: `CheckDeadlines` at once and then every `VerdictAppOptions.DeadlineInterval` (60 s) on the
-clock; a check that fails is tried again at the next one. `Stop` ends both loops.
+clock; a check that fails is tried again at the next one. Likewise it runs the intake loop: `TakeIntake` at once
+and then every `VerdictAppOptions.IntakeInterval` (5 s) ([intake.md](intake.md)). `Stop` ends the loops.
 
 The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked like the keys, see
 [identity.md](identity.md)):
@@ -22,7 +23,8 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `signing.key`, `sealing.key` | `KeyStore` | the instance keys |
 | `peers.json` | `PeerStore` | the peer book |
 | `settings.json` | `SettingsStore` | `{"version":1,"name","relayUrl"}`; no file: no name, no relay |
-| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant and `reminded` (when the reminder was sent or taken, else null); version 2 (version 1, without `reminded`, `escalatedAt` and `decidedByAsker`, still loads; the next save writes version 2) |
+| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant and `reminded` (when the reminder was sent or taken, else null); version 4 (version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 4, after it first keeps the older file as it is in `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy) |
+| `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
 
 Every store writes a `.new` file (created owner-only) and renames it over the old one. A file that is a link, not a
@@ -44,6 +46,8 @@ Actions return null or a fixed text (never peer text):
   relay URL that is not `https://`, or `http://` to a loopback host (`localhost`, `127.0.0.1`, `::1`), or holds user
   info ("The relay URL must use https://, or http:// to this computer."). A blank relay URL means none.
 - `AddPeer(card)`: `PeerCard.Parse` then `PeerBook.Add`; their refusal text is shown and nothing changes.
+- `TakeIntake()`, `DiscardDraft(key)`: drafts pushed from Context ([intake.md](intake.md)); `Send` with
+  `AskDraft.DraftKey` opens that draft (same id and source) instead of a new request ("The draft is not known.").
 - `Send(draft)`: builds the request (id: 16 bytes from `IRandomSource`, base64url; option ids `o1`, `o2`, ...;
   pros and cons one per line), `Open`s it (a `DecisionException` text is shown and nothing is sent), seals one
   `request` message per participant other than this instance (every participant must be a peer), stores the request
@@ -59,6 +63,15 @@ Actions return null or a fixed text (never peer text):
   refused). So a verdict the asker dropped, for example because its clock had not yet passed the deadline, is not
   stuck; a copy the asker already took is dropped there as a repeat.
 
+- `Reopen(key, deadline)` (job 709): only the asker ("Only the asker can reopen a request."; an unknown key: "The
+  request is not known."); the model's refusals as text ("Only a decided request can be reopened.", "The deadline
+  must be in the future."). It reopens the request for the next round, saves it and sends an update (round,
+  deadline and past rounds) to every participant. A participant taking an update of a later round clears its own
+  verdict choice and its reminder.
+- `Send(draft)` with `draft.Supersedes` (a request key) and `SupersedesRound`: the request must be one this instance
+  asked, `Decided`, still in that round, else "The superseded decision has changed; choose it again." and nothing is
+  sent. The ref stays on this instance (for the outputs); participants do not get it.
+
 ## Deadlines and reminders
 
 `CheckDeadlines()` (the deadline loop calls it; tests call it directly) looks at every open request this instance
@@ -66,7 +79,8 @@ asked that has a deadline:
 
 - at or after the deadline it applies the outcome (`CheckDeadline`): `Undecided` or escalated, a new revision and an
   update to every participant. No reminder is sent then, even if none was sent before;
-- before it, once the clock reaches `DeadlineSchedule.ReminderAt` (from the time the request was stored) and no
+- before it, once the clock reaches `DeadlineSchedule.ReminderAt` (from the start of the round: the time the request
+  was stored, or for a reopened request the last past round's decided time, since the reopen time is not stored) and no
   reminder was sent, it seals one `reminder` to each decider without a verdict who is not this instance and stores
   `reminded`. Later checks send nothing; consulted people never get one.
 
@@ -84,7 +98,8 @@ update still goes out; after an `Escalate` deadline they are taken on the escala
 - `update`: it comes from the asker of a known request and its revision is above the stored one;
 - `comment`: it is for a request this instance asked, from a participant, with a comment id not taken from that
   author before;
-- `verdict`: it is for a request this instance asked, from a decider who has no verdict on it yet ("The decider
+- `verdict`: it is for a request this instance asked, for its current round ("The verdict is for another round."),
+  from a decider who has no verdict on it yet ("The decider
   has already given a verdict."): a verdict is final, because its payload has no id or counter and a replayed
   older verdict must not replace a newer one;
 - `reminder`: it comes from the asker of a known request ("The reminder is for an unknown request."), this instance
@@ -101,7 +116,7 @@ own texts, ...). Only a failed save leaves a blob on the relay for the next poll
 
 ## Pages
 
-A left navigation switches between Inbox, Sent, Ask, Peers and Settings (the current one has
+A left navigation switches between Inbox, Sent, Drafts, Ask, Peers and Settings (the current one has
 `aria-current="page"`); a request opens from Inbox or Sent, and its Back button returns there. Errors have
 `role="alert"`, notes ("Saved.", "Copied.", why the verdict is disabled) `role="status"`; form fields without a
 visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
@@ -117,14 +132,23 @@ visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
   commented and before the deadline), it is disabled and shows why. A decider without a verdict on an open request
   sees "Reminder: your verdict is due by <deadline>." once it took a reminder (the asker as decider: from the
   reminder time). An escalated request says "The deadline passed; you decide." to the asker, with an option list
-  and a "Decide as asker" button, and "The deadline passed; the asker decides." to everyone else.
+  and a "Decide as asker" button, and "The deadline passed; the asker decides." to everyone else. From round 2 the
+  page shows "Round N" above the status. Earlier rounds
+  show as "Round N: <option title>, <date>". The asker of a `Decided` request gets "Reopen" with an optional new
+  deadline (local time); a refusal shows next to it (`role="alert"`). Others never see it.
+- **Drafts**: drafts pushed from Context, newest first: the question, "From Context: <note>", Open (the Ask page
+  filled from the draft, showing "From Context: <note> (?d <key>)"; Send opens that draft) and Discard. Inbox and
+  Sent list no drafts. The Request page of a request with a source shows the same "From Context" line.
 - **Ask**: question, context, two or more options (title, pros and cons one per line, add and remove), the
   recommendation, deciders and consulted people from the peers and "me", the rule, an optional deadline (local time
-  of the clock's time zone) and what happens at it, with the note "Deciders who have not answered get one reminder
+  of the clock's time zone) and what happens at it, "Supersedes" (none, or a decided request this instance
+  asked, shown as "<question> (round N: <decided option>)"),
+  with the note "Deciders who have not answered get one reminder
   a day before the deadline (or halfway there, if sooner)." A refusal shows next to Send and the form stays filled in.
 - **Peers**: the own card with a Copy button (`verdict.js` writes the clipboard; the only script besides Blazor's),
   a box to paste a peer's card, and the peer list.
-- **Settings**: name, relay URL, the refused-message count and last reason.
+- **Settings**: name, relay URL, the refused-message count and last reason, and the refused pushed questions
+  (count since start and last fixed reason).
 
 ## Peer text
 

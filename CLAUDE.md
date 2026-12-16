@@ -75,6 +75,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   refusals, signed verdicts.
 - [Desktop app](docs/desktop.md): the Photino.Blazor app: data folder and its files, `VerdictApp`, inbound rules,
   pages, peer text, tests.
+- [Intake](docs/intake.md): questions pushed from Context: the `intake/` drop folder, the file format, how Context
+  writes a file, the scan and its refusals, drafts.
 - [Messages](docs/messages.md): the request, comment and update payloads, strict readers, decision records.
 - [Outputs](docs/outputs.md): output channels: the queue and retries, the config file, the ADR layout, numbering and
   git behaviour, the decision JSON, the Context drop folder and `!d` text, the signed webhook.

@@ -189,6 +189,21 @@ public sealed class WebhookChannelTests : IDisposable
         Assert.Equal(0, handler.Count);
     }
 
+    // Job 709 AC-11: the delivery id of round N >= 2 is "<id>@<N>".
+    [Fact]
+    public async Task TheDeliveryIdNamesTheRound()
+    {
+        FakeHttpHandler handler = new(_ => FakeHttpHandler.Status(HttpStatusCode.OK));
+        DecisionRecord record = Records.With(round: 2, supersedes: new DecisionRef("request-1", 1));
+
+        PublishResult result = await Channel(handler).PublishAsync(record, CancellationToken.None);
+
+        Assert.Equal(PublishOutcome.Published, result.Outcome);
+        RecordedRequest request = Assert.Single(handler.Requests);
+        Assert.Equal("request-1@2", request.Headers[WebhookChannel.DeliveryHeader]);
+        Assert.Equal(DecisionJson.Write(record), request.Body);
+    }
+
     [Fact]
     public async Task AnUnusableRequestIdFailsAndSendsNothing()
     {

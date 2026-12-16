@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Verdict.Core.Identity;
 using Verdict.Core.Messages;
 
@@ -143,6 +145,144 @@ public sealed class PayloadTests
         Refused(UpdateMessages.Error, () => UpdateMessages.Read(payload));
     }
 
+    // Job 709 AC-12: an update carries the round, the past rounds (without verdicts) and the deadline; a
+    // participant's copy takes the new round and the earlier decision, with no verdicts.
+    [Fact]
+    public void Update_NewRound_Applies()
+    {
+        DecisionRequest asker = Requests.Open(
+            clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve], Requests.Start.AddHours(1));
+        DecisionRequest copy = RequestMessages.Read(Requests.Asker, RequestMessages.Payload(asker), clock);
+        asker.GiveVerdict(Requests.Ann, "b", "cheaper");
+        copy = UpdateMessages.Read(UpdateMessages.Payload(asker, 1)).ApplyTo(copy, clock);
+        asker.Reopen(Requests.Start.AddMinutes(30), Requests.Start.AddDays(3));
+
+        byte[] payload = UpdateMessages.Payload(asker, 2);
+        using (JsonDocument document = JsonDocument.Parse(payload))
+        {
+            JsonElement past = Assert.Single(document.RootElement.GetProperty("pastRounds").EnumerateArray().ToList());
+            Assert.Equal(
+                ["round", "decidedOption", "decidedAt"], past.EnumerateObject().Select(property => property.Name));
+            Assert.Equal(2, document.RootElement.GetProperty("round").GetInt32());
+        }
+
+        UpdatePayload update = UpdateMessages.Read(payload);
+        DecisionRequest applied = update.ApplyTo(copy, clock);
+
+        Assert.Equal(2, applied.Round);
+        Assert.Equal(RequestStatus.Open, applied.Status);
+        Assert.Equal(Requests.Start.AddDays(3), applied.Deadline);
+        DecisionRound round = Assert.Single(applied.PastRounds);
+        Assert.Equal((1, "b"), (round.Round, round.DecidedOptionId));
+        Assert.Empty(round.Verdicts);
+        Assert.Empty(applied.Verdicts);
+        Assert.Null(applied.DecidedOption);
+    }
+
+    // Job 709 AC-12: an update for an older round than the copy holds is refused.
+    [Fact]
+    public void Update_OlderRound_Refused()
+    {
+        DecisionRequest asker = Requests.Open(clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve]);
+        byte[] roundOne = UpdateMessages.Payload(asker, 1);
+        asker.GiveVerdict(Requests.Ann, "b", null);
+        asker.Reopen(Requests.Start.AddMinutes(30), null);
+        DecisionRequest copy = RequestMessages.Read(
+            Requests.Asker, RequestMessages.Payload(Requests.Open(
+                clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve])), clock);
+        copy = UpdateMessages.Read(UpdateMessages.Payload(asker, 2)).ApplyTo(copy, clock);
+
+        DecisionException error = Assert.Throws<DecisionException>(
+            () => UpdateMessages.Read(roundOne).ApplyTo(copy, clock));
+
+        Assert.Equal("The update is for an older round.", error.Message);
+    }
+
+    // Job 709 AC-12: the update reader needs the round fields with the right shapes.
+    [Theory]
+    [InlineData("\"round\":1", "\"round\":0")]
+    [InlineData("\"round\":1", "\"round\":\"1\"")]
+    [InlineData(",\"round\":1", "")]
+    [InlineData(",\"pastRounds\":[]", "")]
+    [InlineData("\"pastRounds\":[]", "\"pastRounds\":[{\"round\":1}]")]
+    [InlineData(
+        "\"pastRounds\":[]",
+        "\"pastRounds\":[{\"round\":0,\"decidedOption\":\"a\",\"decidedAt\":\"2026-12-15T09:00:00Z\"}]")]
+    public void Update_Rounds_Refused(string valid, string broken)
+    {
+        DecisionRequest open = Requests.Open(clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve]);
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(open, 2));
+        Assert.Contains(valid, json, StringComparison.Ordinal);
+        byte[] payload = Encoding.UTF8.GetBytes(ReplaceFirst(json, valid, broken));
+
+        Refused(UpdateMessages.Error, () => UpdateMessages.Read(payload));
+    }
+
+    // Job 709 AC-12 (amended): "deadline" is always present, a time string or null; anything else is refused.
+    [Theory]
+    [InlineData(",\"deadline\":null", "")]
+    [InlineData("\"deadline\":null", "\"deadline\":5")]
+    [InlineData("\"deadline\":null", "\"deadline\":false")]
+    [InlineData("\"deadline\":null", "\"deadline\":{}")]
+    [InlineData("\"deadline\":null", "\"deadline\":[]")]
+    [InlineData("\"deadline\":null", "\"deadline\":\"tomorrow\"")]
+    [InlineData("\"deadline\":null", "\"deadline\":\"\"")]
+    [InlineData("\"deadline\":null", "\"deadline\":null,\"deadline\":null")]
+    public void Update_Deadline_Refused(string valid, string broken)
+    {
+        DecisionRequest open = Requests.Open(clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve]);
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(open, 2));
+        Assert.Contains(valid, json, StringComparison.Ordinal);
+        byte[] payload = Encoding.UTF8.GetBytes(ReplaceFirst(json, valid, broken));
+
+        Refused(UpdateMessages.Error, () => UpdateMessages.Read(payload));
+    }
+
+    // Job 709 AC-12 (amended): the update's deadline is written as the request payload's is, and replaces the
+    // copy's deadline also within the same round (a new time, or null for none).
+    [Fact]
+    public void Update_SameRound_ReplacesDeadline()
+    {
+        DateTimeOffset first = Requests.Start.AddDays(1);
+        DateTimeOffset later = Requests.Start.AddDays(2);
+        DecisionRequest asker = Requests.Open(
+            clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve], first);
+        DecisionRequest copy = RequestMessages.Read(Requests.Asker, RequestMessages.Payload(asker), clock);
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(asker, 2));
+        string written = DeadlineJson(first);
+        Assert.Contains(written, json, StringComparison.Ordinal);
+        Assert.Contains(written, Encoding.UTF8.GetString(RequestMessages.Payload(asker)), StringComparison.Ordinal);
+
+        string moved = ReplaceFirst(json, written, DeadlineJson(later));
+        DecisionRequest applied = UpdateMessages.Read(Encoding.UTF8.GetBytes(moved)).ApplyTo(copy, clock);
+        string removed = ReplaceFirst(json, written, "\"deadline\":null");
+        DecisionRequest cleared = UpdateMessages.Read(Encoding.UTF8.GetBytes(removed)).ApplyTo(applied, clock);
+
+        Assert.Equal((1, later), (applied.Round, applied.Deadline));
+        Assert.Equal((1, (DateTimeOffset?)null), (cleared.Round, cleared.Deadline));
+        Assert.Equal(first, copy.Deadline);
+    }
+
+    // Job 709 AC-12 (amended): a deadline that the update's escalation does not fit (escalated before it) is
+    // refused by FromRecord and leaves the copy unchanged.
+    [Fact]
+    public void Update_DeadlineAfterEscalation_Refused()
+    {
+        DecisionRequest asker = AskerDecided();
+        DecisionRequest copy = RequestMessages.Read(Requests.Asker, RequestMessages.Payload(Escalating()), clock);
+        string before = Requests.Snapshot(copy);
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(asker, 4));
+        string written = DeadlineJson(Requests.Start.AddHours(1));
+        Assert.Contains(written, json, StringComparison.Ordinal);
+        string later = ReplaceFirst(json, written, DeadlineJson(Requests.Start.AddHours(2)));
+        UpdatePayload update = UpdateMessages.Read(Encoding.UTF8.GetBytes(later));
+
+        DecisionException error = Assert.Throws<DecisionException>(() => update.ApplyTo(copy, clock));
+
+        Assert.Equal("The request record is not valid.", error.Message);
+        Assert.Equal(before, Requests.Snapshot(copy));
+    }
+
     // Job 708 AC-4: a record with escalation and an asker decision round-trips through JSON.
     [Fact]
     public void Record_EscalatedDecidedByAsker_RoundTrips()
@@ -265,6 +405,66 @@ public sealed class PayloadTests
         }
     }
 
+    // Job 711: a record carries its Context source ("contextSource": {"note","question"} or null) through the
+    // bytes and FromRecord; a bad source is refused; the request payload to peers never holds it.
+    [Theory]
+    [InlineData(RequestStatus.Draft)]
+    [InlineData(RequestStatus.Open)]
+    public void Record_ContextSource_RoundTrips(RequestStatus status)
+    {
+        DecisionRequest request = new("r1", Requests.Asker, clock);
+        request.SetQuestion("Which database?");
+        request.SetContextSource(new ContextSource("Projects/Queue.md", "q-12"));
+        request.SetOptions([new DecisionOption("a", "SQLite", [], []), new DecisionOption("b", "Postgres", [], [])]);
+        request.SetDeciders([Requests.Ann]);
+        if (status == RequestStatus.Open)
+        {
+            request.Open(Requests.Start);
+        }
+
+        RequestRecord record = request.ToRecord();
+        string json = Encoding.UTF8.GetString(RequestRecords.ToBytes(record));
+        RequestRecord reread = RequestRecords.FromBytes(RequestRecords.ToBytes(record));
+        DecisionRequest back = DecisionRequest.FromRecord(reread, clock);
+
+        Assert.Contains("\"contextSource\":{\"note\":\"Projects/Queue.md\",\"question\":\"q-12\"}", json,
+            StringComparison.Ordinal);
+        Assert.Equal("Projects/Queue.md", back.ContextSource?.Note);
+        Assert.Equal("q-12", back.ContextSource?.QuestionKey);
+        Assert.Equal(RequestRecords.ToBytes(record), RequestRecords.ToBytes(back.ToRecord()));
+        if (status == RequestStatus.Open)
+        {
+            string payload = Encoding.UTF8.GetString(RequestMessages.Payload(back));
+            Assert.DoesNotContain("contextSource", payload, StringComparison.Ordinal);
+            Assert.DoesNotContain("Projects/Queue.md", payload, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Record_WithoutSource_WritesNull_AndBadSourceRefused()
+    {
+        RequestRecord record = Requests.InStatus(clock, RequestStatus.Open).ToRecord();
+        string json = Encoding.UTF8.GetString(RequestRecords.ToBytes(record));
+        Assert.Contains("\"contextSource\":null", json, StringComparison.Ordinal);
+        Assert.Null(RequestRecords.FromBytes(Encoding.UTF8.GetBytes(json)).ContextSource);
+
+        foreach (string broken in new[]
+        {
+            "\"contextSource\":{\"note\":\"a.md\"}",
+            "\"contextSource\":{\"note\":\"a.md\",\"question\":\"q 1\"}",
+            "\"contextSource\":{\"note\":\"\",\"question\":\"q1\"}",
+            "\"contextSource\":{\"note\":\"a.md\",\"question\":\"q1\",\"x\":1}",
+            "\"contextSource\":\"a.md\"",
+        })
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(ReplaceFirst(json, "\"contextSource\":null", broken));
+            Refused(RequestRecords.Error, () => RequestRecords.FromBytes(bytes));
+        }
+
+        byte[] withoutSource = Encoding.UTF8.GetBytes(ReplaceFirst(json, ",\"contextSource\":null", ""));
+        Refused(RequestRecords.Error, () => RequestRecords.FromBytes(withoutSource));
+    }
+
     private DecisionRequest Escalating()
     {
         return Requests.Open(
@@ -278,6 +478,12 @@ public sealed class PayloadTests
         request.CheckDeadline(Requests.Start.AddHours(1));
         request.DecideAsAsker(Requests.Asker, "b");
         return request;
+    }
+
+    /// <summary>The update's "deadline" property as the writer gives it (a JSON-escaped round-trip time).</summary>
+    private static string DeadlineJson(DateTimeOffset deadline)
+    {
+        return "\"deadline\":" + JsonSerializer.Serialize(deadline.ToString("O", CultureInfo.InvariantCulture));
     }
 
     private static void Refused(string expected, Action read)

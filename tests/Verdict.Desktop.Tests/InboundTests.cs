@@ -146,7 +146,7 @@ public sealed class InboundTests : IDisposable
         string key = await trio.AskAsync();
         DecisionRequest request = Stored(trio.Net.FolderOf("Alice"));
         await SealAndPostAsync(
-            carolKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(request.Id, "o1", null));
+            carolKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(request.Id, 1, "o1", null));
 
         await ExpectDroppedAsync(trio.A, aliceKeys, null, key);
         Assert.Equal(RequestStatus.Open, trio.A.Find(key)!.Status);
@@ -158,7 +158,7 @@ public sealed class InboundTests : IDisposable
         string key = await trio.AskAsync();
         DecisionRequest request = Stored(trio.Net.FolderOf("Alice"));
         await SealAndPostAsync(
-            aliceKeys, bobKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(request.Id, "o1", null));
+            aliceKeys, bobKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(request.Id, 1, "o1", null));
 
         await ExpectDroppedAsync(trio.B, bobKeys, "The verdict is for a request this instance did not ask.", key);
     }
@@ -181,13 +181,37 @@ public sealed class InboundTests : IDisposable
         Assert.Equal("SQLite", Bob(key!).Answer);
         string id = trio.A.Find(key!)!.Id;
 
-        await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, "o2", null));
+        await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, 1, "o2", null));
         await ExpectDroppedAsync(trio.A, aliceKeys, VerdictApp.VerdictKnown, key);
-        await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, "o1", "First."));
+        await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, 1, "o1", "First."));
         await ExpectDroppedAsync(trio.A, aliceKeys, VerdictApp.VerdictKnown, key);
 
         Assert.Equal("SQLite", Bob(key!).Answer);
         Assert.Equal(RequestStatus.Open, trio.A.Find(key!)!.Status);
+    }
+
+    // Job 709 AC-12: after the asker reopens a request, a verdict for the earlier round (a late or replayed one) is
+    // dropped and counted as refused; the new round stays open.
+    [Fact]
+    public async Task Verdict_ForEarlierRound_Dropped()
+    {
+        AskDraft draft = trio.Draft();
+        draft.Rule = DecisionRule.SingleOwner;
+        (string? key, string? error) = trio.A.Send(draft);
+        Assert.Null(error);
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        Assert.Null(trio.B.GiveVerdict(key!, "o1", null));
+        await Network.PollAsync(trio.B, trio.A);
+        Assert.Equal(RequestStatus.Decided, trio.A.Find(key!)!.Status);
+        Assert.Null(trio.A.Reopen(key!, null));
+        await Network.PollAsync(trio.A);
+        string id = trio.A.Find(key!)!.Id;
+
+        await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, 1, "o2", null));
+        await ExpectDroppedAsync(trio.A, aliceKeys, SignedVerdicts.OtherRound, key);
+
+        Assert.Equal(RequestStatus.Open, trio.A.Find(key!)!.Status);
+        Assert.Equal(2, trio.A.Find(key!)!.Round);
     }
 
     [Fact]
