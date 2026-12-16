@@ -152,6 +152,11 @@ visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
   asked, shown as "<question> (round N: <decided option>)"),
   with the note "Deciders who have not answered get one reminder
   a day before the deadline (or halfway there, if sooner)." A refusal shows next to Send and the form stays filled in.
+  Opened with the key of a draft that is gone (sent or discarded; `FindDraft` finds only this instance's
+  drafts), it shows the status notice `DraftGone` ("This draft is gone: ...") above an empty form, with no error
+  and no "From Context" line. When the shown draft goes while the page is open, `Refresh` shows
+  `DraftGoneWhileOpen`, hides the "From Context" line and keeps what was typed; either way Send then starts a new
+  request without a Context source. The page's own send of the draft shows no notice.
 - **Peers**: the own card with a Copy button (`verdict.js` writes the clipboard; the only script besides Blazor's),
   "Your fingerprint" (also before a name is set), a box to paste a peer's card, and the peer list: each peer's
   name, its fingerprint (`<code class="fingerprint">`, monospace) and its status as text, "Verified" or
