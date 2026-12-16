@@ -162,7 +162,7 @@ public sealed class ReopenSupersedeTests : IDisposable
         Assert.Equal(new DecisionRef(id, 2), created.Record.Supersedes);
     }
 
-    // AC-14: when the chosen request is reopened before Send, Send is refused with the fixed text and sends nothing.
+    // AC-14, job 723 AC-10: when the chosen request is reopened before Send, Send is disabled with the fixed text.
     [Fact]
     public async Task AskPage_SupersededChanged_Refused()
     {
@@ -175,12 +175,11 @@ public sealed class ReopenSupersedeTests : IDisposable
         Assert.Null(trio.A.Reopen(decided, null));
         int outbox = new FileOutboxStore(trio.Net.FolderOf("Alice")).Items.Count;
 
-        cut.Find("button.send").Click();
-
         cut.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.SupersededChanged, cut.Find("p.error").TextContent), Wait.Limit);
+            () => Assert.Equal(VerdictApp.SupersededChanged, cut.Find("p.check").TextContent), Wait.Limit);
         Assert.Equal("The superseded decision has changed; choose it again.", VerdictApp.SupersededChanged);
-        Assert.Equal("alert", cut.Find("p.error").GetAttribute("role"));
+        Assert.Equal("status", cut.Find("p.check").GetAttribute("role"));
+        Assert.True(cut.Find("button.send").HasAttribute("disabled"));
         Assert.Single(trio.A.Sent);
         Assert.Equal(outbox, new FileOutboxStore(trio.Net.FolderOf("Alice")).Items.Count);
         Assert.Equal("Which cache?", cut.Find("input.question").GetAttribute("value"));
@@ -216,7 +215,7 @@ public sealed class ReopenSupersedeTests : IDisposable
         cut.Find("input.question").Change("Which cache?");
         cut.FindAll("input.option-title")[0].Change("Redis");
         cut.FindAll("input.option-title")[1].Change("Memcached");
-        cut.Find($"tr.person[data-id='{trio.B.OwnId}'] input.decider").Change(true);
+        cut.Find($"li.person[data-id='{trio.B.OwnId}'] input.role-decides").Change(true);
     }
 
     private StoredRequest Stored(string name)

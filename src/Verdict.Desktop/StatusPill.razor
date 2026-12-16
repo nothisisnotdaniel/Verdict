@@ -1,0 +1,9 @@
+@* A status pill (docs/desktop.md, "Look"): always its text, the colour from its kind's class. *@
+
+<span class="@Shown.PillClass(Value.Kind)">@Value.Text</span>
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public Pill Value { get; set; } = null!;
+}

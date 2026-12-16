@@ -31,13 +31,13 @@ public sealed class RelayStatusTests : IDisposable
         context.Services.AddSingleton(new StartResult(solo.App, null));
         IRenderedComponent<App> cut = context.Render<App>();
 
-        IElement button = cut.Find("nav button.relay-status");
+        IElement button = cut.Find(".sidebar-footer button.relay-status");
         Assert.Equal("No relay — set one in Settings", button.TextContent.Trim());
         button.Click();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("input.relay")), Wait.Limit);
         IElement current = Assert.Single(cut.FindAll("nav button[aria-current=page]"));
-        Assert.Equal("Settings", current.TextContent);
+        Assert.Equal("Settings", current.QuerySelector(".nav-label")!.TextContent);
         Assert.Equal("No relay — enter a URL above", cut.Find("p.relay-inline-status").TextContent.Trim());
         Assert.Equal(0, solo.Handler.Calls);
     }
