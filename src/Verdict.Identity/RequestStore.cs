@@ -137,36 +137,7 @@ public sealed class RequestStore
             writer.WriteStartArray("requests");
             foreach (StoredRequest request in requests)
             {
-                writer.WriteStartObject();
-                writer.WritePropertyName("record");
-                RequestRecords.Write(writer, request.Record);
-                StrictJson.WriteTime(writer, "at", request.At);
-                writer.WriteNumber("revision", request.Revision);
-                writer.WriteStartArray("commentIds");
-                foreach (CommentKey key in request.CommentIds)
-                {
-                    writer.WriteStartObject();
-                    writer.WriteString("author", key.Author.Value);
-                    writer.WriteString("commentId", key.CommentId);
-                    writer.WriteEndObject();
-                }
-
-                writer.WriteEndArray();
-                StrictJson.WriteStrings(writer, "answered", request.Answered.Select(id => id.Value));
-                StrictJson.WriteStringOrNull(writer, "ownVerdict", request.OwnVerdict);
-                writer.WriteStartArray("deliveries");
-                foreach (Delivery delivery in request.Deliveries)
-                {
-                    writer.WriteStartObject();
-                    writer.WriteString("participant", delivery.Participant.Value);
-                    writer.WriteString("outboxId", delivery.OutboxId);
-                    writer.WriteEndObject();
-                }
-
-                writer.WriteEndArray();
-                StrictJson.WriteTime(writer, "reminded", request.Reminded);
-                StrictJson.WriteTime(writer, "reopened", request.Reopened);
-                writer.WriteEndObject();
+                WriteEntry(writer, request);
             }
 
             writer.WriteEndArray();
@@ -186,6 +157,55 @@ public sealed class RequestStore
 
         file.Write(bytes);
         olderVersion = null;
+    }
+
+    /// <summary>The bytes <paramref name="request"/> takes in <c>requests.json</c>: its entry exactly as
+    /// <see cref="Save(IReadOnlyList{StoredRequest})"/> writes it, without the comma between entries or the wrapper
+    /// around the list (docs/desktop.md, the asker's share).</summary>
+    public static long EntryBytes(StoredRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            WriteEntry(writer, request);
+        }
+
+        return buffer.Length;
+    }
+
+    private static void WriteEntry(Utf8JsonWriter writer, StoredRequest request)
+    {
+        writer.WriteStartObject();
+        writer.WritePropertyName("record");
+        RequestRecords.Write(writer, request.Record);
+        StrictJson.WriteTime(writer, "at", request.At);
+        writer.WriteNumber("revision", request.Revision);
+        writer.WriteStartArray("commentIds");
+        foreach (CommentKey key in request.CommentIds)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("author", key.Author.Value);
+            writer.WriteString("commentId", key.CommentId);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        StrictJson.WriteStrings(writer, "answered", request.Answered.Select(id => id.Value));
+        StrictJson.WriteStringOrNull(writer, "ownVerdict", request.OwnVerdict);
+        writer.WriteStartArray("deliveries");
+        foreach (Delivery delivery in request.Deliveries)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("participant", delivery.Participant.Value);
+            writer.WriteString("outboxId", delivery.OutboxId);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        StrictJson.WriteTime(writer, "reminded", request.Reminded);
+        StrictJson.WriteTime(writer, "reopened", request.Reopened);
+        writer.WriteEndObject();
     }
 
     /// <summary>Copies the file as it is to <see cref="CopyFileName"/> of <paramref name="version"/>, unless that copy
