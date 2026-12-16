@@ -56,31 +56,24 @@ internal static class MailboxEndpoints
             return Results.Text("too large", statusCode: StatusCodes.Status413PayloadTooLarge);
         }
 
-        // The checks of docs/relay.md ("Quotas, retention and backup") in their order, from the declared length
-        // before the body is read; TryAdd checks them again under the store lock.
-        long size = Math.Max(1, declared ?? 1);
-        if (store.TotalBytes + size > options.MaxTotalBytes)
-        {
-            return StoreFull();
-        }
-
-        if (!store.IsClaimed(key) && store.UnclaimedBytes + size > options.UnclaimedMaxBytes)
-        {
-            return StoreFull();
-        }
-
+        // The checks of docs/relay.md ("Quotas, retention and backup") in their order, in one locked pass from the
+        // declared length before the body is read; TryAdd checks them again when storing.
         string sender = share.SenderOf(limiter.ClientOf(context));
-        if (store.SenderBytes(sender) + size > options.ClientMaxBytes)
-        {
-            return ClientFull();
-        }
-
         DateTimeOffset now = time.GetUtcNow();
         DateTimeOffset notBefore = now - options.Retention;
-        MailboxUsage usage = store.Usage(key, notBefore);
-        if (usage.Messages >= options.MailboxMaxMessages || usage.Bytes + size > options.MailboxMaxBytes)
+        AddRefusal early = store.Check(
+            key,
+            Math.Max(1, declared ?? 1),
+            sender,
+            notBefore,
+            options.MailboxMaxMessages,
+            options.MailboxMaxBytes,
+            options.MaxTotalBytes,
+            options.UnclaimedMaxBytes,
+            options.ClientMaxBytes);
+        if (early != AddRefusal.None)
         {
-            return MailboxFull();
+            return Refused(early);
         }
 
         IHttpMaxRequestBodySizeFeature? limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
@@ -112,13 +105,9 @@ internal static class MailboxEndpoints
             options.UnclaimedMaxBytes,
             options.ClientMaxBytes,
             out AddRefusal refusal);
-        return refusal switch
-        {
-            AddRefusal.StoreFull or AddRefusal.UnclaimedFull => StoreFull(),
-            AddRefusal.ClientFull => ClientFull(),
-            AddRefusal.MailboxFull => MailboxFull(),
-            _ => Results.Json(new PostResponse(stored!.Id), statusCode: StatusCodes.Status201Created),
-        };
+        return refusal == AddRefusal.None
+            ? Results.Json(new PostResponse(stored!.Id), statusCode: StatusCodes.Status201Created)
+            : Refused(refusal);
     }
 
     private static IResult List(
@@ -179,6 +168,18 @@ internal static class MailboxEndpoints
     private static IResult StoreFull()
     {
         return Results.Text("relay full", statusCode: StatusCodes.Status507InsufficientStorage);
+    }
+
+    /// <summary>The answer to a refused post: 507 for the relay or the unclaimed pool, 429 for the client or the
+    /// mailbox.</summary>
+    private static IResult Refused(AddRefusal refusal)
+    {
+        return refusal switch
+        {
+            AddRefusal.StoreFull or AddRefusal.UnclaimedFull => StoreFull(),
+            AddRefusal.ClientFull => ClientFull(),
+            _ => MailboxFull(),
+        };
     }
 
     /// <summary>The client's messages hold <c>ClientMaxBytes</c>.</summary>

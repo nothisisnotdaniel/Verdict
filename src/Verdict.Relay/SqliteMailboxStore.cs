@@ -113,6 +113,33 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         }
     }
 
+    public AddRefusal Check(
+        string mailbox,
+        long size,
+        string? sender,
+        DateTimeOffset notBefore,
+        int maxMessages,
+        long maxBytes,
+        long maxTotalBytes,
+        long maxUnclaimedBytes,
+        long maxClientBytes)
+    {
+        lock (gate)
+        {
+            return RefusalLocked(
+                mailbox,
+                size,
+                sender,
+                IsClaimedLocked(mailbox),
+                notBefore,
+                maxMessages,
+                maxBytes,
+                maxTotalBytes,
+                maxUnclaimedBytes,
+                maxClientBytes);
+        }
+    }
+
     public StoredMessage? TryAdd(
         string mailbox,
         byte[] blob,

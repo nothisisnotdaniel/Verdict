@@ -28,6 +28,19 @@ internal interface IMailboxStore
 
     public bool IsClaimed(string mailbox);
 
+    /// <summary>The first limit a blob of <paramref name="size"/> bytes would break, checked as in
+    /// <see cref="TryAdd"/> in one pass under the store lock, without storing anything.</summary>
+    public AddRefusal Check(
+        string mailbox,
+        long size,
+        string? sender,
+        DateTimeOffset notBefore,
+        int maxMessages,
+        long maxBytes,
+        long maxTotalBytes,
+        long maxUnclaimedBytes,
+        long maxClientBytes);
+
     /// <summary>Stores the blob unless a limit refuses it, checked in this order under the store lock: the store
     /// would hold more than <paramref name="maxTotalBytes"/>, the unclaimed mailboxes (for an unclaimed mailbox) more
     /// than <paramref name="maxUnclaimedBytes"/>, the sender (when not null) more than
