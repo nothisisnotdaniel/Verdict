@@ -156,9 +156,8 @@ become Context tags, links or references when Context imports it.
 
 `WebhookSignature.Sign(secret, timestamp, body)` makes the signature and `Verify(secret, timestamp, body, signature)`
 checks it in constant time; the secret is the UTF-8 bytes of the trimmed secret file text. The signature alone
-does not expire, so receivers must also check freshness: `Verify(secret, timestamp, body, signature, now, maxAge)`
-is false when the timestamp is more than `maxAge` (for example 5 minutes) before or after `now`, and receivers
-deduplicate by `X-Verdict-Delivery` within that window.
+does not expire: receivers should also refuse an `X-Verdict-Timestamp` far from their own clock (for example more
+than 5 minutes) and deduplicate by `X-Verdict-Delivery`; Verdict itself has no receiver-side replay window.
 
 Before sending, on every attempt:
 
@@ -166,11 +165,12 @@ Before sending, on every attempt:
 2. The secret file is opened once (on macOS and Linux with `O_NONBLOCK`, so a FIFO or device cannot hold the open);
    its kind, mode and size are checked on that handle, never by path first. A symbolic link at the path is followed
    (the path is the user's own config); the checks apply to the file it leads to. Missing, unreadable or not a
-   regular file (a folder, FIFO or device) or invalid UTF-8: `RetryLater` "The webhook secret file cannot be read.". On macOS
-   and Linux, read or write access for group or others: `RetryLater` "The webhook secret file can be read by other
-   users.". Over 4 KB, or trimmed text under 32 characters: `RetryLater` "The webhook secret is too short or too
-   long.". Nothing is sent in these cases. Create it with, for example, `openssl rand -hex 32 > webhook.secret` and
-   `chmod 600 webhook.secret`. The secret's bytes are cleared from memory after signing.
+   regular file (a folder, FIFO or device) or invalid UTF-8: `RetryLater` "The webhook secret file cannot be
+   read.". On macOS and Linux, read or write access for group or others: `RetryLater` "The webhook secret file
+   can be read by other users.". Over 4 KB, or trimmed text under 32 characters: `RetryLater` "The webhook secret is
+   too short or too long.". Nothing is sent in these cases. Create it with, for example,
+   `openssl rand -hex 32 > webhook.secret` and `chmod 600 webhook.secret`. The secret's bytes are cleared from
+   memory after signing.
 
 Results (each text is fixed and names the status class only; the URL, the response body and the secret never appear
 in a result or exception; the response body is never read):

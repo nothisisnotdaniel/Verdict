@@ -21,33 +21,6 @@ public sealed class WebhookSignatureTests
         Assert.Equal("sha256=" + KnownVector, signature);
     }
 
-    [Theory]
-    [InlineData(0, true)]
-    [InlineData(300, true)]
-    [InlineData(-300, true)]
-    [InlineData(301, false)]
-    [InlineData(-301, false)]
-    [InlineData(long.MaxValue / 2, false)]
-    public void VerifyWithATimeRefusesAStaleOrFutureTimestamp(long nowMinusStamp, bool expected)
-    {
-        long stamp = 1765789200;
-        string signature = WebhookSignature.Sign(Secret, stamp, Body);
-        long nowSeconds = Math.Clamp(stamp + nowMinusStamp, 0, 253402300799);
-        DateTimeOffset now = DateTimeOffset.FromUnixTimeSeconds(nowSeconds);
-
-        Assert.Equal(expected,
-            WebhookSignature.Verify(Secret, stamp, Body, signature, now, TimeSpan.FromMinutes(5)));
-    }
-
-    [Fact]
-    public void VerifyWithATimeStillRefusesAWrongSignature()
-    {
-        string signature = WebhookSignature.Sign(Secret, 1765789200, Body);
-        DateTimeOffset now = DateTimeOffset.FromUnixTimeSeconds(1765789200);
-
-        Assert.False(WebhookSignature.Verify(Secret, 1765789201, Body, signature, now, TimeSpan.FromMinutes(5)));
-    }
-
     [Fact]
     public void VerifyAcceptsExactlyTheSignature()
     {
