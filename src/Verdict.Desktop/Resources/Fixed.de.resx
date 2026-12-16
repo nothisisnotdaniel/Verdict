@@ -249,4 +249,7 @@
   <data name="Your verdict is sent; the proposer has not taken it yet." xml:space="preserve">
     <value>Ihr Votum ist gesendet; die vorschlagende Person hat es noch nicht übernommen.</value>
   </data>
+  <data name="The proposer has no room left here for more requests." xml:space="preserve">
+    <value>Die vorschlagende Person hat hier keinen Platz mehr für weitere Anfragen.</value>
+  </data>
 </root>

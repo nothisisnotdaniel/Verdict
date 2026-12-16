@@ -3,6 +3,7 @@ using Verdict.Core.Identity;
 using Verdict.Core.Messages;
 using Verdict.Core.Relay;
 using Verdict.Core.Tests.Identity;
+using Verdict.Core.Tests.Relay;
 using Verdict.Identity;
 
 namespace Verdict.Desktop.Tests;
@@ -584,6 +585,295 @@ public sealed class InboundCapTests : IDisposable
         Assert.Equal(refusedBefore + 1, alice.RefusedCount);
         Assert.Equal(VerdictApp.StoreFull, alice.LastRefusal);
         Assert.Equal("The request file has no room for received messages.", VerdictApp.StoreFull);
+        Assert.Equal(before, File.ReadAllBytes(file));
+        Assert.False(File.Exists(file + ".new"));
+        Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
+    }
+
+    private InstanceKeys Keys(string name)
+    {
+        return new KeyStore(Instances.Curve, new FixedRandomSource(99)).LoadOrCreate(net.FolderOf(name));
+    }
+}
+
+/// <summary>Job 738: each asker's share of <c>requests.json</c> (<see cref="VerdictAppOptions.InboundBytesPerAsker"/>).
+/// Alice decides; Bob and Carol ask. Each test measures Bob's share from Alice's file and reopens Alice with a share
+/// limit set from it, so no test writes more than a few requests. The limit leaves half a request of room, so a
+/// further request never fits.</summary>
+public sealed class InboundShareTests : IDisposable
+{
+    private readonly Network net = new();
+    private readonly VerdictApp bob;
+    private readonly VerdictApp carol;
+    private VerdictApp alice;
+
+    public InboundShareTests()
+    {
+        alice = net.Open("Alice", 1);
+        bob = net.Open("Bob", 2);
+        carol = net.Open("Carol", 3);
+        Network.Introduce(alice, bob, carol);
+    }
+
+    public void Dispose()
+    {
+        net.Dispose();
+    }
+
+    // AC-9: the text is fixed and holds no peer text.
+    [Fact]
+    public void AskerShareFull_FixedText()
+    {
+        Assert.Equal("The proposer has no room left here for more requests.", VerdictApp.AskerShareFull);
+        using HttpClient http = new();
+        Assert.Equal(8L * 1024 * 1024, new VerdictAppOptions
+        {
+            Folder = "x",
+            Time = net.Clock,
+            Random = new FixedRandomSource(1),
+            Nonces = new FakeNonceSource(),
+            Curve = Instances.Curve,
+            Http = http,
+        }.InboundBytesPerAsker);
+    }
+
+    // AC-1, AC-2, AC-4: Bob's request that would grow his share past the limit is dropped (file unchanged, deleted
+    // from the relay, counted); a second poll takes nothing; Carol's request is still taken.
+    [Fact]
+    public async Task Request_OverShare_DroppedOtherAskerTaken()
+    {
+        await AskAsync(bob, alice);
+        await AskAsync(bob, alice);
+        ReopenAlice(new InboundCaps { BytesPerAsker = ShareOf(bob) + (SmallestEntry() / 2) });
+
+        await ExpectShareFullAsync(() => SendAsync(bob));
+
+        Assert.Equal(2, alice.Inbox.Count);
+        await alice.PollOnceAsync(CancellationToken.None);
+        Assert.Equal(2, alice.Inbox.Count);
+        Assert.Equal(1, alice.RefusedCount);
+
+        await AskAsync(carol, alice);
+
+        Assert.Equal(3, alice.Inbox.Count);
+        Assert.Contains(alice.Inbox, view => view.AskerName == "Carol");
+        Assert.Equal(1, alice.RefusedCount);
+    }
+
+    // AC-3: Bob fills his share, then both his requests are decided (the closing updates are taken, even when they
+    // grow the share past the limit); with no open request from Bob, below the open cap, his next request is still
+    // dropped: closed requests keep their share.
+    [Fact]
+    public async Task Request_AfterAllClosed_StillDropped()
+    {
+        string first = await AskAsync(bob, alice);
+        string second = await AskAsync(bob, alice);
+        ReopenAlice(new InboundCaps { BytesPerAsker = ShareOf(bob) + (SmallestEntry() / 2) });
+
+        Assert.Null(alice.GiveVerdict(first, "o1", null));
+        Assert.Null(alice.GiveVerdict(second, "o2", null));
+        await Network.PollAsync(alice, bob, alice);
+        Assert.Equal(RequestStatus.Decided, alice.Find(first)!.Status);
+        Assert.Equal(RequestStatus.Decided, alice.Find(second)!.Status);
+        Assert.Equal(0, alice.RefusedCount);
+        Assert.DoesNotContain(alice.Inbox, view => view.Status == RequestStatus.Open);
+
+        await ExpectShareFullAsync(() => SendAsync(bob));
+        Assert.Equal(2, alice.Inbox.Count);
+    }
+
+    // AC-5 (closing): with Bob already over his share (limit below his bytes), his update deciding an open request is
+    // taken and saved: a peer over its share can still close its requests. With the byte budget below the change,
+    // the same kind of closing update is dropped with StoreFull.
+    [Fact]
+    public async Task Update_ClosingOverShare_Taken()
+    {
+        string key = await AskAsync(bob, alice);
+        string other = await AskAsync(bob, alice);
+        ReopenAlice(new InboundCaps { BytesPerAsker = ShareOf(bob) - 1 });
+
+        Assert.Null(alice.GiveVerdict(key, "o1", null));
+        await Network.PollAsync(alice, bob, alice);
+
+        Assert.Equal(RequestStatus.Decided, alice.Find(key)!.Status);
+        Assert.Equal(0, alice.RefusedCount);
+        Assert.Equal(RequestStatus.Decided, new RequestStore(net.FolderOf("Alice")).Load()
+            .Single(stored => stored.Record.Id == alice.Find(key)!.Id).Record.Status);
+
+        string file = Path.Combine(net.FolderOf("Alice"), RequestStore.FileName);
+        // Another random seed, so Alice's new outbox ids do not repeat those of her first verdict.
+        alice = net.Reopen(
+            alice, 5, new InboundCaps { BytesPerAsker = ShareOf(bob) - 1, StoreBytes = new FileInfo(file).Length });
+        Assert.Null(alice.GiveVerdict(other, "o1", null));
+        await Network.PollAsync(alice, bob);
+        byte[] before = File.ReadAllBytes(file);
+
+        await alice.PollOnceAsync(CancellationToken.None);
+
+        Assert.Equal(1, alice.RefusedCount);
+        Assert.Equal(VerdictApp.StoreFull, alice.LastRefusal);
+        Assert.Equal(before, File.ReadAllBytes(file));
+        Assert.Equal(RequestStatus.Open, alice.Find(other)!.Status);
+        Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
+    }
+
+    // AC-5 (growing): Bob's update that adds a comment and would grow his share past the limit is dropped.
+    [Fact]
+    public async Task Update_GrowingOverShare_Dropped()
+    {
+        string key = await AskAsync(bob, alice);
+        ReopenAlice(new InboundCaps { BytesPerAsker = ShareOf(bob) + 10 });
+        Assert.Null(bob.Comment(key, "One more thing to weigh."));
+
+        await ExpectShareFullAsync(() => Network.PollAsync(bob));
+
+        Assert.Equal(0, alice.Find(key)!.Revision);
+        Assert.Empty(alice.Find(key)!.Comments);
+    }
+
+    // AC-5 (not growing): with Bob over his share, an update from him that leaves the entry's size as it is (a newer
+    // revision of the same request) is taken.
+    [Fact]
+    public async Task Update_NotGrowingOverShare_Taken()
+    {
+        string key = await AskAsync(bob, alice);
+        ReopenAlice(new InboundCaps { BytesPerAsker = ShareOf(bob) - 1 });
+        StoredRequest stored = Assert.Single(new RequestStore(net.FolderOf("Alice")).Load());
+        DecisionRequest request = DecisionRequest.FromRecord(stored.Record, net.Clock);
+
+        await PostAsync(Keys("Bob"), UpdateMessages.Kind, UpdateMessages.Payload(request, 1));
+        await alice.PollOnceAsync(CancellationToken.None);
+
+        Assert.Equal(0, alice.RefusedCount);
+        Assert.Equal(1, alice.Find(key)!.Revision);
+        Assert.Equal(RequestStatus.Open, alice.Find(key)!.Status);
+        Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
+    }
+
+    // AC-5 (reminder): a reminder that would grow Bob's share past the limit (it stores when it came) is dropped.
+    [Fact]
+    public async Task Reminder_OverShare_Dropped()
+    {
+        string key = await AskAsync(bob, alice);
+        ReopenAlice(new InboundCaps { BytesPerAsker = ShareOf(bob) });
+
+        await ExpectShareFullAsync(() => PostAsync(
+            Keys("Bob"), ReminderMessages.Kind, ReminderMessages.Payload(alice.Find(key)!.Id)));
+
+        Assert.Null(new RequestStore(net.FolderOf("Alice")).Load()[0].Reminded);
+    }
+
+    // AC-6: Alice's own requests never count toward a share, and comments and verdicts on them are not checked
+    // against it (a share limit of 1 byte).
+    [Fact]
+    public async Task OwnRequests_NotCounted_CommentAndVerdictTaken()
+    {
+        ReopenAlice(new InboundCaps { BytesPerAsker = 1 });
+        string first = await AskAsync(alice, bob);
+        string second = await AskAsync(alice, bob);
+
+        Assert.Null(bob.Comment(first, "Fine by me."));
+        Assert.Null(bob.GiveVerdict(second, "o1", null));
+        await Network.PollAsync(bob, alice);
+
+        Assert.Equal(0, alice.RefusedCount);
+        Assert.Single(alice.Find(first)!.Comments);
+        Assert.Equal(RequestStatus.Decided, alice.Find(second)!.Status);
+    }
+
+    // AC-7: with both the share and the store budget exceeded the text is the share's; the open caps are checked
+    // before the share and keep their texts.
+    [Fact]
+    public async Task Request_ShareAndBudget_ShareTextOpenCapsFirst()
+    {
+        await AskAsync(bob, alice);
+        long share = ShareOf(bob);
+        long size = new FileInfo(Path.Combine(net.FolderOf("Alice"), RequestStore.FileName)).Length;
+        ReopenAlice(new InboundCaps { BytesPerAsker = share + (SmallestEntry() / 2), StoreBytes = size });
+
+        await ExpectShareFullAsync(() => SendAsync(bob));
+
+        ReopenAlice(new InboundCaps { BytesPerAsker = share, OpenPerAsker = 1 });
+        await SendAsync(bob);
+        await alice.PollOnceAsync(CancellationToken.None);
+        Assert.Equal(VerdictApp.AskerFull, alice.LastRefusal);
+
+        ReopenAlice(new InboundCaps { BytesPerAsker = share, OpenTotal = 1 });
+        await SendAsync(bob);
+        await alice.PollOnceAsync(CancellationToken.None);
+        Assert.Equal(VerdictApp.InboxFull, alice.LastRefusal);
+        Assert.Single(alice.Inbox);
+    }
+
+    /// <summary><paramref name="asker"/> asks <paramref name="decider"/> (single owner) and both poll once.</summary>
+    private static async Task<string> AskAsync(VerdictApp asker, VerdictApp decider)
+    {
+        (string? key, string? error) = asker.Send(Draft(decider));
+        Assert.Null(error);
+        await Network.PollAsync(asker, decider);
+        return key!;
+    }
+
+    /// <summary><paramref name="asker"/> sends Alice a request and polls, so it waits on the relay for Alice.</summary>
+    private async Task SendAsync(VerdictApp asker)
+    {
+        Assert.Null(asker.Send(Draft(alice)).Error);
+        await Network.PollAsync(asker);
+    }
+
+    private static ProposeDraft Draft(VerdictApp decider)
+    {
+        ProposeDraft draft = new() { Question = "Which database?", Rule = DecisionRule.SingleOwner };
+        draft.Options[0].Title = "SQLite";
+        draft.Options[1].Title = "Postgres";
+        draft.Deciders.Add(decider.OwnId);
+        return draft;
+    }
+
+    /// <summary>The share of <paramref name="asker"/> in Alice's saved file.</summary>
+    private long ShareOf(VerdictApp asker)
+    {
+        return new RequestStore(net.FolderOf("Alice")).Load()
+            .Where(stored => stored.Record.Asker.Value == asker.OwnId)
+            .Sum(RequestStore.EntryBytes);
+    }
+
+    /// <summary>The size of the smallest entry in Alice's file (one request as received); a limit that leaves half
+    /// of it free has no room for another request but some for small growth.</summary>
+    private long SmallestEntry()
+    {
+        long smallest = new RequestStore(net.FolderOf("Alice")).Load().Min(RequestStore.EntryBytes);
+        Assert.True(smallest > 200);
+        return smallest;
+    }
+
+    private void ReopenAlice(InboundCaps caps)
+    {
+        alice = net.Reopen(alice, 1, caps);
+    }
+
+    private async Task PostAsync(InstanceKeys from, string kind, byte[] payload)
+    {
+        InstanceKeys to = Keys("Alice");
+        byte[] blob = Instances.Envelope.Seal(from, to.Identity("x"), kind, payload, new FixedRandomSource(41));
+        RelayPostResult result = await net.ClientFor(from).PostAsync(to.SigningKey, blob, CancellationToken.None);
+        Assert.NotNull(result.MessageId);
+    }
+
+    /// <summary>Runs <paramref name="deliver"/> (which puts one message for Alice on the relay), then one poll of
+    /// Alice: the message is dropped with <see cref="VerdictApp.AskerShareFull"/>, the file is byte-for-byte unchanged
+    /// and nothing is left on the relay.</summary>
+    private async Task ExpectShareFullAsync(Func<Task> deliver)
+    {
+        string file = Path.Combine(net.FolderOf("Alice"), RequestStore.FileName);
+        byte[] before = File.ReadAllBytes(file);
+        int refusedBefore = alice.RefusedCount;
+
+        await deliver();
+        await alice.PollOnceAsync(CancellationToken.None);
+
+        Assert.Equal(refusedBefore + 1, alice.RefusedCount);
+        Assert.Equal(VerdictApp.AskerShareFull, alice.LastRefusal);
         Assert.Equal(before, File.ReadAllBytes(file));
         Assert.False(File.Exists(file + ".new"));
         Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));

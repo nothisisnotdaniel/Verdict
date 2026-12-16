@@ -56,6 +56,12 @@ internal sealed class VerdictAppOptions
     /// <summary>The system's culture: the language <c>system</c> follows it (docs/desktop.md, "Language"). Tests pin
     /// it, so their results do not depend on the machine.</summary>
     public CultureInfo SystemCulture { get; init; } = CultureInfo.CurrentUICulture;
+
+    /// <summary>The bytes the stored requests one asker proposed may take in <c>requests.json</c>, open or closed
+    /// (8 MiB); a received request, update or reminder that would make that share larger than this, and larger than
+    /// it was, is dropped (<see cref="VerdictApp.AskerShareFull"/>), so one peer cannot fill the inbound budget for
+    /// every other one.</summary>
+    public long InboundBytesPerAsker { get; init; } = 8L * 1024 * 1024;
 }
 
 /// <summary>
@@ -103,6 +109,7 @@ internal sealed partial class VerdictApp : IDisposable
     public const string AskerFull = "The proposer has too many open requests here.";
     public const string InboxFull = "Too many open requests are waiting here.";
     public const string StoreFull = "The request file has no room for received messages.";
+    public const string AskerShareFull = "The proposer has no room left here for more requests.";
 
     /// <summary>The name used for the own key in the peer book until the user sets one.</summary>
     private const string UnsetName = "Verdict";
@@ -125,6 +132,7 @@ internal sealed partial class VerdictApp : IDisposable
     private readonly int inboundOpenPerAsker;
     private readonly int inboundOpenTotal;
     private readonly long inboundStoreBytes;
+    private readonly long inboundBytesPerAsker;
     private readonly Envelope envelope;
     private readonly InstanceKeys keys;
     private readonly ParticipantId own;
@@ -171,6 +179,7 @@ internal sealed partial class VerdictApp : IDisposable
         inboundOpenPerAsker = options.InboundOpenPerAsker;
         inboundOpenTotal = options.InboundOpenTotal;
         inboundStoreBytes = options.InboundStoreBytes;
+        inboundBytesPerAsker = options.InboundBytesPerAsker;
         envelope = new Envelope(options.Curve);
         keys = new KeyStore(options.Curve, options.Random).LoadOrCreate(options.Folder);
         own = ParticipantId.FromSigningKey(keys.SigningKey);
@@ -994,8 +1003,9 @@ internal sealed partial class VerdictApp : IDisposable
     /// <summary>Takes one fetched blob (<see cref="MessageInbox"/>). Every blob that does not open, is refused or
     /// replays a known one is dropped: it changes nothing, is never answered, counts in <see cref="RefusedCount"/>
     /// and returns true, so the poller deletes it. So is a new request over the open caps (<see cref="AskerFull"/>,
-    /// <see cref="InboxFull"/>) and any change that would make the request file larger than the inbound byte budget
-    /// (<see cref="StoreFull"/>, nothing written). The one exception is an identical repeat of a verdict already
+    /// <see cref="InboxFull"/>), a request, update or reminder that would grow its asker's share past the limit
+    /// (<see cref="AskerShareFull"/>) and any change that would make the request file larger than the inbound byte
+    /// budget (<see cref="StoreFull"/>, nothing written). The one exception is an identical repeat of a verdict already
     /// held (same decider, current round, same option, any reason): it is dropped the same way but not counted.
     /// False only when a change could not be saved (it stays on the relay).</summary>
     public bool Receive(RelayMessage message)
@@ -1377,6 +1387,11 @@ internal sealed partial class VerdictApp : IDisposable
             Reminded = null,
             Reopened = null,
         };
+        if (ShareOf(sender) + RequestStore.EntryBytes(added) > inboundBytesPerAsker)
+        {
+            return AskerShareFull;
+        }
+
         CommitOrThrow([.. requests, added], [], inboundStoreBytes);
         return null;
     }
@@ -1399,6 +1414,19 @@ internal sealed partial class VerdictApp : IDisposable
         // A new round: the verdict of the earlier round counts no more (nor its reminder, see With).
         string? ownVerdict = next.Round > stored.Record.Round ? null : stored.OwnVerdict;
         StoredRequest replaced = With(stored, next.ToRecord(), update.Revision, update.Answered, ownVerdict);
+        // An update that closes the open request (decided, undecided or withdrawn in the same round) is never refused
+        // by the share, so a peer at its share can always close its requests (each one once per round; reopening is
+        // checked). It still counts toward the share and stays under the inbound byte budget. A closing update usually
+        // grows the entry (status, decision, time), so without this a peer over its share could not close its requests
+        // (job 738, AC-5's purpose); the overshoot is at most one closing update per open request.
+        bool closing = stored.Record.Status == RequestStatus.Open
+            && next.Status != RequestStatus.Open
+            && next.Round == stored.Record.Round;
+        if (!closing && OverShare(sender, stored, replaced))
+        {
+            return AskerShareFull;
+        }
+
         CommitOrThrow(Replace(stored, replaced), [], inboundStoreBytes);
         return null;
     }
@@ -1510,8 +1538,40 @@ internal sealed partial class VerdictApp : IDisposable
             return ReminderTaken;
         }
 
-        CommitOrThrow(Replace(stored, WithReminded(stored, time.GetUtcNow())), [], inboundStoreBytes);
+        StoredRequest reminded = WithReminded(stored, time.GetUtcNow());
+        if (OverShare(sender, stored, reminded))
+        {
+            return AskerShareFull;
+        }
+
+        CommitOrThrow(Replace(stored, reminded), [], inboundStoreBytes);
         return null;
+    }
+
+    /// <summary>The asker's share: the saved bytes of every stored request <paramref name="asker"/> proposed, open
+    /// or closed (<see cref="RequestStore.EntryBytes"/>); 0 for this instance, whose requests never count.</summary>
+    private long ShareOf(ParticipantId asker)
+    {
+        if (asker == own)
+        {
+            return 0;
+        }
+
+        return requests.Where(stored => stored.Record.Asker == asker).Sum(RequestStore.EntryBytes);
+    }
+
+    /// <summary>True when replacing <paramref name="old"/> (a request of <paramref name="asker"/>) by
+    /// <paramref name="next"/> makes the asker's share larger than the limit and larger than it was; a change that
+    /// does not grow the share is taken even over the limit.</summary>
+    private bool OverShare(ParticipantId asker, StoredRequest old, StoredRequest next)
+    {
+        if (asker == own)
+        {
+            return false;
+        }
+
+        long growth = RequestStore.EntryBytes(next) - RequestStore.EntryBytes(old);
+        return growth > 0 && ShareOf(asker) + growth > inboundBytesPerAsker;
     }
 
     /// <summary>Seals one reminder per decider of the asker's open request who has no verdict and is not this
