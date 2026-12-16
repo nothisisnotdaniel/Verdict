@@ -1,10 +1,10 @@
-@* The own peer card and fingerprint with a copy button, a box to paste a peer's card, and the peer list with each
-   peer's fingerprint, its Verified status and the compare step (docs/desktop.md). *@
+@* Three card sections: the own peer card and fingerprint with a copy button, a box to paste a peer's card, and the
+   peer list with each peer's fingerprint, its Verified status and the compare step (docs/desktop.md). *@
 @inherits LiveComponent
 @inject IJSRuntime JS
 
-<h1>Peers</h1>
-<section class="own-card">
+<h1 class="page-title">Peers</h1>
+<section class="own-card card-section">
     <h2>Your card</h2>
     @if (card is null)
     {
@@ -13,7 +13,7 @@
     else
     {
         <textarea class="card" readonly>@card</textarea>
-        <button class="copy" @onclick="CopyAsync">Copy</button>
+        <button class="copy btn" @onclick="CopyAsync">Copy</button>
         @if (copied is not null)
         {
             <span class="note" role="status">@copied</span>
@@ -22,52 +22,59 @@
     <h2>Your fingerprint</h2>
     <code class="fingerprint own-fingerprint">@ownFingerprint</code>
 </section>
-<section class="add-peer">
+<section class="add-peer card-section">
     <h2>Add a peer</h2>
     <textarea class="paste" placeholder="Paste a peer's card" @bind="pasted"></textarea>
-    <button class="add" @onclick="Add">Add</button>
+    <button class="add btn btn-primary" @onclick="Add">Add</button>
     @if (message is not null)
     {
         <p class="error" role="alert">@message</p>
     }
 </section>
-@if (verifyMessage is not null)
-{
-    <p class="error verify-error" role="alert">@verifyMessage</p>
-}
-<ul class="peers">
-    @foreach (PeerView peer in peers)
+<section class="peer-list card-section">
+    <h2>Your peers</h2>
+    @if (verifyMessage is not null)
     {
-        <li class="peer" data-id="@peer.Id">
-            <span class="name line" title="@SafeText.OneLine(peer.Name)">@SafeText.OneLine(peer.Name)</span><VerifiedMark Verified="@peer.Verified" />
-            <code class="fingerprint">@peer.Fingerprint</code>
-            <span class="verification@(peer.Verified ? " is-verified" : "")">@(peer.Verified ? "Verified" : "Unverified")</span>
-            @if (peer.Verified)
-            {
-                <button class="unverify" @onclick="() => SetVerified(peer.Id, false)">Remove verification</button>
-            }
-            else if (comparing != peer.Id)
-            {
-                <button class="verify" @onclick="() => Compare(peer.Id)">Verify</button>
-            }
-            @if (comparing == peer.Id && !peer.Verified)
-            {
-                <div class="compare">
-                    <div class="side">
-                        <h3>Your fingerprint</h3>
-                        <code class="fingerprint">@ownFingerprint</code>
-                    </div>
-                    <div class="side">
-                        <h3 class="line" title="@SafeText.OneLine(peer.Name)">@SafeText.OneLine(peer.Name)'s fingerprint</h3>
-                        <code class="fingerprint">@peer.Fingerprint</code>
-                    </div>
-                    <button class="confirm" @onclick="() => SetVerified(peer.Id, true)">They match: mark verified</button>
-                    <button class="cancel" @onclick="Cancel">Cancel</button>
-                </div>
-            }
-        </li>
+        <p class="error verify-error" role="alert">@verifyMessage</p>
     }
-</ul>
+    @if (peers.Count == 0)
+    {
+        <EmptyState IconName="peers" Text="No peers yet. Paste a peer's card above to add one." />
+    }
+    <ul class="peers">
+        @foreach (PeerView peer in peers)
+        {
+            <li class="peer" data-id="@peer.Id">
+                <span class="name line" title="@SafeText.OneLine(peer.Name)">@SafeText.OneLine(peer.Name)</span><VerifiedMark Verified="@peer.Verified" />
+                <code class="fingerprint">@peer.Fingerprint</code>
+                <span class="verification@(peer.Verified ? " is-verified" : "")">@(peer.Verified ? "Verified" : "Unverified")</span>
+                @if (peer.Verified)
+                {
+                    <button class="unverify btn" @onclick="() => SetVerified(peer.Id, false)">Remove verification</button>
+                }
+                else if (comparing != peer.Id)
+                {
+                    <button class="verify btn" @onclick="() => Compare(peer.Id)">Verify</button>
+                }
+                @if (comparing == peer.Id && !peer.Verified)
+                {
+                    <div class="compare">
+                        <div class="side">
+                            <h3>Your fingerprint</h3>
+                            <code class="fingerprint">@ownFingerprint</code>
+                        </div>
+                        <div class="side">
+                            <h3 class="line" title="@SafeText.OneLine(peer.Name)">@SafeText.OneLine(peer.Name)'s fingerprint</h3>
+                            <code class="fingerprint">@peer.Fingerprint</code>
+                        </div>
+                        <button class="confirm btn btn-primary" @onclick="() => SetVerified(peer.Id, true)">They match: mark verified</button>
+                        <button class="cancel btn" @onclick="Cancel">Cancel</button>
+                    </div>
+                }
+            </li>
+        }
+    </ul>
+</section>
 
 @code {
     private string? card;

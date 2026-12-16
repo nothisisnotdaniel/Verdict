@@ -74,8 +74,8 @@ public sealed class SafeTextTests : IDisposable
         Assert.Equal("<script>alert(1)</script>�", cut.Find("h1.question").TextContent);
         Assert.Equal("<b>bold</b>�\nnext", cut.Find("p.context").TextContent);
         Assert.Equal("Asked by <b>Eve</b>�", cut.Find("p.asker").TextContent);
-        Assert.StartsWith("<i>One</i>�", cut.Find("li.option h2").TextContent, StringComparison.Ordinal);
-        Assert.Equal("<u>pro</u>�", cut.Find("li.option .pros li").TextContent);
+        Assert.StartsWith("<i>One</i>�", cut.Find("div.option h2").TextContent, StringComparison.Ordinal);
+        Assert.Equal("<u>pro</u>�", cut.Find("div.option .pros li .text").TextContent);
         Assert.Equal("<img src=x>�", cut.Find(".comment .text").TextContent);
         Assert.Equal("<b>Eve</b>�", cut.Find(".comment .author").TextContent);
         Assert.Equal("<b>Eve</b>�", peers.Find("li.peer .name").TextContent);

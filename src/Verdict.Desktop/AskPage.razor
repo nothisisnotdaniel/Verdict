@@ -1,12 +1,14 @@
-@* The Ask form: question, context, two or more options with pros and cons, a recommendation, deciders and consulted
-   people from the peers and "me", the rule, an optional deadline and its outcome, and the decided request of this
-   instance it supersedes, if any (docs/desktop.md). A refused send shows the fixed message and keeps the form. Opened
-   from a draft (a question pushed from Context), it is filled from it and shows where in Context the question came
-   from. When that draft is gone (sent or discarded) on opening, or while it is shown, a status notice says so and
-   the form starts a new request, not linked to Context. *@
+@* The Ask form in four numbered sections: 1 question and context; 2 two or more options with pros and cons and a
+   recommendation; 3 a role for "me" and every peer (Decides, Consulted or none, one segmented control each); 4 the
+   rule (a segmented control with a one-line explanation), an optional deadline and its outcome, and the decided
+   request of this instance it supersedes, if any. Beside it the decider preview follows the fields. Send is disabled
+   with the reason while VerdictApp.CheckDraft refuses the draft; a refused send shows the fixed message and keeps the
+   form (docs/desktop.md). Opened from a draft (a question pushed from Context), it is filled from it and shows where
+   in Context the question came from. When that draft is gone (sent or discarded) on opening, or while it is shown,
+   a status notice says so and the form starts a new request, not linked to Context. *@
 @inherits LiveComponent
 
-<h1>Ask</h1>
+<h1 class="page-title">Ask</h1>
 @if (gone is not null)
 {
     <p class="draft-gone hint" role="status">@gone</p>
@@ -15,88 +17,158 @@
 {
     <p class="from-context line" role="status" title="@FromContext">@FromContext</p>
 }
-<label>Question <input class="question" @bind="draft.Question" /></label>
-<label>Context <textarea class="context" @bind="draft.Context"></textarea></label>
-<fieldset class="options">
-    <legend>Options</legend>
-    @for (int index = 0; index < draft.Options.Count; index++)
-    {
-        int at = index;
-        OptionDraft option = draft.Options[at];
-        <div class="option-draft">
-            <input class="option-title" placeholder="Title" aria-label="@($"Option {at + 1} title")" @bind="option.Title" />
-            <textarea class="option-pros" placeholder="Pros, one per line" aria-label="@($"Option {at + 1} pros")"
-                      @bind="option.Pros"></textarea>
-            <textarea class="option-cons" placeholder="Cons, one per line" aria-label="@($"Option {at + 1} cons")"
-                      @bind="option.Cons"></textarea>
-            <label><input type="radio" name="recommended" class="recommend" checked="@(draft.Recommended == at)"
-                          aria-label="@($"Recommend option {at + 1}")"
-                          @onchange="() => draft.Recommended = at" /> Recommended</label>
-            @if (draft.Options.Count > 2)
+<div class="ask-layout">
+    <div class="ask-form">
+        <section class="ask-step step-question">
+            <div class="ask-step-header"><span class="step-number" aria-hidden="true">1</span><h2>Question</h2></div>
+            <label>Question <input class="question" @bind="draft.Question" /></label>
+            <label>Context <textarea class="context" @bind="draft.Context"></textarea></label>
+        </section>
+        <section class="ask-step step-options options">
+            <div class="ask-step-header"><span class="step-number" aria-hidden="true">2</span><h2>Options</h2></div>
+            @for (int index = 0; index < draft.Options.Count; index++)
             {
-                <button class="remove-option" @onclick="() => RemoveOption(at)">Remove</button>
+                int at = index;
+                OptionDraft option = draft.Options[at];
+                <div class="option-draft">
+                    <div class="option-draft-top">
+                        <input class="option-title" placeholder="Title" aria-label="@($"Option {at + 1} title")"
+                               @bind="option.Title" />
+                        @if (draft.Options.Count > 2)
+                        {
+                            <button class="remove-option btn btn-ghost"
+                                    @onclick="() => RemoveOption(at)">Remove</button>
+                        }
+                    </div>
+                    <div class="option-draft-lists">
+                        <textarea class="option-pros" placeholder="Pros, one per line"
+                                  aria-label="@($"Option {at + 1} pros")"
+                                  @bind="option.Pros"></textarea>
+                        <textarea class="option-cons" placeholder="Cons, one per line"
+                                  aria-label="@($"Option {at + 1} cons")"
+                                  @bind="option.Cons"></textarea>
+                    </div>
+                    <label class="recommend-toggle"><input type="radio" name="recommended" class="recommend"
+                                  checked="@(draft.Recommended == at)" aria-label="@($"Recommend option {at + 1}")"
+                                  @onchange="() => draft.Recommended = at" /> Recommended</label>
+                </div>
+            }
+            <button class="add-option btn btn-ghost"
+                    @onclick="() => draft.Options.Add(new OptionDraft())">Add option</button>
+        </section>
+        <section class="ask-step step-people people">
+            <div class="ask-step-header"><span class="step-number" aria-hidden="true">3</span><h2>People</h2></div>
+            <ul class="people-list">
+                @for (int index = 0; index < people.Count; index++)
+                {
+                    PeerView person = people[index];
+                    string id = person.Id;
+                    string name = SafeText.OneLine(person.Name);
+                    string group = "role-" + index.ToString(CultureInfo.InvariantCulture);
+                    Role role = RoleOf(id);
+                    <li class="person" data-id="@id">
+                        <span class="person-info">
+                            <span class="avatar" aria-hidden="true">@Shown.Initial(person.Name)</span>
+                            <span class="person-name line" title="@name">@name</span><VerifiedMark
+                                Verified="@person.Verified" />
+                        </span>
+                        <span class="segmented" role="radiogroup" aria-label="@($"Role for {name}")">
+                            <label class="seg-item"><input type="radio" class="role-decides" name="@group"
+                                checked="@(role == Role.Decides)"
+                                @onchange="() => SetRole(id, Role.Decides)" /><span>Decides</span></label>
+                            <label class="seg-item"><input type="radio" class="role-consulted" name="@group"
+                                checked="@(role == Role.Consulted)"
+                                @onchange="() => SetRole(id, Role.Consulted)" /><span>Consulted</span></label>
+                            <label class="seg-item"><input type="radio" class="role-none" name="@group"
+                                aria-label="None" checked="@(role == Role.None)"
+                                @onchange="() => SetRole(id, Role.None)" /><span aria-hidden="true">—</span></label>
+                        </span>
+                    </li>
+                }
+            </ul>
+        </section>
+        <section class="ask-step step-rules">
+            <div class="ask-step-header"><span class="step-number" aria-hidden="true">4</span><h2>Rules</h2></div>
+            <span class="segmented segmented-full" role="radiogroup" aria-label="Decision rule">
+                @foreach (DecisionRule rule in Enum.GetValues<DecisionRule>())
+                {
+                    DecisionRule value = rule;
+                    <label class="seg-item"><input type="radio" class="rule-option" name="rule" value="@value"
+                        checked="@(draft.Rule == value)"
+                        @onchange="() => draft.Rule = value" /><span>@Shown.Rule(value)</span></label>
+                }
+            </span>
+            <p class="rule-explanation">@Shown.RuleExplanation(draft.Rule)</p>
+            <label>Deadline <input type="datetime-local" class="deadline" value="@deadline"
+                                     @onchange="e => deadline = e.Value?.ToString() ?? string.Empty" /></label>
+            <p class="hint deadline-hint">Deciders who have not answered get one reminder a day before the deadline
+                (or halfway there, if sooner).</p>
+            <label>At the deadline
+                <select class="outcome" @bind="draft.Outcome">
+                    <option value="@DeadlineOutcome.CloseUndecided">Close undecided</option>
+                    <option value="@DeadlineOutcome.Escalate">Escalate</option>
+                </select>
+            </label>
+            <label>Supersedes
+                <select class="supersedes" @bind="supersedes">
+                    <option value="">None</option>
+                    @foreach (RequestView decided in decidedRequests)
+                    {
+                        <option value="@SupersedesValue(decided)">@SupersedesText(decided)</option>
+                    }
+                </select>
+            </label>
+        </section>
+        @{
+            string? check = Check();
+        }
+        <div class="ask-submit">
+            @if (check is not null)
+            {
+                <p class="check" role="status">@check</p>
+            }
+            <button class="send btn btn-primary" disabled="@(check is not null)" @onclick="Send">Send</button>
+        </div>
+        @if (message is not null)
+        {
+            <p class="error" role="alert">@message</p>
+        }
+    </div>
+    <aside class="decider-preview" aria-label="Decider preview">
+        <h2 class="preview-eyebrow">Decider preview</h2>
+        <div class="preview-surface">
+            <p class="preview-question">@SafeText.Clean(draft.Question)</p>
+            <p class="preview-meta">Asked by @OwnName · @Shown.Rule(draft.Rule)</p>
+            @foreach (OptionDraft option in draft.Options)
+            {
+                <div class="preview-option@(PreviewRecommended(option) ? " is-recommended" : "")">
+                    <span class="preview-head">
+                        <span class="preview-title line"
+                              title="@SafeText.OneLine(option.Title)">@SafeText.OneLine(option.Title)</span>
+                        @if (PreviewRecommended(option))
+                        {
+                            <span class="recommended">Recommended</span>
+                        }
+                    </span>
+                    @foreach (string pro in Lines(option.Pros))
+                    {
+                        <p class="preview-pro">+ @SafeText.OneLine(pro)</p>
+                    }
+                    @foreach (string con in Lines(option.Cons))
+                    {
+                        <p class="preview-con">− @SafeText.OneLine(con)</p>
+                    }
+                </div>
             }
         </div>
-    }
-    <button class="add-option" @onclick="() => draft.Options.Add(new OptionDraft())">Add option</button>
-</fieldset>
-<fieldset class="people">
-    <legend>People</legend>
-    <table>
-        <thead><tr><th>Person</th><th>Decides</th><th>Consulted</th></tr></thead>
-        <tbody>
-            @foreach (PeerView person in people)
-            {
-                string id = person.Id;
-                <tr class="person" data-id="@id">
-                    <td class="line" title="@SafeText.OneLine(person.Name)">@SafeText.OneLine(person.Name)</td>
-                    <td><input type="checkbox" class="decider" checked="@draft.Deciders.Contains(id)"
-                               aria-label="@($"Decides: {SafeText.OneLine(person.Name)}")"
-                               @onchange="e => Toggle(draft.Deciders, id, e)" /></td>
-                    <td><input type="checkbox" class="consulted" checked="@draft.Consulted.Contains(id)"
-                               aria-label="@($"Consulted: {SafeText.OneLine(person.Name)}")"
-                               @onchange="e => Toggle(draft.Consulted, id, e)" /></td>
-                </tr>
-            }
-        </tbody>
-    </table>
-</fieldset>
-<label>Rule
-    <select class="rule" @bind="draft.Rule">
-        @foreach (DecisionRule rule in Enum.GetValues<DecisionRule>())
-        {
-            <option value="@rule">@Shown.Rule(rule)</option>
-        }
-    </select>
-</label>
-<label>Deadline <input type="datetime-local" class="deadline" value="@deadline"
-                         @onchange="e => deadline = e.Value?.ToString() ?? string.Empty" /></label>
-<p class="hint deadline-hint">Deciders who have not answered get one reminder a day before the deadline
-    (or halfway there, if sooner).</p>
-<label>At the deadline
-    <select class="outcome" @bind="draft.Outcome">
-        <option value="@DeadlineOutcome.CloseUndecided">Close undecided</option>
-        <option value="@DeadlineOutcome.Escalate">Escalate</option>
-    </select>
-</label>
-<label>Supersedes
-    <select class="supersedes" @bind="supersedes">
-        <option value="">None</option>
-        @foreach (RequestView decided in decidedRequests)
-        {
-            <option value="@SupersedesValue(decided)">@SupersedesText(decided)</option>
-        }
-    </select>
-</label>
-<button class="send" @onclick="Send">Send</button>
-@if (message is not null)
-{
-    <p class="error" role="alert">@message</p>
-}
+    </aside>
+</div>
 
 @code {
     private AskDraft draft = new();
     private List<PeerView> people = [];
+    private const string DeadlineNotTime = "The deadline is not a time.";
+
     private string deadline = "";
     private string? message;
     private List<RequestView> decidedRequests = [];
@@ -167,37 +239,62 @@
             + SafeText.OneLine(request.DecidedTitle ?? string.Empty) + ")";
     }
 
-    private static void Toggle(List<string> list, string id, ChangeEventArgs change)
+    private enum Role
     {
-        list.Remove(id);
-        if (change.Value is true)
+        None,
+        Decides,
+        Consulted,
+    }
+
+    /// <summary>The own name in the preview: the saved name, or "me" without one.</summary>
+    private string OwnName => SafeText.OneLine(App.OwnName).Trim().Length == 0 ? "me" : SafeText.OneLine(App.OwnName);
+
+    private static IEnumerable<string> Lines(string text)
+    {
+        return text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0);
+    }
+
+    private bool PreviewRecommended(OptionDraft option)
+    {
+        return draft.Recommended is { } index && index >= 0 && index < draft.Options.Count
+            && ReferenceEquals(draft.Options[index], option);
+    }
+
+    private Role RoleOf(string id)
+    {
+        if (draft.Deciders.Contains(id))
         {
-            list.Add(id);
+            return Role.Decides;
+        }
+
+        return draft.Consulted.Contains(id) ? Role.Consulted : Role.None;
+    }
+
+    /// <summary>Gives the person one role: the earlier one is dropped.</summary>
+    private void SetRole(string id, Role role)
+    {
+        draft.Deciders.Remove(id);
+        draft.Consulted.Remove(id);
+        if (role == Role.Decides)
+        {
+            draft.Deciders.Add(id);
+        }
+        else if (role == Role.Consulted)
+        {
+            draft.Consulted.Add(id);
         }
     }
 
-    private void RemoveOption(int at)
-    {
-        draft.Options.RemoveAt(at);
-        if (draft.Recommended == at)
-        {
-            draft.Recommended = null;
-        }
-        else if (draft.Recommended > at)
-        {
-            draft.Recommended--;
-        }
-    }
-
-    private async Task Send()
+    /// <summary>Copies the deadline and supersedes fields into the draft; the fixed text when the deadline is not a
+    /// time, else null.</summary>
+    private string? Apply()
     {
         if (deadline.Trim().Length > 0)
         {
             DateTimeOffset? at = Shown.LocalInput(deadline, App.Time);
             if (at is null)
             {
-                message = "The deadline is not a time.";
-                return;
+                return DeadlineNotTime;
             }
 
             draft.Deadline = at;
@@ -218,6 +315,36 @@
         {
             draft.Supersedes = null;
             draft.SupersedesRound = 0;
+        }
+
+        return null;
+    }
+
+    /// <summary>Why Send is disabled now (<see cref="VerdictApp.CheckDraft"/>), or null.</summary>
+    private string? Check()
+    {
+        return Apply() ?? App.CheckDraft(draft);
+    }
+
+    private void RemoveOption(int at)
+    {
+        draft.Options.RemoveAt(at);
+        if (draft.Recommended == at)
+        {
+            draft.Recommended = null;
+        }
+        else if (draft.Recommended > at)
+        {
+            draft.Recommended--;
+        }
+    }
+
+    private async Task Send()
+    {
+        message = Apply();
+        if (message is not null)
+        {
+            return;
         }
 
         // The page's own send removes the draft and raises Changed: clear the shown key first, so Refresh does not

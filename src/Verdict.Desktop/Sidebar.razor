@@ -1,0 +1,71 @@
+@* The sidebar (docs/desktop.md, "Look"): the brand with the E2EE tag, the six nav buttons with icons and count
+   badges (shown only above 0, updated on every change), and the footer with the own initial, name and relay
+   state. The own name goes through SafeText. *@
+@inherits LiveComponent
+
+<aside class="sidebar">
+    <div class="sidebar-header">
+        <span class="app-brand"><span class="app-brand-mark"><Icon Name="check" /></span>Verdict</span>
+        <span class="e2ee" title="End-to-end encrypted"><Icon Name="lock" />E2EE</span>
+    </div>
+    <nav class="nav" aria-label="Pages">
+        @foreach ((NavPage target, string label, string icon, int count) in Items())
+        {
+            NavPage to = target;
+            <button class="@(to == Current ? "nav-item active" : "nav-item")"
+                    aria-current="@(to == Current ? "page" : null)" @onclick="() => OnShow.InvokeAsync(to)">
+                <Icon Name="@icon" /><span class="nav-label">@label</span>
+                @if (count > 0)
+                {
+                    <span class="nav-badge">@count.ToString(CultureInfo.InvariantCulture)</span>
+                }
+            </button>
+        }
+    </nav>
+    <div class="sidebar-footer">
+        <span class="avatar" aria-hidden="true">@Shown.Initial(name)</span>
+        <div class="user-meta">
+            <span class="user-name line" title="@ShownName">@ShownName</span>
+            <RelayStatus OnOpenSettings="() => OnShow.InvokeAsync(NavPage.Settings)" />
+        </div>
+    </div>
+</aside>
+
+@code {
+    /// <summary>The text when no own name is set.</summary>
+    public const string NoName = "No name set";
+
+    private string name = "";
+    private int inbox;
+    private int sent;
+    private int drafts;
+    private int peers;
+
+    [Parameter]
+    public NavPage Current { get; set; }
+
+    [Parameter]
+    public EventCallback<NavPage> OnShow { get; set; }
+
+    private string ShownName => SafeText.OneLine(name).Trim().Length == 0 ? NoName : SafeText.OneLine(name);
+
+    protected override void Refresh()
+    {
+        name = App.OwnName;
+        inbox = App.Inbox.Count(
+            view => view.Status == RequestStatus.Open && view.IsDecider && view.OwnVerdictId is null);
+        sent = App.Sent.Count(view => view.Status == RequestStatus.Open);
+        drafts = App.Drafts.Count;
+        peers = App.Peers.Count;
+    }
+
+    private IEnumerable<(NavPage Target, string Label, string Icon, int Count)> Items()
+    {
+        yield return (NavPage.Inbox, "Inbox", "inbox", inbox);
+        yield return (NavPage.Sent, "Sent", "sent", sent);
+        yield return (NavPage.Drafts, "Drafts", "drafts", drafts);
+        yield return (NavPage.Ask, "Ask", "ask", 0);
+        yield return (NavPage.Peers, "Peers", "peers", peers);
+        yield return (NavPage.Settings, "Settings", "settings", 0);
+    }
+}

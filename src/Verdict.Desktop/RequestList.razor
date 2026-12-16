@@ -1,31 +1,51 @@
-@* Inbox (requests sent to this instance) or Sent (requests it asked), newest first. Every peer text goes through
-   SafeText (docs/desktop.md). *@
+@* Inbox (requests sent to this instance) or Sent (requests it asked), newest first: one row per request with its
+   status pill and a details line; Sent keeps the per-participant table. Every peer text goes through SafeText
+   (docs/desktop.md). *@
 @inherits LiveComponent
 
-<h1>@(Mine ? "Sent" : "Inbox")</h1>
+<h1 class="page-title">@(Mine ? "Sent" : "Inbox")</h1>
 @if (items.Count == 0)
 {
-    <p class="empty">@(Mine ? "You have not asked anything yet." : "No requests yet.")</p>
-    @if (!Mine && App.RelayUrl is null)
-    {
-        <p class="hint no-relay">Set a relay URL in Settings to receive requests.</p>
-    }
+    <EmptyState IconName="@(Mine ? "sent" : "inbox")"
+                Text="@(Mine ? "You have not asked anything yet." : "No requests yet. You are all caught up.")">
+        @if (!Mine && App.RelayUrl is null)
+        {
+            <p class="hint no-relay">Set a relay URL in Settings to receive requests.</p>
+        }
+    </EmptyState>
 }
 <ul class="requests">
     @foreach (RequestView item in items)
     {
         <li class="request" data-key="@item.Key">
-            <button class="open line" title="@SafeText.OneLine(item.Question)" @onclick="() => OnOpen.InvokeAsync(item.Key)">@SafeText.OneLine(item.Question)</button>
-            <span class="status">@Shown.Status(item)</span>
-            @if (item.ReminderDue)
-            {
-                <span class="reminder">Reminder</span>
-            }
-            @if (!Mine)
-            {
-                <span class="asker line" title="@SafeText.OneLine(item.AskerName)">from @SafeText.OneLine(item.AskerName)</span><VerifiedMark Verified="@item.AskerVerified" />
-            }
-            <span class="at">@Shown.Time(item.At, App.Time)</span>
+            <div class="request-row">
+                <div class="request-main">
+                    <button class="open line" title="@SafeText.OneLine(item.Question)" @onclick="() => OnOpen.InvokeAsync(item.Key)">@SafeText.OneLine(item.Question)</button>
+                    <p class="details">
+                        @if (Mine)
+                        {
+                            <span class="rule">@Shown.Rule(item.Rule)</span>
+                            <span class="sep" aria-hidden="true">·</span>
+                            <span class="answered">@Shown.Answered(item)</span>
+                        }
+                        else
+                        {
+                            <span class="asker line" title="@SafeText.OneLine(item.AskerName)">@SafeText.OneLine(item.AskerName)</span><VerifiedMark Verified="@item.AskerVerified" />
+                            <span class="sep" aria-hidden="true">·</span>
+                            <span class="rule">@Shown.Rule(item.Rule)</span>
+                            @if (item.Deadline is { } due)
+                            {
+                                <span class="sep" aria-hidden="true">·</span>
+                                <span class="due">due @Shown.Time(due, App.Time)</span>
+                            }
+                        }
+                    </p>
+                </div>
+                <div class="request-side">
+                    <StatusPill Value="@(Mine ? Shown.SentPill(item) : Shown.InboxPill(item))" />
+                    <span class="at">@Shown.Time(item.At, App.Time)</span>
+                </div>
+            </div>
             @if (Mine)
             {
                 <ParticipantTable Key="@item.Key" />

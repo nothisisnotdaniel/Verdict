@@ -1,19 +1,28 @@
-@* The own name and the relay URL with the relay state, the count of dropped inbound blobs with the last fixed
-   reason, the count of refused intake files with the last fixed reason, and the update settings with the version and
-   the last update outcome (docs/desktop.md, docs/intake.md, docs/update.md). *@
+@* Card sections: Profile (the own name) and Relay (the relay URL with the relay state), saved by one Save below them,
+   the count of dropped inbound blobs with the last fixed reason, the count of refused intake files with the last
+   fixed reason, and the update settings with the version and the last update outcome (docs/desktop.md,
+   docs/intake.md, docs/update.md). *@
 @using Verdict.Identity
 @inherits LiveComponent
 
-<h1>Settings</h1>
-<label>Name <input class="name" @bind="name" /></label>
-<label>Relay URL <input class="relay" placeholder="https://" @bind="relayUrl" /></label>
-<RelayStatus Inline="true" />
-<button class="save" @onclick="Save">Save</button>
-@if (message is not null)
-{
-    <p class="@(saved ? "note" : "error")" role="@(saved ? "status" : "alert")">@message</p>
-}
-<section class="refused">
+<h1 class="page-title">Settings</h1>
+<section class="profile card-section">
+    <h2>Profile</h2>
+    <label>Name <input class="name" @bind="name" /></label>
+</section>
+<section class="relay-settings card-section">
+    <h2>Relay</h2>
+    <label>Relay URL <input class="relay" placeholder="https://" @bind="relayUrl" /></label>
+    <RelayStatus Inline="true" />
+</section>
+<div class="settings-save">
+    <button class="save btn btn-primary" title="Saves the name and the relay URL" @onclick="Save">Save</button>
+    @if (message is not null)
+    {
+        <p class="@(saved ? "note" : "error")" role="@(saved ? "status" : "alert")">@message</p>
+    }
+</div>
+<section class="refused card-section">
     <h2>Refused messages</h2>
     <p class="refused-count">@refusedCount.ToString(CultureInfo.InvariantCulture)</p>
     @if (lastRefusal is not null)
@@ -21,7 +30,7 @@
         <p class="last-refusal">@lastRefusal</p>
     }
 </section>
-<section class="intake-refused">
+<section class="intake-refused card-section">
     <h2>Refused pushed questions</h2>
     <p class="intake-refused-count">@intakeRefusedCount.ToString(CultureInfo.InvariantCulture)</p>
     @if (lastIntakeRefusal is not null)
@@ -29,7 +38,7 @@
         <p class="last-intake-refusal">@lastIntakeRefusal</p>
     }
 </section>
-<section class="updates">
+<section class="updates card-section">
     <h2>Updates</h2>
     <label><input type="checkbox" class="update-enabled" @bind="updateEnabled" /> Update automatically</label>
     <label>Channel
@@ -47,7 +56,7 @@
             }
         </select>
     </label>
-    <button class="update-save" @onclick="SaveUpdates">Save</button>
+    <button class="update-save btn btn-primary" @onclick="SaveUpdates">Save</button>
     @if (updateMessage is not null)
     {
         <p class="update-message @(updateSaved ? "note" : "error")"

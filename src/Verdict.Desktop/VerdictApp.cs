@@ -87,6 +87,7 @@ internal sealed class VerdictApp : IDisposable
         "The reminder is for a request this instance already gave a verdict on.";
     public const string ReminderTaken = "The reminder was already taken.";
     public const string DraftUnknown = "The draft is not known.";
+    public const string ParticipantNotPeer = "Every participant must be a peer or this instance.";
     public const string DraftGone =
         "This draft is gone: it was sent or discarded. The form below starts a new request, not linked to Context.";
     public const string DraftGoneWhileOpen =
@@ -588,50 +589,13 @@ internal sealed class VerdictApp : IDisposable
                 }
             }
 
-            DecisionRequest request = new(stored?.Record.Id ?? NewId(), own, time);
-            try
+            string? refused = Build(draft, stored, stored?.Record.Id ?? NewId(), now, out DecisionRequest request);
+            if (refused is not null)
             {
-                request.SetContextSource(stored?.Record.ContextSource);
-                request.SetQuestion(draft.Question);
-                request.SetContext(draft.Context);
-                request.SetOptions(draft.Options.Select((option, index) => new DecisionOption(
-                    OptionId(index), option.Title, Lines(option.Pros), Lines(option.Cons))));
-                request.SetRecommendation(
-                    draft.Recommended is { } index && index >= 0 && index < draft.Options.Count
-                        ? OptionId(index)
-                        : null);
-                request.SetDeciders(draft.Deciders.Select(id => new ParticipantId(id)));
-                request.SetConsulted(draft.Consulted.Select(id => new ParticipantId(id)));
-                request.SetRule(draft.Rule);
-                request.SetDeadline(draft.Deadline);
-                request.SetDeadlineOutcome(draft.Outcome);
-                if (draft.Supersedes is not null)
-                {
-                    StoredRequest? old = FindByKey(draft.Supersedes);
-                    if (old is null
-                        || old.Record.Asker != own
-                        || old.Record.Status != RequestStatus.Decided
-                        || old.Record.Round != draft.SupersedesRound)
-                    {
-                        return (null, SupersededChanged);
-                    }
-
-                    request.SetSupersedes(new DecisionRef(old.Record.Id, old.Record.Round));
-                }
-
-                request.Open(now);
-            }
-            catch (DecisionException error)
-            {
-                return (null, error.Message);
+                return (null, refused);
             }
 
             List<ParticipantId> others = Others(request);
-            if (others.Any(participant => PeerOf(participant) is null))
-            {
-                return (null, "Every participant must be a peer or this instance.");
-            }
-
             byte[] payload = RequestMessages.Payload(request);
             List<OutboxItem> items = [];
             List<Delivery> deliveries = [];
@@ -667,6 +631,30 @@ internal sealed class VerdictApp : IDisposable
 
             RaiseChangedLater();
             return (KeyOf(opened), null);
+        }
+    }
+
+    /// <summary>The first refusal <see cref="Send"/> would give for <paramref name="draft"/> before sealing: an
+    /// unknown draft, the model's <see cref="DecisionException"/> text from <c>Open</c>, a changed superseded
+    /// decision or a participant who is not a peer; null when it passes. It checks a copy (a fixed id, nothing drawn
+    /// from the random source): it stores, saves and enqueues nothing. <see cref="TooLarge"/> and a failed save are
+    /// known only on <see cref="Send"/>.</summary>
+    public string? CheckDraft(AskDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        lock (gate)
+        {
+            StoredRequest? stored = null;
+            if (draft.DraftKey is not null)
+            {
+                stored = FindStoredDraft(draft.DraftKey);
+                if (stored is null)
+                {
+                    return DraftUnknown;
+                }
+            }
+
+            return Build(draft, stored, "check", time.GetUtcNow(), out _);
         }
     }
 
@@ -1140,6 +1128,58 @@ internal sealed class VerdictApp : IDisposable
     public void Dispose()
     {
         Stop();
+    }
+
+    /// <summary>The request <paramref name="draft"/> opens (id <paramref name="id"/>, the Context source of
+    /// <paramref name="stored"/>), opened at <paramref name="now"/>; returns the first refusal or null. Called inside
+    /// the lock; changes no state.</summary>
+    private string? Build(
+        AskDraft draft, StoredRequest? stored, string id, DateTimeOffset now, out DecisionRequest request)
+    {
+        request = new DecisionRequest(id, own, time);
+        try
+        {
+            request.SetContextSource(stored?.Record.ContextSource);
+            request.SetQuestion(draft.Question);
+            request.SetContext(draft.Context);
+            request.SetOptions(draft.Options.Select((option, index) => new DecisionOption(
+                OptionId(index), option.Title, Lines(option.Pros), Lines(option.Cons))));
+            request.SetRecommendation(
+                draft.Recommended is { } index && index >= 0 && index < draft.Options.Count
+                    ? OptionId(index)
+                    : null);
+            request.SetDeciders(draft.Deciders.Select(person => new ParticipantId(person)));
+            request.SetConsulted(draft.Consulted.Select(person => new ParticipantId(person)));
+            request.SetRule(draft.Rule);
+            request.SetDeadline(draft.Deadline);
+            request.SetDeadlineOutcome(draft.Outcome);
+            if (draft.Supersedes is not null)
+            {
+                StoredRequest? old = FindByKey(draft.Supersedes);
+                if (old is null
+                    || old.Record.Asker != own
+                    || old.Record.Status != RequestStatus.Decided
+                    || old.Record.Round != draft.SupersedesRound)
+                {
+                    return SupersededChanged;
+                }
+
+                request.SetSupersedes(new DecisionRef(old.Record.Id, old.Record.Round));
+            }
+
+            request.Open(now);
+        }
+        catch (DecisionException error)
+        {
+            return error.Message;
+        }
+
+        if (Others(request).Any(participant => PeerOf(participant) is null))
+        {
+            return ParticipantNotPeer;
+        }
+
+        return null;
     }
 
     private static bool TryRelayUrl(string text, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)
@@ -1838,9 +1878,37 @@ internal sealed class VerdictApp : IDisposable
                 })
                 .ToList(),
             CanReopen = mine && request.Status == RequestStatus.Decided,
+            DecidedAt = request.Status == RequestStatus.Decided ? request.DecidedAt : null,
+            DecidedByAsker = request.Status == RequestStatus.Decided && request.DecidedByAsker,
+            DecidedBy = mine ? DecidedBy(request) : [],
             ContextNote = request.ContextSource?.Note,
             ContextKey = request.ContextSource?.QuestionKey,
         };
+    }
+
+    /// <summary>Who decided the request (the asker's view): the asker when it decided as asker, else every decider
+    /// whose current verdict names the decided option, with its reason. Empty while not decided.</summary>
+    private List<DecidedByView> DecidedBy(DecisionRequest request)
+    {
+        if (request.Status != RequestStatus.Decided || request.DecidedOption is not { } decided)
+        {
+            return [];
+        }
+
+        if (request.DecidedByAsker)
+        {
+            return [new DecidedByView { Name = NameOf(own), Verified = false, Reason = null }];
+        }
+
+        return request.Verdicts
+            .Where(verdict => string.Equals(verdict.OptionId, decided.Id, StringComparison.Ordinal))
+            .Select(verdict => new DecidedByView
+            {
+                Name = NameOf(verdict.Decider),
+                Verified = IsVerified(verdict.Decider),
+                Reason = string.IsNullOrWhiteSpace(verdict.Reason) ? null : verdict.Reason,
+            })
+            .ToList();
     }
 
     /// <summary>A decider's reminder: the asker's reminder message came (participant), or, for the asker who is
@@ -1886,16 +1954,19 @@ internal sealed class VerdictApp : IDisposable
         }
 
         string? answer = null;
+        bool answered = false;
         if (role == "Decider")
         {
             if (mine)
             {
                 Core.Verdict? verdict = request.Verdicts.FirstOrDefault(given => given.Decider == participant);
+                answered = verdict is not null;
                 answer = verdict is null ? "Waiting" : TitleOf(request, verdict.OptionId);
             }
             else
             {
-                answer = stored.Answered.Contains(participant) ? "Answered" : "Waiting";
+                answered = stored.Answered.Contains(participant);
+                answer = answered ? "Answered" : "Waiting";
             }
         }
 
@@ -1909,6 +1980,7 @@ internal sealed class VerdictApp : IDisposable
             Delivery = delivery,
             CommentCount = request.Comments.Count(comment => comment.Author == participant),
             Answer = answer,
+            HasAnswered = answered,
         };
     }
 

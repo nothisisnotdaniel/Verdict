@@ -55,7 +55,7 @@ public sealed class AskDraftGoneTests : IDisposable
         cut.Find("input.question").Change("Which editor?");
         cut.FindAll("input.option-title")[0].Change("Vim");
         cut.FindAll("input.option-title")[1].Change("Emacs");
-        Me(cut).QuerySelector("input.decider")!.Change(true);
+        Me(cut, solo.App.OwnId).QuerySelector("input.role-decides")!.Change(true);
         cut.Find("button.send").Click();
 
         Assert.NotNull(sent);
@@ -93,7 +93,7 @@ public sealed class AskDraftGoneTests : IDisposable
             ["SQLite", "Postgres"],
             cut.FindAll("input.option-title").Select(input => input.GetAttribute("value")));
 
-        Me(cut).QuerySelector("input.decider")!.Change(true);
+        Me(cut, solo.App.OwnId).QuerySelector("input.role-decides")!.Change(true);
         cut.Find("button.send").Click();
 
         Assert.NotNull(sent);
@@ -126,7 +126,7 @@ public sealed class AskDraftGoneTests : IDisposable
         Assert.Empty(cut.FindAll("p.draft-gone"));
         Assert.Equal("Which database?", cut.Find("input.question").GetAttribute("value"));
 
-        Me(cut).QuerySelector("input.decider")!.Change(true);
+        Me(cut, solo.App.OwnId).QuerySelector("input.role-decides")!.Change(true);
         cut.Find("button.send").Click();
 
         Assert.Equal(key, sent);
@@ -207,9 +207,9 @@ public sealed class AskDraftGoneTests : IDisposable
             cut.FindAll("input.option-title").Select(input => input.GetAttribute("value") ?? ""));
     }
 
-    private static IElement Me(IRenderedComponent<AskPage> cut)
+    private static IElement Me(IRenderedComponent<AskPage> cut, string ownId)
     {
-        return cut.FindAll("tr.person").First(row => row.QuerySelector("td")!.TextContent == "me");
+        return cut.FindAll("li.person").Single(row => row.GetAttribute("data-id") == ownId);
     }
 
     /// <summary>Takes one pushed draft (two options, from Projects/Queue.md, key q-12) and returns its key.</summary>

@@ -61,7 +61,9 @@ public sealed class DraftsPageTests : IDisposable
         context.Services.AddSingleton(new StartResult(solo.App, null));
         IRenderedComponent<App> cut = context.Render<App>();
 
-        cut.FindAll("nav button").First(button => button.TextContent == "Drafts").Click();
+        cut.FindAll("nav button.nav-item")
+            .First(button => button.QuerySelector(".nav-label")!.TextContent == "Drafts")
+            .Click();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("li.draft")), Wait.Limit);
         cut.Find("button.open-draft").Click();
 

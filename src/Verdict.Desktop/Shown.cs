@@ -35,6 +35,105 @@ internal static class Shown
         return view.Escalated && view.Status == RequestStatus.Open ? "Escalated" : Status(view.Status);
     }
 
+    /// <summary>The pill of an Inbox row (docs/desktop.md, "Look"): Decided, Undecided, Escalated, Reminder (the
+    /// reminder note came), Open (this instance decides and has sent no verdict), else Waiting.</summary>
+    public static Pill InboxPill(RequestView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        if (view.Status != RequestStatus.Open)
+        {
+            return Closed(view);
+        }
+
+        if (view.Escalated)
+        {
+            return new Pill(PillKind.Escalated, "Escalated");
+        }
+
+        if (view.ReminderDue)
+        {
+            return new Pill(PillKind.Reminder, "Reminder");
+        }
+
+        return view.IsDecider && view.OwnVerdictId is null
+            ? new Pill(PillKind.Open, "Open")
+            : new Pill(PillKind.Waiting, "Waiting");
+    }
+
+    /// <summary>The pill of a Sent row and of the Request page: Decided, Undecided, Escalated, else Open.</summary>
+    public static Pill SentPill(RequestView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        if (view.Status != RequestStatus.Open)
+        {
+            return Closed(view);
+        }
+
+        return view.Escalated ? new Pill(PillKind.Escalated, "Escalated") : new Pill(PillKind.Open, "Open");
+    }
+
+    /// <summary>The CSS class of a pill: <c>status-pill status-&lt;kind&gt;</c>.</summary>
+    public static string PillClass(PillKind kind)
+    {
+        return "status-pill status-" + kind.ToString().ToLowerInvariant();
+    }
+
+    /// <summary>One line on what a rule means (docs/model.md, "Decision rules").</summary>
+    public static string RuleExplanation(DecisionRule rule)
+    {
+        return rule switch
+        {
+            DecisionRule.SingleOwner => "The one decider decides at once with their verdict.",
+            DecisionRule.AllAgree => "Decided once every decider has chosen the same option.",
+            DecisionRule.Majority => "Decided once one option has the verdicts of more than half of all deciders.",
+            _ => "The one decider decides once every consulted person has commented or the deadline has passed.",
+        };
+    }
+
+    /// <summary>"N of M deciders answered".</summary>
+    public static string Answered(int answered, int deciders)
+    {
+        return answered.ToString(CultureInfo.InvariantCulture) + " of "
+            + deciders.ToString(CultureInfo.InvariantCulture) + " deciders answered";
+    }
+
+    /// <summary>"N of M deciders answered" for a request.</summary>
+    public static string Answered(RequestView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        List<ParticipantView> deciders = view.Participants.Where(person => person.Role == "Decider").ToList();
+        return Answered(deciders.Count(person => person.HasAnswered), deciders.Count);
+    }
+
+    /// <summary>"1 comment", "N comments".</summary>
+    public static string Comments(int count)
+    {
+        return count == 1 ? "1 comment" : count.ToString(CultureInfo.InvariantCulture) + " comments";
+    }
+
+    /// <summary>The first letter of a name (cleaned, upper case), or "?" for a blank one.</summary>
+    public static string Initial(string? name)
+    {
+        string clean = SafeText.OneLine(name).Trim();
+        if (clean.Length == 0)
+        {
+            return "?";
+        }
+
+        int length = char.IsSurrogatePair(clean, 0) ? 2 : 1;
+        return clean[..length].ToUpperInvariant();
+    }
+
+    private static Pill Closed(RequestView view)
+    {
+        return view.Status switch
+        {
+            RequestStatus.Decided => new Pill(PillKind.Decided, Status(view)),
+            RequestStatus.Undecided => new Pill(PillKind.Undecided, "Undecided"),
+            _ => new Pill(PillKind.Undecided, Status(view.Status)),
+        };
+    }
+
     public static string Rule(DecisionRule rule)
     {
         return rule switch
@@ -75,4 +174,44 @@ internal static class Shown
 
         return new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUniversalTime();
     }
+}
+
+/// <summary>What a status pill says; its colour comes from <see cref="Shown.PillClass"/> and the pill always
+/// carries its text (never colour alone). Public because it is a component parameter.</summary>
+public enum PillKind
+{
+    Open,
+    Waiting,
+    Decided,
+    Undecided,
+    Escalated,
+    Reminder,
+}
+
+/// <summary>A status pill: its kind and text (the text may hold a cleaned option title). Public because it is a
+/// component parameter.</summary>
+public sealed class Pill
+{
+    public Pill(PillKind kind, string text)
+    {
+        Kind = kind;
+        Text = text;
+    }
+
+    public PillKind Kind { get; }
+
+    public string Text { get; }
+}
+
+/// <summary>The pages of the window; <see cref="Request"/> is the one request opened from a list. Public because it
+/// is a component parameter.</summary>
+public enum NavPage
+{
+    Inbox,
+    Sent,
+    Drafts,
+    Ask,
+    Request,
+    Peers,
+    Settings,
 }
