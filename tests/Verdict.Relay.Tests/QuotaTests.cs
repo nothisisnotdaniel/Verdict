@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 
 namespace Verdict.Relay.Tests;
@@ -5,6 +6,8 @@ namespace Verdict.Relay.Tests;
 /// <summary>AC-4: mailbox quotas, the total storage cap, the per-IP limit and <c>X-Forwarded-For</c>.</summary>
 public sealed class QuotaTests
 {
+    private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+
     [Fact]
     public async Task MailboxWith1000MessagesRefusesTheNextPostWith429()
     {
@@ -148,6 +151,55 @@ public sealed class QuotaTests
     }
 
     [Fact]
+    public async Task IPv6AddressesInOneSlash64ShareOneBudgetAndOtherSlash64sKeepTheirOwn()
+    {
+        using TempFolder folder = new();
+        using RelayHost host = new(folder, Relays.Clock());
+
+        await AllCreatedAsync(host, 120, i => "2001:db8:1:2::" + (i / 3 + 1).ToString("x", Invariant), _ => null);
+        using HttpResponseMessage over = await PostOneAsync(host, "2001:db8:1:2:ff::9");
+        using HttpResponseMessage otherPrefix = await PostOneAsync(host, "2001:db8:1:3::1");
+        host.Clock.Advance(TimeSpan.FromMinutes(1));
+        using HttpResponseMessage nextWindow = await PostOneAsync(host, "2001:db8:1:2:ff::9");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, over.StatusCode);
+        Assert.Equal("too many requests", await over.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Created, otherPrefix.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, nextWindow.StatusCode);
+        Assert.Equal(122, Relays.CountMessages(host.DatabaseFile));
+    }
+
+    [Fact]
+    public async Task IPv4MappedAddressSharesTheBudgetOfItsIPv4Address()
+    {
+        using TempFolder folder = new();
+        using RelayHost host = new(folder, Relays.Clock());
+
+        await AllCreatedAsync(host, 120, "198.51.100.1", _ => null);
+        using HttpResponseMessage mapped = await PostOneAsync(host, "::ffff:198.51.100.1");
+        using HttpResponseMessage otherClient = await PostOneAsync(host, "198.51.100.2");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, mapped.StatusCode);
+        Assert.Equal("too many requests", await mapped.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Created, otherClient.StatusCode);
+    }
+
+    [Fact]
+    public async Task TrustedForwardedForCountsForwardedIPv6ClientsByTheirSlash64()
+    {
+        using TempFolder folder = new();
+        using RelayHost host = new(folder, Relays.Clock(), Trusted());
+
+        await AllCreatedAsync(host, 120, "::1", i => "10.0.0.1, 2001:db8:5:6::" + (i + 1).ToString("x", Invariant));
+        using HttpResponseMessage over = await PostOneAsync(host, "127.0.0.1", "2001:db8:5:6:abcd::1");
+        using HttpResponseMessage otherPrefix = await PostOneAsync(host, "::1", "2001:db8:5:7::1");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, over.StatusCode);
+        Assert.Equal("too many requests", await over.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Created, otherPrefix.StatusCode);
+    }
+
+    [Fact]
     public async Task ForwardedForIsIgnoredWhenNotTrusted()
     {
         using TempFolder folder = new();
@@ -207,10 +259,19 @@ public sealed class QuotaTests
         return Relays.PostAsync(host.Client, Relays.Ann.Mailbox, [1], clientIp, forwardedFor);
     }
 
-    private static async Task AllCreatedAsync(
+    private static Task AllCreatedAsync(
         RelayHost host,
         int count,
         string clientIp,
+        Func<int, string?> forwardedFor)
+    {
+        return AllCreatedAsync(host, count, _ => clientIp, forwardedFor);
+    }
+
+    private static async Task AllCreatedAsync(
+        RelayHost host,
+        int count,
+        Func<int, string> clientIp,
         Func<int, string?> forwardedFor)
     {
         for (int i = 0; i < count; i++)
@@ -219,7 +280,7 @@ public sealed class QuotaTests
                 host.Client,
                 Relays.Ann.Mailbox,
                 [1],
-                clientIp,
+                clientIp(i),
                 forwardedFor(i));
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         }

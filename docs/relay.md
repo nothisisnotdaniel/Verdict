@@ -57,7 +57,7 @@ at most to the limit plus one byte, and Kestrel's `MaxRequestBodySize` is the sa
 | `ClientMaxBytes` | 67108864 (64 MB) | 1..9223372036854775807 | Blob bytes the messages of one client (an IPv4 address or an IPv6 /64) may hold, expired messages included until the purge. |
 | `UnclaimedMaxBytes` | 268435456 (256 MB) | 1..9223372036854775807 | Blob bytes all unclaimed mailboxes together may hold, expired messages included until the purge. |
 | `UnclaimedRetentionDays` | 7 | 1..3650 | Messages of an unclaimed mailbox older than this are purged. |
-| `RequestsPerMinute` | 120 | 1..2147483647 | Requests to `/mailboxes` per client IP in a fixed one-minute window. |
+| `RequestsPerMinute` | 120 | 1..2147483647 | Requests to `/mailboxes` per client (IPv6 by /64, IPv4 by address) in a fixed one-minute window. |
 | `TrustForwardedFor` | false | `true` or `false` | Count the last `X-Forwarded-For` address instead of the connection's, only for connections from loopback. |
 | `BackupFolder` | empty = off | — | Folder for daily SQLite copies. |
 | `BackupsKept` | 7 | 1..2147483647 | Newest copies kept. |
@@ -92,7 +92,9 @@ is the setting's name) and by the error line. No rule relates two settings: a `C
   nothing, whatever the mailbox. Deleted and purged messages free the room; the sum is read from `relay.db` at start.
   Clients retry a `507` later like any 5xx. Set it below the free disk space of the data folder (and leave room for
   the backups).
-- A client over 120 requests in its minute gets `429` until the minute has passed.
+- A client over 120 requests in its minute gets `429` until the minute has passed. The limit counts an IPv6 client
+  by its /64 prefix and an IPv4 client (also IPv4-mapped IPv6) by its address, the same key as `ClientMaxBytes`, so
+  rotating through the addresses of one /64 does not give a fresh budget.
 - **Claimed mailboxes.** A mailbox is claimed by the first signed `GET` or `DELETE` that passes the signature
   checks (even when the mailbox is empty or the message is missing); a request that gets `401` claims nothing. The
   claim is kept in the `claimed` table of `relay.db` (mailbox key and time) and survives a restart; claims are never
@@ -118,6 +120,9 @@ is the setting's name) and by the error line. No rule relates two settings: a `C
   Claiming its own junk mailboxes also moves their bytes out of the unclaimed pool, so such an attacker can fill the
   pool again; only its client share bounds how much each address adds.
   These limits narrow that hole, they do not close it. Set `MaxTotalBytes` well below the free disk space.
+  Clients that share one IPv6 /64 (one household or office, some VPS hosts and carrier NATs) count as one client:
+  they share the 120 requests a minute as they share `ClientMaxBytes`, so one of them can use up the budget of all.
+  A client with a larger allocation (/48) can still use many /64s.
 - `TrustForwardedFor`: turn it on when a proxy on the same machine forwards to the relay (`tailscale serve`, Caddy):
   both connect from loopback, so without it every client counts as one. The relay then uses the last address of
   `X-Forwarded-For` (the one the proxy added). It is ignored for any connection that is not from loopback, so a
