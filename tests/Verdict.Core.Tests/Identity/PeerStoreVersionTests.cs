@@ -1,0 +1,248 @@
+using System.Runtime.Versioning;
+using System.Text.Json;
+using Verdict.Core.Identity;
+using Verdict.Identity;
+
+namespace Verdict.Core.Tests.Identity;
+
+/// <summary>Job 720 AC-4, AC-5: peers.json version 2 keeps each peer's Verified flag bound to its fingerprint;
+/// a version 1 file loads Unverified and is kept as peers.v1.json on the next save.</summary>
+public sealed class PeerStoreVersionTests : IDisposable
+{
+    private static readonly PublicIdentity Own = new("own", Instances.Bytes(1), Instances.Bytes(2));
+    private static readonly PublicIdentity Ann = new("Ann", Instances.Bytes(11), Instances.Bytes(12));
+    private static readonly PublicIdentity Bob = new("Bob", Instances.Bytes(21), Instances.Bytes(22));
+
+    private readonly TempFolder temp = new();
+
+    private string PeersPath => Path.Combine(temp.Path, PeerStore.FileName);
+
+    private string CopyPath => Path.Combine(temp.Path, PeerStore.Version1FileName);
+
+    public void Dispose()
+    {
+        temp.Dispose();
+    }
+
+    [Fact]
+    public void SaveWritesVersion2WithTheFingerprintOrNull()
+    {
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        book.Add(Bob);
+        book.SetVerified(Bob.SigningKey, true);
+
+        new PeerStore(temp.Path).Save(book);
+
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(PeersPath));
+        JsonElement root = document.RootElement;
+        Assert.Equal(["version", "peers"], root.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(2, root.GetProperty("version").GetInt32());
+        JsonElement[] peers = root.GetProperty("peers").EnumerateArray().ToArray();
+        Assert.Equal(2, peers.Length);
+        Assert.Equal(["card", "verified"], peers[0].EnumerateObject().Select(property => property.Name));
+        Assert.Equal(PeerCard.Format(Ann), peers[0].GetProperty("card").GetString());
+        Assert.Equal(JsonValueKind.Null, peers[0].GetProperty("verified").ValueKind);
+        Assert.Equal(PeerCard.Format(Bob), peers[1].GetProperty("card").GetString());
+        Assert.Equal(Fingerprint.Of(Bob.SigningKey), peers[1].GetProperty("verified").GetString());
+        Assert.False(File.Exists(CopyPath));
+    }
+
+    [Fact]
+    public void LoadRoundTripsTheFlagsAlsoOfTwoPeersWithOneName()
+    {
+        PublicIdentity bob2 = new("Bob", Instances.Bytes(41), Instances.Bytes(42));
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        book.Add(Bob);
+        book.Add(bob2);
+        book.SetVerified(Bob.SigningKey, true);
+        book.SetVerified(bob2.SigningKey, true);
+        PeerStore store = new(temp.Path);
+
+        store.Save(book);
+        PeerBook loaded = new PeerStore(temp.Path).Load(Own);
+
+        Assert.Equal(new[] { Ann, Bob, bob2 }, loaded.Peers);
+        Assert.False(loaded.IsVerified(Ann.SigningKey));
+        Assert.True(loaded.IsVerified(Bob.SigningKey));
+        Assert.True(loaded.IsVerified(bob2.SigningKey));
+    }
+
+    [Theory]
+    [InlineData("other")]
+    [InlineData("")]
+    [InlineData("m3Vv·Ectq·HZ3O")]
+    public void AStoredFingerprintThatIsNotTheCardsLoadsUnverified(string stored)
+    {
+        string bobFingerprint = Fingerprint.Of(Bob.SigningKey);
+        WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":["
+            + Entry(Ann, JsonSerializer.Serialize(stored)) + ","
+            + Entry(Bob, JsonSerializer.Serialize(bobFingerprint)) + "]}");
+
+        PeerBook loaded = new PeerStore(temp.Path).Load(Own);
+
+        Assert.Equal(new[] { Ann, Bob }, loaded.Peers);
+        Assert.False(loaded.IsVerified(Ann.SigningKey));
+        Assert.True(loaded.IsVerified(Bob.SigningKey));
+    }
+
+    [Fact]
+    public void AnotherPeersFingerprintLoadsUnverified()
+    {
+        WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":["
+            + Entry(Ann, JsonSerializer.Serialize(Fingerprint.Of(Bob.SigningKey))) + "]}");
+
+        Assert.False(new PeerStore(temp.Path).Load(Own).IsVerified(Ann.SigningKey));
+    }
+
+    public static TheoryData<string> BadEntries()
+    {
+        string card = JsonSerializer.Serialize(PeerCard.Format(Ann));
+        return new TheoryData<string>
+        {
+            "{\"verified\":null}",
+            "{\"card\":" + card + "}",
+            "{\"card\":" + card + ",\"verified\":1}",
+            "{\"card\":" + card + ",\"verified\":true}",
+            "{\"card\":" + card + ",\"verified\":[]}",
+            "{\"card\":" + card + ",\"verified\":{}}",
+            "{\"card\":" + card + ",\"verified\":null,\"note\":\"x\"}",
+            "{\"card\":" + card + ",\"card\":" + card + ",\"verified\":null}",
+            "{\"card\":" + card + ",\"verified\":null,\"verified\":null}",
+            "{\"card\":1,\"verified\":null}",
+            "{\"card\":null,\"verified\":null}",
+            card,
+            "[" + card + "]",
+            "null",
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(BadEntries))]
+    public void AnyOtherEntryShapeIsRefusedAndTheFileStays(string entry)
+    {
+        WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":[" + entry + "]}");
+        byte[] before = File.ReadAllBytes(PeersPath);
+
+        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+
+        Assert.Equal("The peer file is not valid.", error.Message);
+        Assert.Equal(before, File.ReadAllBytes(PeersPath));
+        Assert.False(File.Exists(CopyPath));
+    }
+
+    // A duplicate peer (the same card twice) is refused by PeerBook.Add with its own fixed text, as in version 1;
+    // the file stays.
+    [Fact]
+    public void ADuplicatePeerIsRefusedAndTheFileStays()
+    {
+        WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":[" + Entry(Ann, "null") + "," + Entry(Ann, "null") + "]}");
+        byte[] before = File.ReadAllBytes(PeersPath);
+
+        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+
+        Assert.Equal("A peer with this signing key is already added.", error.Message);
+        Assert.Equal(before, File.ReadAllBytes(PeersPath));
+    }
+
+    [Fact]
+    public void AVersion1FileLoadsWithEveryPeerUnverified()
+    {
+        WriteOwnerOnly(PeersPath, Version1(Ann, Bob));
+
+        PeerBook loaded = new PeerStore(temp.Path).Load(Own);
+
+        Assert.Equal(new[] { Ann, Bob }, loaded.Peers);
+        Assert.False(loaded.IsVerified(Ann.SigningKey));
+        Assert.False(loaded.IsVerified(Bob.SigningKey));
+    }
+
+    [Fact]
+    public void TheNextSaveKeepsTheVersion1FileAsPeersV1JsonThenWritesVersion2()
+    {
+        WriteOwnerOnly(PeersPath, Version1(Ann, Bob));
+        byte[] version1 = File.ReadAllBytes(PeersPath);
+        PeerStore store = new(temp.Path);
+        PeerBook book = store.Load(Own);
+        book.SetVerified(Ann.SigningKey, true);
+
+        store.Save(book);
+
+        Assert.Equal(version1, File.ReadAllBytes(CopyPath));
+        PeerBook loaded = store.Load(Own);
+        Assert.Equal(new[] { Ann, Bob }, loaded.Peers);
+        Assert.True(loaded.IsVerified(Ann.SigningKey));
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(PeersPath));
+        Assert.Equal(2, document.RootElement.GetProperty("version").GetInt32());
+
+        loaded.SetVerified(Bob.SigningKey, true);
+        store.Save(loaded);
+
+        Assert.Equal(version1, File.ReadAllBytes(CopyPath));
+    }
+
+    [Fact]
+    public void AnExistingPeersV1JsonIsNeverOverwritten()
+    {
+        WriteOwnerOnly(PeersPath, Version1(Ann, Bob));
+        WriteOwnerOnly(CopyPath, "an older copy");
+        byte[] before = File.ReadAllBytes(CopyPath);
+        PeerStore store = new(temp.Path);
+
+        store.Save(store.Load(Own));
+
+        Assert.Equal(before, File.ReadAllBytes(CopyPath));
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(PeersPath));
+        Assert.Equal(2, document.RootElement.GetProperty("version").GetInt32());
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void PeersV1JsonAndTheNewPeersJsonAre0600()
+    {
+        WriteOwnerOnly(PeersPath, Version1(Ann));
+        PeerStore store = new(temp.Path);
+
+        store.Save(store.Load(Own));
+
+        UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        Assert.Equal(ownerOnly, File.GetUnixFileMode(CopyPath));
+        Assert.Equal(ownerOnly, File.GetUnixFileMode(PeersPath));
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void AVersion2FileThatGrantsGroupAccessIsStillRefused()
+    {
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        PeerStore store = new(temp.Path);
+        store.Save(book);
+        File.SetUnixFileMode(PeersPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+
+        IdentityException error = Assert.Throws<IdentityException>(() => store.Load(Own));
+
+        Assert.Equal("The peer file grants access to group or others.", error.Message);
+    }
+
+    private static string Entry(PublicIdentity peer, string verified)
+    {
+        return "{\"card\":" + JsonSerializer.Serialize(PeerCard.Format(peer)) + ",\"verified\":" + verified + "}";
+    }
+
+    private static string Version1(params PublicIdentity[] peers)
+    {
+        return "{\"version\":1,\"peers\":["
+            + string.Join(",", peers.Select(peer => JsonSerializer.Serialize(PeerCard.Format(peer)))) + "]}";
+    }
+
+    private static void WriteOwnerOnly(string path, string text)
+    {
+        File.WriteAllText(path, text);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+}

@@ -57,6 +57,7 @@ internal sealed class VerdictApp : IDisposable
     public const string NameTooLong = "The name is longer than 100 bytes.";
     public const string RelayRefused = "The relay URL must use https://, or http:// to this computer.";
     public const string SaveFailed = "The change could not be saved.";
+    public const string PeerUnknown = "The peer is not known.";
     public const string ConsultPending =
         "The owner can decide only after every consulted person has commented or the deadline has passed.";
     public const string VerdictGiven = "Your verdict is already given.";
@@ -224,6 +225,10 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
+    /// <summary>The fingerprint of the own signing key (<see cref="Fingerprint.Of"/>), also before a name is
+    /// set.</summary>
+    public string OwnFingerprint => Fingerprint.Of(keys.SigningKey);
+
     public IReadOnlyList<PeerView> Peers
     {
         get
@@ -235,6 +240,8 @@ internal sealed class VerdictApp : IDisposable
                     {
                         Id = ParticipantId.FromSigningKey(peer.SigningKey).Value,
                         Name = peer.Name,
+                        Fingerprint = Fingerprint.Of(peer.SigningKey),
+                        Verified = book.IsVerified(peer.SigningKey),
                     })
                     .ToList();
             }
@@ -359,6 +366,36 @@ internal sealed class VerdictApp : IDisposable
         {
             StopLoop();
             Start();
+        }
+
+        RaiseChanged();
+        return null;
+    }
+
+    /// <summary>Marks the peer <paramref name="id"/> Verified or Unverified and saves peers.json: null,
+    /// <see cref="PeerUnknown"/>, or <see cref="SaveFailed"/> with the book reloaded from disk.</summary>
+    public string? SetPeerVerified(string id, bool verified)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        lock (gate)
+        {
+            PublicIdentity? peer = book.Peers.FirstOrDefault(known => string.Equals(
+                ParticipantId.FromSigningKey(known.SigningKey).Value, id, StringComparison.Ordinal));
+            if (peer is null)
+            {
+                return PeerUnknown;
+            }
+
+            book.SetVerified(peer.SigningKey, verified);
+            try
+            {
+                peerStore.Save(book);
+            }
+            catch (Exception error) when (IsStoreError(error))
+            {
+                book = peerStore.Load(OwnIdentity(settings.Name));
+                return SaveFailed;
+            }
         }
 
         RaiseChanged();
@@ -1484,6 +1521,12 @@ internal sealed class VerdictApp : IDisposable
         return PeerOf(participant)?.Name ?? "Unknown peer";
     }
 
+    /// <summary>True when <paramref name="participant"/> is a peer marked Verified; never the own instance.</summary>
+    private bool IsVerified(ParticipantId participant)
+    {
+        return participant != own && PeerOf(participant) is { } peer && book.IsVerified(peer.SigningKey);
+    }
+
     private PublicIdentity OwnIdentity(string name)
     {
         return keys.Identity(string.IsNullOrWhiteSpace(name) ? UnsetName : name);
@@ -1583,6 +1626,7 @@ internal sealed class VerdictApp : IDisposable
             Id = request.Id,
             IsMine = mine,
             AskerName = NameOf(request.Asker),
+            AskerVerified = IsVerified(request.Asker),
             Status = request.Status,
             Question = request.Question,
             Context = request.Context,
@@ -1604,6 +1648,7 @@ internal sealed class VerdictApp : IDisposable
                 .Select(comment => new CommentView
                 {
                     AuthorName = NameOf(comment.Author),
+                    AuthorVerified = IsVerified(comment.Author),
                     At = comment.At,
                     Text = comment.Text,
                 })
@@ -1690,6 +1735,7 @@ internal sealed class VerdictApp : IDisposable
             Name = NameOf(participant),
             Role = role,
             IsMe = participant == own,
+            Verified = IsVerified(participant),
             Delivery = delivery,
             CommentCount = request.Comments.Count(comment => comment.Author == participant),
             Answer = answer,

@@ -12,7 +12,7 @@
             @foreach (ParticipantView person in view.Participants)
             {
                 <tr class="participant" data-id="@person.Id">
-                    <td class="name line" title="@SafeText.OneLine(person.Name)">@SafeText.OneLine(person.Name)@(person.IsMe ? " (me)" : "")</td>
+                    <td class="name"><span class="line" title="@SafeText.OneLine(person.Name)">@SafeText.OneLine(person.Name)@(person.IsMe ? " (me)" : "")</span><VerifiedMark Verified="@person.Verified" /></td>
                     <td class="role">@person.Role</td>
                     @if (view.IsMine)
                     {

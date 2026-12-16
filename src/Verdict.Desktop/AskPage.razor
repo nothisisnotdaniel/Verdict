@@ -129,7 +129,8 @@
 
     protected override void Refresh()
     {
-        people = [new PeerView { Id = App.OwnId, Name = "me" }, .. App.Peers];
+        PeerView me = new() { Id = App.OwnId, Name = "me", Fingerprint = App.OwnFingerprint, Verified = false };
+        people = [me, .. App.Peers];
         decidedRequests = App.Sent.Where(request => request.Status == RequestStatus.Decided).ToList();
     }
 

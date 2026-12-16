@@ -1,10 +1,12 @@
 using AngleSharp.Dom;
 using Bunit;
+using Verdict.Core.Identity;
 using Verdict.Identity;
 
 namespace Verdict.Desktop.Tests;
 
-/// <summary>AC-1: the Peers page (own card, copy, paste) and the Settings page refusals.</summary>
+/// <summary>AC-1: the Peers page (own card, copy, paste) and the Settings page refusals. Job 720 AC-6 to AC-8: the
+/// fingerprints, the compare step and the Verified flag.</summary>
 public sealed class PeersSettingsPageTests : IDisposable
 {
     private readonly Network net = new();
@@ -42,7 +44,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         cut.Find("button.add").Click();
 
         Assert.Empty(cut.FindAll(".error"));
-        Assert.Equal(["Bob"], cut.FindAll("li.peer").Select(peer => peer.TextContent));
+        Assert.Equal(["Bob"], cut.FindAll("li.peer .name").Select(peer => peer.TextContent));
         Assert.True(File.Exists(Path.Combine(net.FolderOf("Alice"), PeerStore.FileName)));
         using HttpClient http = new();
         using VerdictApp reopened = new(Options("Alice", http));
@@ -90,6 +92,151 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.Equal(["Bob"], alice.Peers.Select(peer => peer.Name));
     }
 
+    // Job 720 AC-6: the own fingerprint and each peer's fingerprint and status.
+    [Fact]
+    public void Peers_ShowsOwnAndPeerFingerprintsAndStatus()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+
+        Assert.Equal(Fingerprint.Of(Convert(alice.OwnId)), alice.OwnFingerprint);
+        Assert.Contains(cut.FindAll(".own-card h2"), heading => heading.TextContent == "Your fingerprint");
+        Assert.Equal(alice.OwnFingerprint, cut.Find("code.own-fingerprint").TextContent);
+        IElement row = Row(cut, bob.OwnId);
+        Assert.Equal(bob.OwnFingerprint, row.QuerySelector("code.fingerprint")!.TextContent);
+        Assert.Equal("Unverified", row.QuerySelector(".verification")!.TextContent);
+        Assert.Equal("Verify", row.QuerySelector("button.verify")!.TextContent);
+        Assert.Null(row.QuerySelector(".verified"));
+    }
+
+    // Job 720 AC-6: the own fingerprint shows before a name is set (no card yet).
+    [Fact]
+    public void Peers_OwnFingerprintWithoutAName()
+    {
+        using Solo solo = new();
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(solo.App);
+
+        Assert.Equal("Set your name in Settings to get your card.", cut.Find(".own-card .hint").TextContent);
+        Assert.Equal(solo.App.OwnFingerprint, cut.Find("code.own-fingerprint").TextContent);
+        Assert.Equal(14, solo.App.OwnFingerprint.Length);
+    }
+
+    // Job 720 AC-7: Verify opens one compare step at a time with both fingerprints; Cancel changes and saves nothing.
+    [Fact]
+    public void Peers_VerifyOpensCompareStep_CancelChangesNothing()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        PublicIdentity eve = new("<b>Eve</b>\u0001", Verdict.Core.Tests.Identity.Instances.Bytes(70),
+            Verdict.Core.Tests.Identity.Instances.Bytes(110));
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        Assert.Null(alice.AddPeer(PeerCard.Format(eve)));
+        string file = Path.Combine(net.FolderOf("Alice"), PeerStore.FileName);
+        byte[] before = File.ReadAllBytes(file);
+        string eveId = alice.Peers[1].Id;
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        Assert.Empty(cut.FindAll(".compare"));
+
+        Row(cut, bob.OwnId).QuerySelector("button.verify")!.Click();
+        Row(cut, eveId).QuerySelector("button.verify")!.Click();
+
+        IElement compare = Assert.Single(cut.FindAll(".compare"));
+        Assert.Same(compare, Row(cut, eveId).QuerySelector(".compare"));
+        Assert.Equal(
+            ["Your fingerprint", "<b>Eve</b>\uFFFD's fingerprint"],
+            compare.QuerySelectorAll("h3").Select(heading => heading.TextContent));
+        Assert.Equal(
+            [alice.OwnFingerprint, Fingerprint.Of(eve.SigningKey)],
+            compare.QuerySelectorAll("code.fingerprint").Select(code => code.TextContent));
+        Assert.Equal(
+            ["They match: mark verified", "Cancel"],
+            compare.QuerySelectorAll("button").Select(button => button.TextContent));
+        Assert.Empty(cut.FindAll("b"));
+
+        cut.Find(".compare button.cancel").Click();
+
+        Assert.Empty(cut.FindAll(".compare"));
+        Assert.Equal("Unverified", Row(cut, eveId).QuerySelector(".verification")!.TextContent);
+        Assert.All(alice.Peers, peer => Assert.False(peer.Verified));
+        Assert.Equal(before, File.ReadAllBytes(file));
+    }
+
+    // Job 720 AC-7, AC-8: confirming marks the peer Verified and saves it; Remove verification saves it Unverified.
+    [Fact]
+    public void Peers_ConfirmMarksVerifiedAndSaves_RemoveVerificationSavesUnverified()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        int changes = 0;
+        alice.Changed += () => Interlocked.Increment(ref changes);
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+
+        Row(cut, bob.OwnId).QuerySelector("button.verify")!.Click();
+        cut.Find(".compare button.confirm").Click();
+
+        cut.WaitForAssertion(
+            () => Assert.Equal("Verified", Row(cut, bob.OwnId).QuerySelector(".verification")!.TextContent),
+            Wait.Limit);
+        Assert.Empty(cut.FindAll(".compare"));
+        Assert.NotNull(Row(cut, bob.OwnId).QuerySelector(".verified"));
+        Assert.Equal("Remove verification", Row(cut, bob.OwnId).QuerySelector("button.unverify")!.TextContent);
+        Assert.True(Volatile.Read(ref changes) >= 1);
+        Assert.True(Reopened("Alice").Single().Verified);
+
+        Row(cut, bob.OwnId).QuerySelector("button.unverify")!.Click();
+
+        cut.WaitForAssertion(
+            () => Assert.Equal("Unverified", Row(cut, bob.OwnId).QuerySelector(".verification")!.TextContent),
+            Wait.Limit);
+        Assert.False(Reopened("Alice").Single().Verified);
+        Assert.Empty(cut.FindAll(".verify-error"));
+    }
+
+    // Job 720 AC-8: an unknown id is refused and nothing is saved.
+    [Fact]
+    public void SetPeerVerified_UnknownPeer_Refused()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        string file = Path.Combine(net.FolderOf("Alice"), PeerStore.FileName);
+        byte[] before = File.ReadAllBytes(file);
+
+        Assert.Equal("The peer is not known.", alice.SetPeerVerified("unknown", true));
+        Assert.Equal("The peer is not known.", alice.SetPeerVerified(alice.OwnId, true));
+
+        Assert.Equal(before, File.ReadAllBytes(file));
+        Assert.False(Assert.Single(alice.Peers).Verified);
+    }
+
+    // Job 720 AC-8: a failed save gives the fixed text and the book is reloaded from disk with the old flag. The
+    // save is made to fail by a folder at peers.json.new (as PeerBookTests makes peers.json a folder).
+    [Fact]
+    public void Peers_SaveFails_FixedMessageOldFlagKept()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        string file = Path.Combine(net.FolderOf("Alice"), PeerStore.FileName);
+        byte[] before = File.ReadAllBytes(file);
+        Directory.CreateDirectory(file + ".new");
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+
+        Row(cut, bob.OwnId).QuerySelector("button.unverify")!.Click();
+
+        cut.WaitForAssertion(
+            () => Assert.Equal(VerdictApp.SaveFailed, cut.Find(".verify-error").TextContent), Wait.Limit);
+        Assert.Equal("The change could not be saved.", VerdictApp.SaveFailed);
+        Assert.True(Assert.Single(alice.Peers).Verified);
+        Assert.Equal("Verified", Row(cut, bob.OwnId).QuerySelector(".verification")!.TextContent);
+        Assert.Equal(before, File.ReadAllBytes(file));
+    }
+
     [Theory]
     [InlineData("   ", "https://relay.example/", VerdictApp.NameBlank)]
     [InlineData("Alice", "http://relay.example/", VerdictApp.RelayRefused)]
@@ -129,6 +276,23 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.Equal("Saved.", cut.Find(".note").TextContent);
         Assert.Equal("Alice B.", new SettingsStore(net.FolderOf("Alice")).Load().Name);
         Assert.Equal(relay.Length == 0 ? null : relay, alice.RelayUrl);
+    }
+
+    private static IElement Row(IRenderedComponent<PeersPage> cut, string id)
+    {
+        return cut.FindAll("li.peer").Single(row => row.GetAttribute("data-id") == id);
+    }
+
+    private static byte[] Convert(string id)
+    {
+        return System.Buffers.Text.Base64Url.DecodeFromChars(id);
+    }
+
+    private List<PeerView> Reopened(string name)
+    {
+        using HttpClient http = new();
+        using VerdictApp reopened = new(Options(name, http));
+        return reopened.Peers.ToList();
     }
 
     private static string CardText(IElement area)

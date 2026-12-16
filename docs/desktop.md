@@ -21,7 +21,7 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | File | Store | Content |
 |------|-------|---------|
 | `signing.key`, `sealing.key` | `KeyStore` | the instance keys |
-| `peers.json` | `PeerStore` | the peer book |
+| `peers.json` | `PeerStore` | the peer book with each peer's Verified flag; version 2 (version 1, cards only, loads every peer Unverified, and the next save first keeps it as `peers.v1.json`, owner-only, never overwriting an existing copy) ([identity.md](identity.md)) |
 | `settings.json` | `SettingsStore` | `{"version":2,"name","relayUrl","updates":{"enabled","channel","intervalHours"}}`; no file: no name, no relay, update defaults; version 1 (without `updates`) loads with the update defaults, and the next save first keeps it as `settings.v1.json`, owner-only, never overwriting an existing copy ([update.md](update.md)) |
 | `update.log` | `UpdateLog` | one line per update check, the newest 100 ([update.md](update.md)) |
 | `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant and `reminded` (when the reminder was sent or taken, else null); version 4 (version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 4, after it first keeps the older file as it is in `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy) |
@@ -47,6 +47,10 @@ Actions return null or a fixed text (never peer text):
   relay URL that is not `https://`, or `http://` to a loopback host (`localhost`, `127.0.0.1`, `::1`), or holds user
   info ("The relay URL must use https://, or http:// to this computer."). A blank relay URL means none.
 - `AddPeer(card)`: `PeerCard.Parse` then `PeerBook.Add`; their refusal text is shown and nothing changes.
+- `SetPeerVerified(id, verified)`: sets or clears the peer's Verified flag and saves `peers.json`: "The peer is not
+  known." for an id that is no peer (also the own one), "The change could not be saved." with the book reloaded from
+  disk (the flag as it was) when the save fails; `Changed` fires on success. `OwnFingerprint` is the own signing
+  key's `Fingerprint.Of` ([identity.md](identity.md)), also before a name is set.
 - `TakeIntake()`, `DiscardDraft(key)`: drafts pushed from Context ([intake.md](intake.md)); `Send` with
   `AskDraft.DraftKey` opens that draft (same id and source) instead of a new request ("The draft is not known.").
 - `Send(draft)`: builds the request (id: 16 bytes from `IRandomSource`, base64url; option ids `o1`, `o2`, ...;
@@ -147,7 +151,17 @@ visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
   with the note "Deciders who have not answered get one reminder
   a day before the deadline (or halfway there, if sooner)." A refusal shows next to Send and the form stays filled in.
 - **Peers**: the own card with a Copy button (`verdict.js` writes the clipboard; the only script besides Blazor's),
-  a box to paste a peer's card, and the peer list.
+  "Your fingerprint" (also before a name is set), a box to paste a peer's card, and the peer list: each peer's
+  name, its fingerprint (`<code class="fingerprint">`, monospace) and its status as text, "Verified" or
+  "Unverified". An Unverified peer has Verify, which opens the compare step inline under that peer (one at a time):
+  "Your fingerprint" and "<name>'s fingerprint" side by side, with "They match: mark verified" (marks the peer
+  Verified and saves) and "Cancel" (changes and saves nothing). A Verified peer has "Remove verification". The user
+  compares the two fingerprints with the peer out of band (in person or on a call); the flag is advisory and changes
+  no inbound rule.
+- **Verified mark**: `VerifiedMark` puts `<span class="verified" title="Verified peer" aria-label="Verified peer">✓`
+  after a Verified peer's name on the Peers list, the Inbox asker ("from …"), the Request page asker ("Asked by …"),
+  the participant rows (Request page and Sent) and comment authors; outside the ellipsis-cut name, so a long name
+  cannot hide it. Unverified peers, the own instance and "Unknown peer" never carry it.
 - **Settings**: name, relay URL, the refused-message count and last reason, the refused pushed questions
   (count since start and last fixed reason), and "Updates": on/off, channel, interval, its own Save, the version and
   the last update outcome ([update.md](update.md)).

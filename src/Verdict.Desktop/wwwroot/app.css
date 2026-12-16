@@ -33,3 +33,11 @@ fieldset { border: 1px solid #e5e5ea; border-radius: 6px; margin: 12px 0; paddin
 .error { color: #b3261e; }
 .blocked, .note, .hint, .from-context { color: #6e6e73; }
 .card { font-family: ui-monospace, monospace; }
+.fingerprint { font-family: ui-monospace, monospace; letter-spacing: 0.05em; }
+.peers { list-style: none; padding: 0; }
+.peer { padding: 8px 0; border-bottom: 1px solid #e5e5ea; }
+.peer .fingerprint, .peer .verification, .peer > button { margin-left: 12px; }
+.verification.is-verified { color: #1b7f3b; font-weight: 600; }
+.verified { margin-left: 4px; color: #1b7f3b; font-weight: 600; }
+.compare { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; margin-top: 8px; padding: 8px 12px; border: 1px solid #e5e5ea; border-radius: 6px; }
+.compare h3 { margin: 0 0 4px; font-size: 13px; }

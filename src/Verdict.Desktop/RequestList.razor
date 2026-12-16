@@ -23,7 +23,7 @@
             }
             @if (!Mine)
             {
-                <span class="asker line" title="@SafeText.OneLine(item.AskerName)">from @SafeText.OneLine(item.AskerName)</span>
+                <span class="asker line" title="@SafeText.OneLine(item.AskerName)">from @SafeText.OneLine(item.AskerName)</span><VerifiedMark Verified="@item.AskerVerified" />
             }
             <span class="at">@Shown.Time(item.At, App.Time)</span>
             @if (Mine)
