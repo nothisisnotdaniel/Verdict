@@ -301,3 +301,6 @@ blobs straight to the relay. `Open(.., relaySwitch:)` puts a `RelaySwitch` (a `D
 instance and the relay: `Down` makes every request fail with a connection error, `GetsOnly` limits that to the
 fetch. `Solo`'s `CountingHandler` answers 500, with an optional `Body`. Page tests render one bUnit context per instance; every `WaitForAssertion` takes
 `Wait.Limit` (10 s). The fixed random and nonce sources and the temp folder are linked from `Verdict.Core.Tests`.
+An assertion on app state, a callback or a result after a `.Click()` or `.Change()` that starts an async handler
+waits with `WaitForAssertion`/`WaitForState` and `Wait.Limit` first; only a handler that completes synchronously is
+checked directly.
