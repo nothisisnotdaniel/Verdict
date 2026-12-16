@@ -7,7 +7,7 @@
 @if (items.Count == 0)
 {
     <EmptyState IconName="@(Mine ? "sent" : "inbox")"
-                Text="@(Mine ? "You have not asked anything yet." : "No requests yet. You are all caught up.")">
+                Text="@(Mine ? "You have not proposed anything yet." : "No requests yet. You are all caught up.")">
         @if (!Mine && App.RelayUrl is null)
         {
             <p class="hint no-relay">Set a relay URL in Settings to receive requests.</p>

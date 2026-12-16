@@ -339,7 +339,7 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Equal("Escalated", atA.Find("p.status").TextContent);
         Assert.Equal("The deadline passed; you decide.", atA.Find("p.escalated").TextContent);
         Assert.Equal(2, atA.FindAll("[role=radiogroup] input.option-radio:not([disabled])").Count);
-        Assert.Equal("Decide as asker", atA.Find("button.asker-decide-button").TextContent);
+        Assert.Equal("Decide as proposer", atA.Find("button.asker-decide-button").TextContent);
         foreach (VerdictApp app in new[] { b, c })
         {
             IRenderedComponent<RequestList> inbox = pages.Render<RequestList>(app, p => p.Add(x => x.Mine, false));
@@ -347,7 +347,7 @@ public sealed class DeadlineReminderTests : IDisposable
             inbox.WaitForAssertion(
                 () => Assert.Equal("Escalated", inbox.Find("span.status-pill").TextContent), Wait.Limit);
             page.WaitForAssertion(
-                () => Assert.Equal("The deadline passed; the asker decides.", page.Find("p.escalated").TextContent),
+                () => Assert.Equal("The deadline passed; the proposer decides.", page.Find("p.escalated").TextContent),
                 Wait.Limit);
             Assert.Equal("Escalated", page.Find("p.status").TextContent);
             Assert.Empty(page.FindAll("section.asker-decide"));
@@ -432,7 +432,7 @@ public sealed class DeadlineReminderTests : IDisposable
         VerdictApp solo = net.Open("Solo", 5);
         Assert.Null(solo.SaveSettings("Solo", ""));
         Assert.Null(solo.RelayUrl);
-        AskDraft draft = Draft([solo], [], DecisionRule.SingleOwner, 1, DeadlineOutcome.CloseUndecided);
+        ProposeDraft draft = Draft([solo], [], DecisionRule.SingleOwner, 1, DeadlineOutcome.CloseUndecided);
         Assert.Null(solo.Send(draft).Error);
 
         solo.Start();
@@ -743,11 +743,12 @@ public sealed class DeadlineReminderTests : IDisposable
         };
     }
 
-    /// <summary>A's Ask form: options SQLite and Postgres, the deadline <paramref name="hours"/> after now.</summary>
-    private AskDraft Draft(
+    /// <summary>A's Propose form: options SQLite and Postgres, the deadline <paramref name="hours"/> after
+    /// now.</summary>
+    private ProposeDraft Draft(
         VerdictApp[] deciders, VerdictApp[] consulted, DecisionRule rule, int hours, DeadlineOutcome outcome)
     {
-        AskDraft draft = new()
+        ProposeDraft draft = new()
         {
             Question = "Which database?",
             Rule = rule,
@@ -762,7 +763,7 @@ public sealed class DeadlineReminderTests : IDisposable
     }
 
     /// <summary>A sends the draft and every instance polls once (the request reaches its participants).</summary>
-    private async Task<string> AskAsync(AskDraft draft)
+    private async Task<string> AskAsync(ProposeDraft draft)
     {
         (string? key, string? error) = a.Send(draft);
         Assert.Null(error);

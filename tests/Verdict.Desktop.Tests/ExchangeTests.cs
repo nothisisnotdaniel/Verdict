@@ -1,4 +1,6 @@
 using System.Buffers.Text;
+using System.Text.Json.Nodes;
+using Bunit;
 using Microsoft.Extensions.Time.Testing;
 using Verdict.Core;
 using Verdict.Core.Relay;
@@ -28,7 +30,7 @@ public sealed class ExchangeTests : IDisposable
         VerdictApp b = net.Open("Bob", 2);
         VerdictApp c = net.Open("Carol", 3);
         Network.Introduce(a, b, c);
-        AskDraft draft = new() { Question = "Q?", Rule = DecisionRule.AllAgree };
+        ProposeDraft draft = new() { Question = "Q?", Rule = DecisionRule.AllAgree };
         draft.Options[0].Title = "One";
         draft.Options[1].Title = "Two";
         draft.Deciders.Add(a.OwnId);
@@ -53,11 +55,38 @@ public sealed class ExchangeTests : IDisposable
         Assert.Equal(2, a.Undelivered);
     }
 
+    // Job 735 AC-9: a request sent from the Propose page reaches the decider, and the sender's requests.json keeps
+    // its format: version 5 with the record's field "asker".
+    [Fact]
+    public async Task ProposePage_Send_ReachesDeciderAndKeepsRequestsFormat()
+    {
+        using Pages pages = new();
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
+        IRenderedComponent<RequestList> inbox = pages.Render<RequestList>(trio.B, p => p.Add(x => x.Mine, false));
+        cut.Find("input.question").Change("Which cache?");
+        cut.FindAll("input.option-title")[0].Change("Redis");
+        cut.FindAll("input.option-title")[1].Change("Memcached");
+        cut.Find($"li.person[data-id='{trio.B.OwnId}'] input.role-decides").Change(true);
+        cut.Find("button.send").Click();
+        Assert.Empty(cut.FindAll(".error"));
+
+        await Network.PollAsync(trio.A, trio.B);
+        inbox.WaitForAssertion(() => Assert.Single(inbox.FindAll("span.status-pill")), Wait.Limit);
+        RequestView received = Assert.Single(trio.B.Inbox);
+        Assert.Equal("Which cache?", received.Question);
+
+        string path = Path.Combine(trio.Net.FolderOf("Alice"), RequestStore.FileName);
+        JsonObject file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        Assert.Equal(5, (int)file["version"]!);
+        JsonObject record = file["requests"]![0]!["record"]!.AsObject();
+        Assert.Equal(trio.A.OwnId, (string)record["asker"]!);
+    }
+
     // AC-3: a request whose sealed message would pass the blob limit is refused; nothing stored or enqueued.
     [Fact]
     public void Send_TooLarge_RefusedNothingStored()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Context = new string('x', 20_000);
         draft.Options[0].Pros = string.Join('\n', Enumerable.Repeat(new string('p', 900), 30));
         draft.Options[1].Pros = string.Join('\n', Enumerable.Repeat(new string('q', 900), 30));
@@ -75,7 +104,7 @@ public sealed class ExchangeTests : IDisposable
     [Fact]
     public void Send_RefusedOpen_ModelTextNothingSent()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Question = " ";
 
         (string? key, string? error) = trio.A.Send(draft);
@@ -89,7 +118,7 @@ public sealed class ExchangeTests : IDisposable
     // AC-4: after the polls, B and C list the request with the question, context, options with pros and cons, the
     // recommendation and the asker's peer name.
     [Fact]
-    public async Task Ask_ReachesDeciderAndConsulted()
+    public async Task Propose_ReachesDeciderAndConsulted()
     {
         string key = await trio.AskAsync();
 
@@ -156,7 +185,7 @@ public sealed class ExchangeTests : IDisposable
     [Fact]
     public async Task Verdict_Given_IsFinal()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.AllAgree;
         draft.Consulted.Clear();
         draft.Deciders.Add(trio.C.OwnId);
@@ -188,7 +217,7 @@ public sealed class ExchangeTests : IDisposable
     [Fact]
     public async Task Verdict_SentAgain_RepeatNotRefused()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.AllAgree;
         draft.Consulted.Clear();
         draft.Deciders.Add(trio.C.OwnId);
@@ -228,7 +257,7 @@ public sealed class ExchangeTests : IDisposable
         VerdictApp b = net.Open("Bob", 2, time: bobClock);
         VerdictApp c = net.Open("Carol", 3);
         Network.Introduce(a, b, c);
-        AskDraft draft = new()
+        ProposeDraft draft = new()
         {
             Question = "Which database?",
             Rule = DecisionRule.ConsultThenOwner,
@@ -285,7 +314,7 @@ public sealed class ExchangeTests : IDisposable
     [Fact]
     public async Task Verdict_AfterDeadline_Allowed()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Deadline = Network.Start.AddHours(1);
         draft.Outcome = DeadlineOutcome.Escalate;
         Assert.Null(trio.A.Send(draft).Error);
@@ -361,7 +390,7 @@ public sealed class ExchangeTests : IDisposable
         await Network.PollAsync(trio.C, trio.A, trio.B, trio.C);
         Assert.Null(trio.B.GiveVerdict(key, "o2", "Yes."));
         await Network.PollAsync(trio.B, trio.A, trio.B, trio.C);
-        AskDraft second = trio.Draft();
+        ProposeDraft second = trio.Draft();
         second.Question = "Which cache?";
         (string? secondKey, string? error) = trio.A.Send(second);
         Assert.Null(error);

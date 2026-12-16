@@ -347,7 +347,7 @@ p.escalated { color: var(--status-escalated-fg); }
   display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3);
   margin: var(--space-4) 0;
 }
-.ask-step.options { display: block; }
+.propose-step.options { display: block; }
 .option-card {
   position: relative; display: block; height: 100%; margin: 0; padding: var(--space-3) var(--space-4);
   color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-default);
@@ -440,15 +440,15 @@ p.escalated { color: var(--status-escalated-fg); }
 }
 .from-context { font-size: var(--text-sm); }
 
-/* Ask */
-.ask-layout { display: flex; align-items: flex-start; gap: var(--space-6); }
-.ask-form { flex: 1; min-width: 0; max-width: 640px; }
-.ask-step {
+/* Propose */
+.propose-layout { display: flex; align-items: flex-start; gap: var(--space-6); }
+.propose-form { flex: 1; min-width: 0; max-width: 640px; }
+.propose-step {
   margin-bottom: var(--space-4); padding: var(--space-4); background: var(--bg-surface);
   border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); box-shadow: 0 1px 2px var(--shadow-color);
 }
-.ask-step-header { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
-.ask-step-header h2 { margin: 0; }
+.propose-step-header { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
+.propose-step-header h2 { margin: 0; }
 .step-number {
   display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
   font-size: var(--text-xs); font-weight: 700; color: var(--text-on-accent); background: var(--accent-primary);
@@ -484,12 +484,12 @@ p.escalated { color: var(--status-escalated-fg); }
 }
 .seg-item:has(input:focus-visible) { outline: 2px solid var(--border-focus); outline-offset: 1px; }
 .rule-explanation { margin: var(--space-2) 0 var(--space-3); font-size: var(--text-sm); color: var(--text-secondary); }
-.ask-submit { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); }
+.propose-submit { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); }
 .check { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); }
 .decider-preview { position: sticky; top: 0; width: 260px; flex-shrink: 0; }
 /* A narrow window stacks the preview below the form instead of squeezing the form. */
 @media (max-width: 900px) {
-  .ask-layout { flex-direction: column; align-items: stretch; }
+  .propose-layout { flex-direction: column; align-items: stretch; }
   .decider-preview { position: static; width: auto; }
 }
 .preview-eyebrow {

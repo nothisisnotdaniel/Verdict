@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,7 +9,7 @@ namespace Verdict.Desktop.Tests;
 
 /// <summary>Job 723: the restyled shell and pages. The sidebar with its badges and footer (AC-1, AC-2), the status
 /// pills and details lines (AC-3), option cards (AC-4, AC-5), participant chips (AC-6), the Decided banner (AC-7),
-/// the Ask sections, preview and Send check (AC-8 to AC-10), card sections (AC-11), empty states (AC-12) and peer
+/// the Propose sections, preview and Send check (AC-8 to AC-10), card sections (AC-11), empty states (AC-12) and peer
 /// text through SafeText in every new element (AC-15). Every wait is for rendered markup (Wait.Limit).</summary>
 public sealed class LayoutTests : IDisposable
 {
@@ -37,14 +38,14 @@ public sealed class LayoutTests : IDisposable
         Assert.Equal("End-to-end encrypted", tag.GetAttribute("title"));
         IReadOnlyList<IElement> items = atB.FindAll("nav button.nav-item");
         Assert.Equal(
-            ["Inbox", "Sent", "Drafts", "Ask", "Peers", "Settings"],
+            ["Inbox", "Sent", "Drafts", "Propose", "Peers", "Settings"],
             items.Select(item => item.QuerySelector(".nav-label")!.TextContent));
         Assert.All(items, item => Assert.Equal("true", item.QuerySelector("svg")!.GetAttribute("aria-hidden")));
         IElement current = Assert.Single(atB.FindAll("nav button[aria-current=page]"));
         Assert.Equal("Inbox", current.QuerySelector(".nav-label")!.TextContent);
         Assert.Equal(new Dictionary<string, string> { ["Peers"] = "2" }, Badges(atB));
 
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.SingleOwner;
         draft.Consulted.Clear();
         Assert.Null(trio.A.Send(draft).Error);
@@ -62,6 +63,22 @@ public sealed class LayoutTests : IDisposable
         await Network.PollAsync(trio.B, trio.A);
         atA.WaitForAssertion(
             () => Assert.Equal(new Dictionary<string, string> { ["Peers"] = "2" }, Badges(atA)), Wait.Limit);
+    }
+
+    // Job 735 AC-1: clicking Propose shows the page with the heading Propose and marks it current.
+    [Fact]
+    public void Sidebar_ProposeOpensThePropose()
+    {
+        IRenderedComponent<App> cut = RenderApp(trio.A);
+        IElement propose = cut.FindAll("nav button.nav-item")
+            .Single(item => item.QuerySelector(".nav-label")!.TextContent == "Propose");
+
+        propose.Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("Propose", cut.Find("h1.page-title").TextContent), Wait.Limit);
+        IElement current = Assert.Single(cut.FindAll("nav button[aria-current=page]"));
+        Assert.Equal("Propose", current.QuerySelector(".nav-label")!.TextContent);
+        Assert.Single(cut.FindAll("aside.decider-preview"));
     }
 
     // AC-1: the Drafts badge counts drafts.
@@ -108,7 +125,7 @@ public sealed class LayoutTests : IDisposable
     [Fact]
     public async Task Lists_ShowPillsAndDetails()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Deadline = Network.Start.AddDays(3);
         Assert.Null(trio.A.Send(draft).Error);
         await Network.PollAsync(trio.A, trio.B, trio.C);
@@ -160,7 +177,7 @@ public sealed class LayoutTests : IDisposable
     [Fact]
     public async Task RequestPage_OptionCards_ChooseByClicking()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.SingleOwner;
         Assert.Null(trio.A.Send(draft).Error);
         await Network.PollAsync(trio.A, trio.B);
@@ -247,7 +264,7 @@ public sealed class LayoutTests : IDisposable
     [Fact]
     public async Task RequestPage_DecidedBanner_ByVerdict()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.SingleOwner;
         Assert.Null(trio.A.Send(draft).Error);
         await Network.PollAsync(trio.A, trio.B, trio.C);
@@ -281,7 +298,7 @@ public sealed class LayoutTests : IDisposable
     [Fact]
     public async Task RequestPage_DecidedBanner_ByAsker()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.SingleOwner;
         draft.Deadline = Network.Start.AddHours(10);
         draft.Outcome = DeadlineOutcome.Escalate;
@@ -298,20 +315,20 @@ public sealed class LayoutTests : IDisposable
         Assert.Equal("Decided by Alice", atA.Find("section.decided-banner p.decided-by").TextContent.Trim());
         Assert.Empty(atA.FindAll(".decided-reason"));
         atB.WaitForAssertion(
-            () => Assert.Equal("Decided by the asker", atB.Find("section.decided-banner p.decided-by").TextContent),
+            () => Assert.Equal("Decided by the proposer", atB.Find("section.decided-banner p.decided-by").TextContent),
             Wait.Limit);
     }
 
     // AC-8: numbered sections, a role control per person that replaces the earlier role, and the rule control with
     // its explanation; the reminder hint stays.
     [Fact]
-    public void Ask_SectionsRolesAndRule()
+    public void Propose_SectionsRolesAndRule()
     {
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A);
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
 
         Assert.Equal(
             ["1 Question", "2 Options", "3 People", "4 Rules"],
-            cut.FindAll("section.ask-step .ask-step-header").Select(header =>
+            cut.FindAll("section.propose-step .propose-step-header").Select(header =>
                 header.QuerySelector(".step-number")!.TextContent + " " + header.QuerySelector("h2")!.TextContent));
         Assert.Equal(
             ["Role for me", "Role for Bob", "Role for Carol"],
@@ -352,12 +369,12 @@ public sealed class LayoutTests : IDisposable
 
     // AC-9: the decider preview follows the fields.
     [Fact]
-    public void Ask_DeciderPreview_FollowsTheFields()
+    public void Propose_DeciderPreview_FollowsTheFields()
     {
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A);
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
         IElement preview = cut.Find("aside.decider-preview");
         Assert.Equal("Decider preview", preview.QuerySelector("h2")!.TextContent);
-        Assert.Equal("Asked by Alice · Single owner", cut.Find(".preview-meta").TextContent);
+        Assert.Equal("Proposed by Alice · Single owner", cut.Find(".preview-meta").TextContent);
 
         cut.Find("input.question").Change("Which cache?");
         cut.FindAll("input.option-title")[0].Change("Redis");
@@ -367,7 +384,7 @@ public sealed class LayoutTests : IDisposable
         cut.Find($"input.rule-option[value={nameof(DecisionRule.Majority)}]").Change(true);
 
         Assert.Equal("Which cache?", cut.Find(".preview-question").TextContent);
-        Assert.Equal("Asked by Alice · Majority", cut.Find(".preview-meta").TextContent);
+        Assert.Equal("Proposed by Alice · Majority", cut.Find(".preview-meta").TextContent);
         IReadOnlyList<IElement> options = cut.FindAll(".preview-option");
         Assert.Equal(2, options.Count);
         Assert.Equal("Redis", options[0].QuerySelector(".preview-title")!.TextContent);
@@ -385,9 +402,9 @@ public sealed class LayoutTests : IDisposable
 
     // AC-10: a refusal from Send itself (too large) shows with role=alert and keeps the form.
     [Fact]
-    public void Ask_SendRefused_ShowsAlertKeepsForm()
+    public void Propose_SendRefused_ShowsAlertKeepsForm()
     {
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A);
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
         cut.Find("input.question").Change("Which database?");
         cut.Find("textarea.context").Change(new string('x', 20_000));
         cut.FindAll("input.option-title")[0].Change("SQLite");
@@ -413,8 +430,8 @@ public sealed class LayoutTests : IDisposable
     {
         string folder = trio.Net.FolderOf("Alice");
         Dictionary<string, byte[]> before = Snapshot(folder);
-        AskDraft valid = trio.Draft();
-        AskDraft refused = trio.Draft();
+        ProposeDraft valid = trio.Draft();
+        ProposeDraft refused = trio.Draft();
         refused.Deciders.Clear();
 
         Assert.Null(trio.A.CheckDraft(valid));
@@ -466,7 +483,50 @@ public sealed class LayoutTests : IDisposable
 
         Assert.Equal("No requests yet. You are all caught up.", inbox.Find(".empty-state p.empty").TextContent);
         Assert.NotNull(inbox.Find(".empty-state").QuerySelector("p.hint.no-relay"));
-        Assert.Equal("You have not asked anything yet.", sent.Find(".empty-state p.empty").TextContent);
+        Assert.Equal("You have not proposed anything yet.", sent.Find(".empty-state p.empty").TextContent);
+    }
+
+    // Job 735 AC-7: the Propose page, the Sent list (empty and with rows) and the Request page at proposer and
+    // decider (open, escalated, decided by verdict, decided by the proposer) never say ask, asks, asked or asker.
+    [Fact]
+    public async Task ShownTexts_NeverSayAsk()
+    {
+        IRenderedComponent<ProposePage> propose = pages.Render<ProposePage>(trio.A);
+        IRenderedComponent<RequestList> sent = pages.Render<RequestList>(trio.A, p => p.Add(x => x.Mine, true));
+        sent.WaitForAssertion(() => Assert.Single(sent.FindAll(".empty-state")), Wait.Limit);
+        AssertNoAsk(propose);
+        AssertNoAsk(sent);
+
+        ProposeDraft escalating = trio.Draft();
+        escalating.Rule = DecisionRule.SingleOwner;
+        escalating.Deadline = Network.Start.AddHours(10);
+        escalating.Outcome = DeadlineOutcome.Escalate;
+        (string? escalatedKey, string? error) = trio.A.Send(escalating);
+        Assert.Null(error);
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        AssertRequestPages(escalatedKey!, "Open", "p.status");
+
+        trio.Net.Clock.Advance(TimeSpan.FromHours(10));
+        trio.A.CheckDeadlines();
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        AssertRequestPages(escalatedKey!, "The deadline passed;", "p.escalated");
+
+        Assert.Null(trio.A.DecideAsAsker(escalatedKey!, "o1"));
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        AssertRequestPages(escalatedKey!, "Decided by", "section.decided-banner p.decided-by");
+
+        ProposeDraft single = trio.Draft();
+        single.Question = "Which cache?";
+        single.Rule = DecisionRule.SingleOwner;
+        (string? verdictKey, string? sendError) = trio.A.Send(single);
+        Assert.Null(sendError);
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        Assert.Null(trio.B.GiveVerdict(verdictKey!, "o2", "We have ops."));
+        await Network.PollAsync(trio.B, trio.A, trio.B, trio.C);
+        AssertRequestPages(verdictKey!, "Decided: Postgres", "section.decided-banner h2.decided-title");
+
+        sent.WaitForAssertion(() => Assert.Equal(2, sent.FindAll("span.status-pill").Count), Wait.Limit);
+        AssertNoAsk(sent);
     }
 
     // AC-15: a peer name with a bidi override and markup renders as cleaned literal text in the chips, the banner,
@@ -479,7 +539,7 @@ public sealed class LayoutTests : IDisposable
         VerdictApp bob = net.Open("Bob", 2);
         Assert.Null(bob.SaveSettings(EvilName, net.RelayUrl.AbsoluteUri));
         Network.Introduce(alice, bob);
-        AskDraft draft = new() { Question = "Which?", Rule = DecisionRule.SingleOwner };
+        ProposeDraft draft = new() { Question = "Which?", Rule = DecisionRule.SingleOwner };
         draft.Options[0].Title = "\u202E<i>One</i>";
         draft.Options[0].Pros = "<u>pro</u>";
         draft.Options[1].Title = "Two";
@@ -492,7 +552,7 @@ public sealed class LayoutTests : IDisposable
 
         IRenderedComponent<RequestPage> page = pages.Render<RequestPage>(alice, p => p.Add(x => x.Key, key!));
         IRenderedComponent<App> footer = RenderApp(bob);
-        IRenderedComponent<AskPage> ask = pages.Render<AskPage>(alice);
+        IRenderedComponent<ProposePage> ask = pages.Render<ProposePage>(alice);
         string shown = SafeText.OneLine(EvilName);
 
         Assert.Equal(shown, page.Find("li.participant-chip .chip-name").TextContent);
@@ -535,7 +595,29 @@ public sealed class LayoutTests : IDisposable
                 StringComparer.Ordinal);
     }
 
-    private static IElement Person(IRenderedComponent<AskPage> cut, string id)
+    /// <summary>Renders the request at the proposer (A) and the decider (B), waits until each shows
+    /// <paramref name="expected"/> at <paramref name="css"/>, then checks the whole page text.</summary>
+    private void AssertRequestPages(string key, string expected, string css)
+    {
+        foreach (VerdictApp app in new[] { trio.A, trio.B })
+        {
+            IRenderedComponent<RequestPage> page = pages.Render<RequestPage>(app, p => p.Add(x => x.Key, key));
+            page.WaitForAssertion(
+                () => Assert.StartsWith(expected, page.Find(css).TextContent.Trim(), StringComparison.Ordinal),
+                Wait.Limit);
+            AssertNoAsk(page);
+        }
+    }
+
+    private static void AssertNoAsk<T>(IRenderedComponent<T> cut)
+        where T : Microsoft.AspNetCore.Components.IComponent
+    {
+        string shown = string.Concat(cut.Nodes.Select(node => node.TextContent));
+        Assert.False(string.IsNullOrWhiteSpace(shown));
+        Assert.DoesNotMatch(new Regex(@"\b(ask|asks|asked|asker)\b", RegexOptions.IgnoreCase), shown);
+    }
+
+    private static IElement Person(IRenderedComponent<ProposePage> cut, string id)
     {
         return cut.FindAll("li.person").Single(row => row.GetAttribute("data-id") == id);
     }

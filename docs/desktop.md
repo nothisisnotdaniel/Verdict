@@ -53,7 +53,7 @@ Actions return null or a fixed text (never peer text):
   disk (the flag as it was) when the save fails; `Changed` fires on success. `OwnFingerprint` is the own signing
   key's `Fingerprint.Of` ([identity.md](identity.md)), also before a name is set.
 - `TakeIntake()`, `DiscardDraft(key)`: drafts pushed from Context ([intake.md](intake.md)); `Send` with
-  `AskDraft.DraftKey` opens that draft (same id and source) instead of a new request ("The draft is not known.").
+  `ProposeDraft.DraftKey` opens that draft (same id and source) instead of a new request ("The draft is not known.").
 - `Send(draft)`: builds the request (id: 16 bytes from `IRandomSource`, base64url; option ids `o1`, `o2`, ...;
   pros and cons one per line), `Open`s it (a `DecisionException` text is shown and nothing is sent), seals one
   `request` message per participant other than this instance (every participant must be a peer), stores the request
@@ -63,19 +63,19 @@ Actions return null or a fixed text (never peer text):
   `Send` up to sealing (an unknown draft, the model's `Open` checks, the superseded request, every participant a peer:
   "Every participant must be a peer or this instance.") on a throw-away model with the id "check": it draws no
   random id, writes no file and enqueues nothing. "Too large" is known only when `Send` seals, so it stays a `Send`
-  refusal. The Ask page calls it on every render to disable Send.
+  refusal. The Propose page calls it on every render to disable Send.
 - `Comment(key, text)` and `GiveVerdict(key, option, reason)`: the model checks them on a copy first. The asker
   applies them at once and sends an update; any other participant sends a `comment` or signed `verdict` message to
   the asker (and keeps its own verdict choice to show). The asker is the authority: participants see comments and
   the decision once the asker's update arrives. A verdict is final: once the asker has it (its own record, or the
   asker's latest update lists the decider in `answered`) `GiveVerdict` refuses ("Your verdict is already given.").
-  Until then the control shows "Your verdict is sent; the asker has not taken it yet." and, while the rule allows a
+  Until then the control shows "Your verdict is sent; the proposer has not taken it yet." and, while the rule allows a
   verdict on the decider's clock, a "Send again" button that sends the same option again (a different one is
   refused). So a verdict the asker dropped, for example because its clock had not yet passed the deadline, is not
   stuck; a copy the asker already took is dropped there as an identical repeat (job 729): deleted from the relay,
   nothing changed or answered, and not counted as refused, so a good-faith resend does not look like a forged one.
 
-- `Reopen(key, deadline)` (job 709): only the asker ("Only the asker can reopen a request."; an unknown key: "The
+- `Reopen(key, deadline)` (job 709): only the asker ("Only the proposer can reopen a request."; an unknown key: "The
   request is not known."); the model's refusals as text ("Only a decided request can be reopened.", "The deadline
   must be in the future."). It reopens the request for the next round, saves it and sends an update (round,
   deadline and past rounds) to every participant, and stores the reopen time as `reopened` (job 724; a refused
@@ -136,7 +136,7 @@ Peers cannot fill the request store (job 725). `VerdictAppOptions` sets three li
 verified envelope, never a payload field:
 
 - `InboundOpenPerAsker` (default 50): a new `request` from an asker who already has that many stored requests with
-  status `Open` is dropped with "The asker has too many open requests here.";
+  status `Open` is dropped with "The proposer has too many open requests here.";
 - `InboundOpenTotal` (default 500): a new `request` while that many stored requests asked by other instances are
   `Open` is dropped with "Too many open requests are waiting here."; requests this instance asked count toward
   neither cap, and a request that is decided, undecided or withdrawn frees its place;
@@ -151,7 +151,7 @@ that reopens a request is not checked against the open caps (only against the by
 ## Pages
 
 A left sidebar (`Sidebar.razor`) holds the brand "Verdict" with an "E2EE" tag (`title="End-to-end encrypted"`), six
-nav buttons Inbox, Sent, Drafts, Ask, Peers and Settings (each with an inline SVG icon, `aria-hidden="true"`; the
+nav buttons Inbox, Sent, Drafts, Propose, Peers and Settings (each with an inline SVG icon, `aria-hidden="true"`; the
 current one has `aria-current="page"`) and a footer. A nav button shows a count badge (`span.nav-badge`) only above
 0: Inbox = open Inbox requests where this instance is a decider without a sent verdict; Sent = open Sent requests;
 Drafts = drafts; Peers = peers. The sidebar is a `LiveComponent`, so badges follow `Changed` without a reload. The
@@ -170,12 +170,12 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   adds per participant a row: role (Decider or Consulted), delivery state of the request message (not yet
   delivered, delivered, failed), comment count, and for a decider "Waiting" or the option title. Empty lists show an
   empty state: Inbox "No requests yet. You are all caught up." (without a relay URL it adds the hint pointing to
-  Settings), Sent "You have not asked anything yet.".
+  Settings), Sent "You have not proposed anything yet.".
 - **Request**: a header with the question and the status pill (the Sent pill), then a meta line: asker, rule chip,
   "Round N" (from round 2), deadline; context below. A Decided request shows a banner: "Decided: <option>", the
   decided time, and "Decided by <names>": on the asker the deciders whose current verdict names the decided option
   (with the verified mark), or the asker's own name when it decided as asker, each such verdict's reason quoted
-  below; on a participant "Decided by the asker" when the asker decided after escalation, else no "by" part and no
+  below; on a participant "Decided by the proposer" when the asker decided after escalation, else no "by" part and no
   reasons. The asker's Reopen (optional new deadline, local time; a refusal shows next to it, `role="alert"`) sits
   in the banner; others never see it. Earlier rounds show as "Round N: <option title>, <date>". Options are cards:
   title, each pro as "+" and each con as "−" (the marker has `aria-label` "Pro"/"Con"), "Recommended" on the
@@ -187,16 +187,17 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   before the deadline), the radios and the controls are disabled and the panel shows why (`role="status"`). A sent
   verdict that the asker has not taken yet has "Send again". A decider without a verdict on an open request sees
   "Reminder: your verdict is due by <deadline>." once it took a reminder (the asker as decider: from the reminder
-  time). An escalated request says "The deadline passed; you decide." to the asker, with "Decide as asker" for the
-  chosen card, and "The deadline passed; the asker decides." to everyone else. Participants show as chips (initial,
+  time). An escalated request says "The deadline passed; you decide." to the asker, with "Decide as proposer" for the
+  chosen card, and "The deadline passed; the proposer decides." to everyone else. Participants show as chips (initial,
   name with the verified mark, role, and for a decider "Answered" or "Waiting"; for a consulted person "N comments",
   "1 comment", to the asker only) under "N of M deciders answered" and a native `<progress>` (value N, max M; no
   width style, the CSP forbids inline styles). Comments and the comment box follow.
-- **Drafts**: drafts pushed from Context, newest first: the question, "From Context: <note>", Open (the Ask page
+- **Drafts**: drafts pushed from Context, newest first: the question, "From Context: <note>", Open (the Propose page
   filled from the draft, showing "From Context: <note> (?d <key>)"; Send opens that draft) and Discard. Inbox and
   Sent list no drafts. The Request page of a request with a source shows the same "From Context" line. No drafts:
   an empty state.
-- **Ask**: four numbered sections. 1 Question: question and context. 2 Options: two or more options (title, pros
+- **Propose** (`ProposePage`, job 735; users see "Propose" and "proposer", while the model, the stored files and
+  the wire keep the term `asker`): four numbered sections. 1 Question: question and context. 2 Options: two or more options (title, pros
   and cons one per line, add and remove) and the recommendation. 3 People: "me" and every peer, each with a
   segmented control (`role="radiogroup"`, `aria-label` "Role for <name>") Decides / Consulted / — (none); choosing
   one replaces the person's earlier role. 4 Rules: a segmented control of the four rules with a one-line
@@ -204,7 +205,7 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   clock's time zone) and what happens at it, "Supersedes" (none, or a decided request this instance asked, shown as
   "<question> (round N: <decided option>)"), with the note "Deciders who have not answered get one reminder a day
   before the deadline (or halfway there, if sooner)." Beside the form a "Decider preview" shows the question,
-  "Asked by <own name, or "me"> · <rule>" and the options with "+" pros, "−" cons and the Recommended badge; it
+  "Proposed by <own name, or "me"> · <rule>" and the options with "+" pros, "−" cons and the Recommended badge; it
   follows every field (below the form in a window narrower than 900px). Send is disabled while the page's check returns a text, shown next to it (`role="status"`):
   "The deadline is not a time." for a deadline field that does not parse, else `CheckDraft`. A refusal from `Send`
   itself (too large) shows with `role="alert"` and the form stays filled in.
@@ -222,7 +223,7 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   nothing). A Verified peer has "Remove verification". The user compares the two fingerprints with the peer out of
   band (in person or on a call); the flag is advisory and changes no inbound rule.
 - **Verified mark**: `VerifiedMark` puts `<span class="verified" title="Verified peer" aria-label="Verified peer">✓`
-  after a Verified peer's name on the Peers list, the Inbox asker, the Request page asker ("Asked by …"), the
+  after a Verified peer's name on the Peers list, the Inbox asker, the Request page asker ("Proposed by …"), the
   participant chips (Request page) and rows (Sent), the "Decided by" names and comment authors; outside the
   ellipsis-cut name, so a long name cannot hide it. Unverified peers, the own instance and "Unknown peer" never
   carry it.

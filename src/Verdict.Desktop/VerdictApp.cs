@@ -74,10 +74,10 @@ internal sealed partial class VerdictApp : IDisposable
     public const string ConsultPending =
         "The owner can decide only after every consulted person has commented or the deadline has passed.";
     public const string VerdictGiven = "Your verdict is already given.";
-    public const string VerdictSent = "Your verdict is sent; the asker has not taken it yet.";
+    public const string VerdictSent = "Your verdict is sent; the proposer has not taken it yet.";
     public const string VerdictKnown = "The decider has already given a verdict.";
 
-    public const string ReopenNotAsker = "Only the asker can reopen a request.";
+    public const string ReopenNotAsker = "Only the proposer can reopen a request.";
 
     public const string SupersededChanged = "The superseded decision has changed; choose it again.";
     public const string ReminderUnknown = "The reminder is for an unknown request.";
@@ -94,7 +94,7 @@ internal sealed partial class VerdictApp : IDisposable
         "This draft was sent or discarded after you opened it. Sending now starts a new request, not linked to "
         + "Context.";
     public const string UpdateIntervalRefused = "The update interval must be between 1 hour and 7 days.";
-    public const string AskerFull = "The asker has too many open requests here.";
+    public const string AskerFull = "The proposer has too many open requests here.";
     public const string InboxFull = "Too many open requests are waiting here.";
     public const string StoreFull = "The request file has no room for received messages.";
 
@@ -574,12 +574,12 @@ internal sealed partial class VerdictApp : IDisposable
         return null;
     }
 
-    /// <summary>Opens a request from the Ask form, stores it and enqueues one sealed request message per
-    /// participant other than this instance. With <see cref="AskDraft.DraftKey"/> it opens that stored draft (same
+    /// <summary>Opens a request from the Propose form, stores it and enqueues one sealed request message per
+    /// participant other than this instance. With <see cref="ProposeDraft.DraftKey"/> it opens that stored draft (same
     /// id and Context source) in place of a new request. Returns the request's key, or the refusal (the model's
     /// <see cref="DecisionException"/> text, <see cref="TooLarge"/>, <see cref="DraftUnknown"/>, …) with nothing
     /// stored or enqueued and the draft unchanged.</summary>
-    public (string? Key, string? Error) Send(AskDraft draft)
+    public (string? Key, string? Error) Send(ProposeDraft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
         lock (gate)
@@ -645,7 +645,7 @@ internal sealed partial class VerdictApp : IDisposable
     /// decision or a participant who is not a peer; null when it passes. It checks a copy (a fixed id, nothing drawn
     /// from the random source): it stores, saves and enqueues nothing. <see cref="TooLarge"/> and a failed save are
     /// known only on <see cref="Send"/>.</summary>
-    public string? CheckDraft(AskDraft draft)
+    public string? CheckDraft(ProposeDraft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
         lock (gate)
@@ -1146,7 +1146,7 @@ internal sealed partial class VerdictApp : IDisposable
     /// <paramref name="stored"/>), opened at <paramref name="now"/>; returns the first refusal or null. Called inside
     /// the lock; changes no state.</summary>
     private string? Build(
-        AskDraft draft, StoredRequest? stored, string id, DateTimeOffset now, out DecisionRequest request)
+        ProposeDraft draft, StoredRequest? stored, string id, DateTimeOffset now, out DecisionRequest request)
     {
         request = new DecisionRequest(id, own, time);
         try
@@ -1399,7 +1399,7 @@ internal sealed partial class VerdictApp : IDisposable
         StoredRequest? stored = Find(own, comment.RequestId);
         if (stored is null)
         {
-            return "The comment is for a request this instance did not ask.";
+            return "The comment is for a request this instance did not propose.";
         }
 
         if (stored.CommentIds.Any(key => key.Author == sender
@@ -1432,7 +1432,7 @@ internal sealed partial class VerdictApp : IDisposable
         StoredRequest? stored = Find(own, SignedVerdicts.RequestIdOf(opened));
         if (stored is null)
         {
-            return "The verdict is for a request this instance did not ask.";
+            return "The verdict is for a request this instance did not propose.";
         }
 
         if (SignedVerdicts.RoundOf(opened) != stored.Record.Round)

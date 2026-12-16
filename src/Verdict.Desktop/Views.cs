@@ -202,8 +202,8 @@ internal sealed class PastRoundView
     public required DateTimeOffset DecidedAt { get; init; }
 }
 
-/// <summary>What the Ask page sends: the form's fields as typed.</summary>
-internal sealed class AskDraft
+/// <summary>What the Propose page sends: the form's fields as typed.</summary>
+internal sealed class ProposeDraft
 {
     /// <summary>The key of the stored draft (a question pushed from Context) this form completes, or null for a new
     /// request.</summary>
@@ -236,13 +236,13 @@ internal sealed class AskDraft
     /// that request is no longer decided in this round.</summary>
     public int SupersedesRound { get; set; }
 
-    /// <summary>The Ask form filled from a stored draft: its question, context, options (pros and cons one per line;
-    /// at least two rows, blank ones added), recommendation, people, rule and deadline. The texts are pushed, so
+    /// <summary>The Propose form filled from a stored draft: its question, context, options (pros and cons one per
+    /// line; at least two rows, blank ones added), recommendation, people, rule and deadline. The texts are pushed, so
     /// untrusted: they come cleaned (<see cref="SafeText"/>), and the form sends what it shows.</summary>
-    public static AskDraft From(RequestView draft)
+    public static ProposeDraft From(RequestView draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
-        AskDraft form = new()
+        ProposeDraft form = new()
         {
             DraftKey = draft.Key,
             Question = SafeText.Clean(draft.Question),
@@ -277,7 +277,7 @@ internal sealed class AskDraft
     }
 }
 
-/// <summary>One option on the Ask page; pros and cons one per line.</summary>
+/// <summary>One option on the Propose page; pros and cons one per line.</summary>
 internal sealed class OptionDraft
 {
     public string Title { get; set; } = "";
