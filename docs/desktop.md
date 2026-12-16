@@ -181,7 +181,7 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   "<question> (round N: <decided option>)"), with the note "Deciders who have not answered get one reminder a day
   before the deadline (or halfway there, if sooner)." Beside the form a "Decider preview" shows the question,
   "Asked by <own name, or "me"> · <rule>" and the options with "+" pros, "−" cons and the Recommended badge; it
-  follows every field. Send is disabled while the page's check returns a text, shown next to it (`role="status"`):
+  follows every field (below the form in a window narrower than 900px). Send is disabled while the page's check returns a text, shown next to it (`role="status"`):
   "The deadline is not a time." for a deadline field that does not parse, else `CheckDraft`. A refusal from `Send`
   itself (too large) shows with `role="alert"` and the form stays filled in.
 - **Peers**: card sections. "Your card": the own card with a Copy button (`verdict.js` writes the clipboard; the
