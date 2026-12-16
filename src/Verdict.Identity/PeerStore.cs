@@ -15,19 +15,23 @@ public sealed class PeerStore
 
     private readonly string folder;
     private readonly uint? owner;
+    private readonly NativePlatform platform;
 
     public PeerStore(string folder)
-        : this(folder, NativeFile.EffectiveUser())
+        : this(folder, NativeFile.EffectiveUser(), NativePlatform.Current)
     {
     }
 
     /// <param name="owner">The uid that must own the folder and peers.json (the process's effective uid; tests pass
     /// another one); null on Windows.</param>
-    internal PeerStore(string folder, uint? owner)
+    /// <param name="platform">The Unix flavour (<see cref="NativePlatform.Current"/>; tests pass an unknown
+    /// one).</param>
+    internal PeerStore(string folder, uint? owner, NativePlatform platform)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         this.folder = folder;
         this.owner = owner;
+        this.platform = platform;
     }
 
     /// <summary>The book of <paramref name="own"/> with the stored peers; empty when there is no file yet. Throws
@@ -42,7 +46,7 @@ public sealed class PeerStore
         if (OwnerOnlyFile.Exists(folder))
         {
             // As KeyStore does: a data folder that others can write lets them swap peers.json.
-            OwnerOnlyFile.PrepareFolder(folder, owner);
+            OwnerOnlyFile.PrepareFolder(folder, owner, platform);
         }
 
         string path = Path.Combine(folder, FileName);
@@ -52,7 +56,7 @@ public sealed class PeerStore
         }
 
         byte[] bytes = OwnerOnlyFile.Read(
-            path, "The peer file", 1, MaxFileBytes, "The peer file is not valid.", owner);
+            path, "The peer file", 1, MaxFileBytes, "The peer file is not valid.", owner, platform);
         try
         {
             using JsonDocument document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 3 });
@@ -90,7 +94,7 @@ public sealed class PeerStore
     public void Save(PeerBook book)
     {
         ArgumentNullException.ThrowIfNull(book);
-        OwnerOnlyFile.PrepareFolder(folder, owner);
+        OwnerOnlyFile.PrepareFolder(folder, owner, platform);
         using MemoryStream buffer = new();
         using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { Indented = true }))
         {

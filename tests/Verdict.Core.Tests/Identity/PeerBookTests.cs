@@ -206,7 +206,8 @@ public sealed class PeerBookTests : IDisposable
 
         // The test cannot chown the file away, so it asks for another owner instead.
         IdentityException error = Assert.Throws<IdentityException>(() => OwnerOnlyFile.Read(
-            path, "The peer file", 1, 1024, "The peer file is not valid.", NativeFile.EffectiveUser()!.Value + 1));
+            path, "The peer file", 1, 1024, "The peer file is not valid.", NativeFile.EffectiveUser()!.Value + 1,
+            NativePlatform.Current));
 
         Assert.Equal("The peer file is owned by another user.", error.Message);
     }
@@ -215,7 +216,7 @@ public sealed class PeerBookTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public void LoadAndSaveRefuseADataFolderOwnedByAnotherUser()
     {
-        PeerStore store = new(temp.Path, NativeFile.EffectiveUser()!.Value + 1);
+        PeerStore store = new(temp.Path, NativeFile.EffectiveUser()!.Value + 1, NativePlatform.Current);
 
         IdentityException load = Assert.Throws<IdentityException>(() => store.Load(Own));
         IdentityException save = Assert.Throws<IdentityException>(() => store.Save(new PeerBook(Own)));

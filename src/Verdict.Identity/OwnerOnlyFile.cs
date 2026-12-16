@@ -21,10 +21,15 @@ internal static class OwnerOnlyFile
     /// <param name="sizeMessage">The message for a size outside <paramref name="minBytes"/> to
     /// <paramref name="maxBytes"/>.</param>
     /// <param name="owner">The uid that must own the file; null on Windows (no owner check).</param>
-    public static byte[] Read(string path, string what, long minBytes, long maxBytes, string sizeMessage, uint? owner)
+    /// <param name="platform">The Unix flavour (<see cref="NativePlatform.Current"/>; tests pass an unknown
+    /// one).</param>
+    public static byte[] Read(
+        string path, string what, long minBytes, long maxBytes, string sizeMessage, uint? owner,
+        NativePlatform platform)
     {
-        using SafeFileHandle handle = OpenChecked(path, what) ?? throw new IdentityException(what + " is missing.");
-        NativeFileFacts facts = Describe(handle, what);
+        using SafeFileHandle handle = OpenChecked(path, what, platform)
+            ?? throw new IdentityException(what + " is missing.");
+        NativeFileFacts facts = Describe(handle, what, platform);
         if (facts.Kind == NativeFileKind.Link)
         {
             throw new IdentityException(what + " is a link.");
@@ -71,9 +76,9 @@ internal static class OwnerOnlyFile
     /// <paramref name="owner"/>. A folder that grants group or others access is narrowed to 0700 on its handle (it
     /// holds no key yet that others were not meant to read). Only the folder's own last part is checked; the
     /// folders above it are the user's (macOS's <c>/var</c>, for one, is a link).</summary>
-    public static void PrepareFolder(string folder, uint? owner)
+    public static void PrepareFolder(string folder, uint? owner, NativePlatform platform)
     {
-        SafeFileHandle? opened = OpenChecked(folder, DataFolder);
+        SafeFileHandle? opened = OpenChecked(folder, DataFolder, platform);
         if (opened is null)
         {
             if (OperatingSystem.IsWindows())
@@ -85,12 +90,12 @@ internal static class OwnerOnlyFile
                 Directory.CreateDirectory(folder, OwnerFolder);
             }
 
-            opened = OpenChecked(folder, DataFolder)
+            opened = OpenChecked(folder, DataFolder, platform)
                 ?? throw new IdentityException("The data folder could not be opened.");
         }
 
         using SafeFileHandle handle = opened;
-        NativeFileFacts facts = Describe(handle, DataFolder);
+        NativeFileFacts facts = Describe(handle, DataFolder, platform);
         if (facts.Kind == NativeFileKind.Link)
         {
             throw new IdentityException("The data folder is a link.");
@@ -119,11 +124,17 @@ internal static class OwnerOnlyFile
         return File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget is not null;
     }
 
-    private static SafeFileHandle? OpenChecked(string path, string what)
+    private static SafeFileHandle? OpenChecked(string path, string what, NativePlatform platform)
     {
         try
         {
-            return NativeFile.TryOpen(path);
+            return NativeFile.TryOpen(path, platform);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            // A Unix flavour NativeFile has no flags or stat layout for: fail closed with the fixed text, so a
+            // caller that catches only IdentityException does not crash.
+            throw new IdentityException(what + " could not be checked.");
         }
         catch (LinkException)
         {
@@ -135,11 +146,15 @@ internal static class OwnerOnlyFile
         }
     }
 
-    private static NativeFileFacts Describe(SafeFileHandle handle, string what)
+    private static NativeFileFacts Describe(SafeFileHandle handle, string what, NativePlatform platform)
     {
         try
         {
-            return NativeFile.Describe(handle);
+            return NativeFile.Describe(handle, platform);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            throw new IdentityException(what + " could not be checked.");
         }
         catch (IOException)
         {

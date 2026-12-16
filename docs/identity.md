@@ -35,7 +35,9 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
 - The data folder (`OwnerOnlyFile.PrepareFolder`, also used by `PeerStore`) is created `0700` when nothing is
   there. Otherwise it is opened without following a link (below) and refused, with nothing created in it, when it
   is a symbolic link ("The data folder is a link."), not a folder ("The data folder is not a folder.") or, on macOS
-  and Linux, owned by another uid than the process's effective uid ("The data folder is owned by another user.").
+  and Linux, owned by another uid than the process's effective uid ("The data folder is owned by another user.");
+  "The data folder could not be opened." and "The data folder could not be checked." (also on a platform that is
+  not supported, below) cover the rest.
   A folder that grants group or others access is narrowed to `0700` on its open handle. Only the folder's own last
   part is checked: the folders above it belong to the user (on macOS `/var` itself is a link).
 - macOS and Linux: each key file is created `0600` through `UnixCreateMode`, so it is owner-only from the first
@@ -52,21 +54,26 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
   | macOS and Linux: a mode that grants the group or others any access | A key file grants access to group or others. |
   | not exactly 32 bytes | A key file does not have 32 bytes. |
   | the open fails for another reason (no access, a socket) | A key file could not be opened. |
-  | the handle cannot be described | A key file could not be checked. |
+  | the handle cannot be described, or the platform is not supported (below) | A key file could not be checked. |
 
 - `NativeFile` is the one place that calls the operating system directly, because .NET has neither a
   link-refusing, non-blocking open nor a file owner's uid:
   - macOS and Linux: `open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)` from the C library
     (`libc.so.6` on glibc). A link at the last part fails with `ELOOP` (the link message); a FIFO opens at once
     without a writer and `fstat` names it. `fstat` gives the kind, owner and size; its `struct stat` offsets are
-    per platform (macOS; Linux x64 and arm64; other platforms throw `PlatformNotSupportedException`), and every call
-    checks them against .NET's `File.GetUnixFileMode(handle)` on the same handle (a mismatch is "could not be
-    checked"). `geteuid` gives the expected owner.
+    per platform, and every call checks them against .NET's `File.GetUnixFileMode(handle)` on the same handle (a
+    mismatch is "could not be checked"). `geteuid` gives the expected owner.
+  - Supported platforms: macOS (arm64 and x64), Linux x64 and Linux arm64 (glibc or musl), and Windows. On any
+    other (Linux arm32, FreeBSD, any layout `NativeFile` does not know) it throws `PlatformNotSupportedException`
+    before any native call, and `OwnerOnlyFile` maps that to the fixed `IdentityException` "… could not be
+    checked." ("The data folder could not be checked.", "A key file could not be checked."), so a caller that
+    catches only `IdentityException` fails closed without crashing. The Unix flavour comes in as `NativePlatform`
+    (`NativePlatform.Current` in the app; tests pass an unknown one through the stores' internal constructors).
   - Windows: `CreateFileW` with `FILE_FLAG_OPEN_REPARSE_POINT` (and `FILE_FLAG_BACKUP_SEMANTICS` for folders), so
     a link opens as itself; `GetFileInformationByHandle` refuses a reparse point as a link and a folder, and
     `GetFileType` anything that is not a disk file. Owner and mode are not checked (below).
   - Tests cannot `chown`, so `KeyStore` and `PeerStore` have internal constructors that take the expected owner
-    uid; the tests pass another uid.
+    uid and the `NativePlatform`; the tests pass another uid.
 - Windows: no owner or mode checks; the files get the user profile's default ACL. Windows ACLs and owners are out
   of scope (701): a file an elevated process creates is owned by the Administrators group, so an owner check would
   refuse the user's own files.

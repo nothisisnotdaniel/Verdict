@@ -13,6 +13,14 @@ internal enum NativeFileKind
     Other,
 }
 
+/// <summary>The Unix flavour whose open flags and <c>struct stat</c> layout <see cref="NativeFile"/> uses:
+/// <see cref="Current"/> in the app; tests pass one it does not know.</summary>
+internal readonly record struct NativePlatform(bool IsMacOS, bool IsLinux, Architecture Architecture)
+{
+    public static NativePlatform Current { get; } = new(
+        OperatingSystem.IsMacOS(), OperatingSystem.IsLinux(), RuntimeInformation.ProcessArchitecture);
+}
+
 /// <summary>The facts of an open handle: its kind, its owner's uid (null on Windows) and its size in bytes.</summary>
 internal readonly record struct NativeFileFacts(NativeFileKind Kind, uint? Owner, long Size);
 
@@ -65,8 +73,9 @@ internal static partial class NativeFile
 
     /// <summary>Opens <paramref name="path"/> for reading; null when nothing is there. Throws
     /// <see cref="LinkException"/> when its last part is a link (macOS and Linux; on Windows the link opens as
-    /// itself and <see cref="Describe"/> names it) and <see cref="IOException"/> for any other failure.</summary>
-    public static SafeFileHandle? TryOpen(string path)
+    /// itself and <see cref="Describe"/> names it), <see cref="PlatformNotSupportedException"/> on a Unix flavour
+    /// it has no flags for (before any native call) and <see cref="IOException"/> for any other failure.</summary>
+    public static SafeFileHandle? TryOpen(string path, NativePlatform platform)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -88,7 +97,7 @@ internal static partial class NativeFile
             throw new IOException("open failed");
         }
 
-        int descriptor = Open(path, OpenFlags());
+        int descriptor = Open(path, OpenFlags(platform));
         if (descriptor >= 0)
         {
             return new SafeFileHandle(descriptor, ownsHandle: true);
@@ -100,7 +109,7 @@ internal static partial class NativeFile
             return null;
         }
 
-        if (error == (OperatingSystem.IsMacOS() ? MacLinkLoop : LinuxLinkLoop))
+        if (error == (platform.IsMacOS ? MacLinkLoop : LinuxLinkLoop))
         {
             throw new LinkException();
         }
@@ -108,8 +117,10 @@ internal static partial class NativeFile
         throw new IOException("open failed");
     }
 
-    /// <summary>The kind, owner and size of the open <paramref name="handle"/>.</summary>
-    public static NativeFileFacts Describe(SafeFileHandle handle)
+    /// <summary>The kind, owner and size of the open <paramref name="handle"/>; throws
+    /// <see cref="PlatformNotSupportedException"/> on a Unix flavour whose <c>struct stat</c> it does not
+    /// know.</summary>
+    public static NativeFileFacts Describe(SafeFileHandle handle, NativePlatform platform)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -129,8 +140,8 @@ internal static partial class NativeFile
 
         Span<byte> stat = stackalloc byte[StatBufferBytes];
         stat.Clear();
-        (int modeAt, int ownerAt, int sizeAt, bool shortMode) = StatLayout();
-        FileStat(handle, stat);
+        (int modeAt, int ownerAt, int sizeAt, bool shortMode) = StatLayout(platform);
+        FileStat(handle, stat, platform);
         int mode = shortMode
             ? BitConverter.ToUInt16(stat.Slice(modeAt, 2))
             : (int)BitConverter.ToUInt32(stat.Slice(modeAt, 4));
@@ -153,16 +164,16 @@ internal static partial class NativeFile
         return new NativeFileFacts(kind, owner, size);
     }
 
-    private static int OpenFlags()
+    private static int OpenFlags(NativePlatform platform)
     {
-        if (OperatingSystem.IsMacOS())
+        if (platform.IsMacOS)
         {
             return MacFlags;
         }
 
-        if (OperatingSystem.IsLinux())
+        if (platform.IsLinux)
         {
-            return RuntimeInformation.ProcessArchitecture switch
+            return platform.Architecture switch
             {
                 Architecture.X64 => LinuxNoFollowX64 | LinuxOtherFlags,
                 Architecture.Arm64 => LinuxNoFollowArm64 | LinuxOtherFlags,
@@ -174,16 +185,16 @@ internal static partial class NativeFile
     }
 
     /// <summary>Offsets of st_mode, st_uid and st_size in <c>struct stat</c>, and whether st_mode is 16 bits.</summary>
-    private static (int ModeAt, int OwnerAt, int SizeAt, bool ShortMode) StatLayout()
+    private static (int ModeAt, int OwnerAt, int SizeAt, bool ShortMode) StatLayout(NativePlatform platform)
     {
-        if (OperatingSystem.IsMacOS())
+        if (platform.IsMacOS)
         {
             return (4, 16, 96, true);
         }
 
-        if (OperatingSystem.IsLinux())
+        if (platform.IsLinux)
         {
-            return RuntimeInformation.ProcessArchitecture switch
+            return platform.Architecture switch
             {
                 Architecture.X64 => (24, 28, 48, false),
                 Architecture.Arm64 => (16, 24, 48, false),
@@ -194,7 +205,7 @@ internal static partial class NativeFile
         throw new PlatformNotSupportedException();
     }
 
-    private static unsafe void FileStat(SafeFileHandle handle, Span<byte> stat)
+    private static unsafe void FileStat(SafeFileHandle handle, Span<byte> stat, NativePlatform platform)
     {
         bool added = false;
         try
@@ -204,15 +215,15 @@ internal static partial class NativeFile
             int result;
             fixed (byte* buffer = stat)
             {
-                if (OperatingSystem.IsMacOS())
+                if (platform.IsMacOS)
                 {
-                    result = RuntimeInformation.ProcessArchitecture == Architecture.X64
+                    result = platform.Architecture == Architecture.X64
                         ? MacFileStatX64(descriptor, buffer)
                         : MacFileStat(descriptor, buffer);
                 }
                 else
                 {
-                    result = LinuxFileStat(descriptor, buffer);
+                    result = LinuxFileStat(descriptor, buffer, platform);
                 }
             }
 
@@ -230,7 +241,7 @@ internal static partial class NativeFile
         }
     }
 
-    private static unsafe int LinuxFileStat(int descriptor, byte* buffer)
+    private static unsafe int LinuxFileStat(int descriptor, byte* buffer, NativePlatform platform)
     {
         try
         {
@@ -239,7 +250,7 @@ internal static partial class NativeFile
         catch (EntryPointNotFoundException)
         {
             // glibc before 2.33 exports fstat only as __fxstat (version 1 on x64, 0 on arm64).
-            int version = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? 1 : 0;
+            int version = platform.Architecture == Architecture.X64 ? 1 : 0;
             return FileStatVersioned(version, descriptor, buffer);
         }
     }

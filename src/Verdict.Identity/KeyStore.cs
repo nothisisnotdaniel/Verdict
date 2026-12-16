@@ -20,21 +20,25 @@ public sealed class KeyStore
     private readonly ICurve25519 curve;
     private readonly IRandomSource random;
     private readonly uint? owner;
+    private readonly NativePlatform platform;
 
     public KeyStore(ICurve25519 curve, IRandomSource random)
-        : this(curve, random, NativeFile.EffectiveUser())
+        : this(curve, random, NativeFile.EffectiveUser(), NativePlatform.Current)
     {
     }
 
     /// <param name="owner">The uid that must own the folder and key files (the process's effective uid; tests pass
     /// another one); null on Windows.</param>
-    internal KeyStore(ICurve25519 curve, IRandomSource random, uint? owner)
+    /// <param name="platform">The Unix flavour (<see cref="NativePlatform.Current"/>; tests pass an unknown
+    /// one).</param>
+    internal KeyStore(ICurve25519 curve, IRandomSource random, uint? owner, NativePlatform platform)
     {
         ArgumentNullException.ThrowIfNull(curve);
         ArgumentNullException.ThrowIfNull(random);
         this.curve = curve;
         this.random = random;
         this.owner = owner;
+        this.platform = platform;
     }
 
     /// <summary>Loads the keys from <paramref name="folder"/>, creating each missing key file with new random
@@ -42,7 +46,7 @@ public sealed class KeyStore
     public InstanceKeys LoadOrCreate(string folder)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
-        OwnerOnlyFile.PrepareFolder(folder, owner);
+        OwnerOnlyFile.PrepareFolder(folder, owner, platform);
         byte[] signing = LoadOrCreateKey(Path.Combine(folder, SigningFile));
         byte[] sealing = LoadOrCreateKey(Path.Combine(folder, SealingFile));
         try
@@ -105,6 +109,6 @@ public sealed class KeyStore
     {
         return OwnerOnlyFile.Read(
             path, "A key file", InstanceKeys.PrivateKeyBytes, InstanceKeys.PrivateKeyBytes,
-            "A key file does not have 32 bytes.", owner);
+            "A key file does not have 32 bytes.", owner, platform);
     }
 }

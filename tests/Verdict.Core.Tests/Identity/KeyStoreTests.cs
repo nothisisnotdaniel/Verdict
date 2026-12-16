@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Verdict.Core.Identity;
 using Verdict.Identity;
@@ -182,7 +183,7 @@ public sealed class KeyStoreTests : IDisposable
 
         // The test cannot chown the file away, so it asks for another owner instead.
         IdentityException error = Assert.Throws<IdentityException>(() => OwnerOnlyFile.Read(
-            path, "A key file", 32, 32, "A key file does not have 32 bytes.", AnotherUser()));
+            path, "A key file", 32, 32, "A key file does not have 32 bytes.", AnotherUser(), NativePlatform.Current));
 
         Assert.Equal("A key file is owned by another user.", error.Message);
         Assert.Equal(Instances.Bytes(1), File.ReadAllBytes(path));
@@ -197,7 +198,8 @@ public sealed class KeyStoreTests : IDisposable
         File.SetUnixFileMode(path, OwnerReadWrite);
 
         byte[] bytes = OwnerOnlyFile.Read(
-            path, "A key file", 32, 32, "A key file does not have 32 bytes.", NativeFile.EffectiveUser());
+            path, "A key file", 32, 32, "A key file does not have 32 bytes.", NativeFile.EffectiveUser(),
+            NativePlatform.Current);
 
         Assert.Equal(Instances.Bytes(1), bytes);
     }
@@ -206,7 +208,7 @@ public sealed class KeyStoreTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public void DataFolderOwnedByAnotherUserIsRefusedAndGetsNoKey()
     {
-        KeyStore store = new(Instances.Curve, new FixedRandomSource(7), AnotherUser());
+        KeyStore store = new(Instances.Curve, new FixedRandomSource(7), AnotherUser(), NativePlatform.Current);
 
         IdentityException error = Assert.Throws<IdentityException>(() => store.LoadOrCreate(temp.Path));
 
@@ -254,6 +256,36 @@ public sealed class KeyStoreTests : IDisposable
         store.LoadOrCreate(folder);
 
         Assert.Equal(OwnerReadWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(folder));
+    }
+
+    /// <summary>Linux arm32, and a FreeBSD-like system that is neither macOS nor Linux: no flags or stat layout.
+    /// </summary>
+    public static TheoryData<bool, Architecture> UnknownPlatforms => new()
+    {
+        { true, Architecture.Arm },
+        { false, Architecture.X64 },
+    };
+
+    [UnixTheory]
+    [MemberData(nameof(UnknownPlatforms))]
+    public void UnknownPlatformFailsClosedWithAFixedIdentityException(bool isLinux, Architecture architecture)
+    {
+        NativePlatform unknown = new(false, isLinux, architecture);
+        KeyStore store = new(Instances.Curve, new FixedRandomSource(7), NativeFile.EffectiveUser(), unknown);
+        string path = Path.Combine(temp.Path, "signing.key");
+        File.WriteAllBytes(path, Instances.Bytes(1));
+
+        IdentityException folder = Assert.Throws<IdentityException>(() => store.LoadOrCreate(temp.Path));
+        IdentityException file = Assert.Throws<IdentityException>(() => OwnerOnlyFile.Read(
+            path, "A key file", 32, 32, "A key file does not have 32 bytes.", NativeFile.EffectiveUser(), unknown));
+        PeerStore peerStore = new(temp.Path, NativeFile.EffectiveUser(), unknown);
+        IdentityException peers = Assert.Throws<IdentityException>(
+            () => peerStore.Load(Instances.Keys(1).Identity("own")));
+
+        Assert.Equal("The data folder could not be checked.", folder.Message);
+        Assert.Equal("A key file could not be checked.", file.Message);
+        Assert.Equal("The data folder could not be checked.", peers.Message);
+        Assert.Equal([path], Directory.GetFileSystemEntries(temp.Path));
     }
 
     private static uint AnotherUser()
