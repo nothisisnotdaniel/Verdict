@@ -1,6 +1,6 @@
 @* One request: question, asker, context, options with pros and cons (the recommendation marked), comments, the
-   comment box, and the verdict control for a decider, disabled with its reason while the rule does not allow it yet
-   (docs/desktop.md). *@
+   comment box, and the verdict control for a decider, disabled with its reason while the rule does not allow it yet;
+   the reminder note, and after an escalated deadline the asker's decide control (docs/desktop.md). *@
 @inherits LiveComponent
 
 @if (view is null)
@@ -13,11 +13,41 @@ else
         <button class="back" @onclick="() => OnBack.InvokeAsync()">Back</button>
         <h1 class="question">@SafeText.Clean(view.Question)</h1>
         <p class="asker line" title="@SafeText.OneLine(view.AskerName)">Asked by @SafeText.OneLine(view.AskerName)</p>
-        <p class="status">@StatusText</p>
+        <p class="status">@Shown.Status(view)</p>
         <p class="rule">@Shown.Rule(view.Rule)</p>
         @if (view.Deadline is { } due)
         {
             <p class="deadline">Deadline @Shown.Time(due, App.Time)</p>
+            @if (view.ReminderDue)
+            {
+                <p class="reminder" role="status">Reminder: your verdict is due by @Shown.Time(due, App.Time).</p>
+            }
+        }
+        @if (view.Escalated)
+        {
+            <p class="escalated" role="status">@(view.IsMine
+                ? "The deadline passed; you decide."
+                : "The deadline passed; the asker decides.")</p>
+        }
+        @if (view.CanDecideAsAsker)
+        {
+            <section class="asker-decide">
+                <h2>Your decision</h2>
+                <label>Decide
+                    <select class="asker-option" @bind="askerChoice">
+                        <option value="">Choose an option</option>
+                        @foreach (OptionView option in view.Options)
+                        {
+                            <option value="@option.Id">@SafeText.OneLine(option.Title)</option>
+                        }
+                    </select>
+                </label>
+                <button class="asker-decide-button" @onclick="DecideAsAsker">Decide</button>
+                @if (askerMessage is not null)
+                {
+                    <p class="error asker-error" role="alert">@askerMessage</p>
+                }
+            </section>
         }
         <p class="context">@SafeText.Clean(view.Context)</p>
         <ul class="options">
@@ -104,16 +134,14 @@ else
     private string choice = "";
     private string reason = "";
     private string? verdictMessage;
+    private string askerChoice = "";
+    private string? askerMessage;
 
     [Parameter]
     public string Key { get; set; } = "";
 
     [Parameter]
     public EventCallback OnBack { get; set; }
-
-    private string StatusText => view?.DecidedTitle is { } title
-        ? "Decided: " + SafeText.OneLine(title)
-        : Shown.Status(view?.Status ?? RequestStatus.Open);
 
     protected override void Refresh()
     {
@@ -134,6 +162,12 @@ else
     private void Resend()
     {
         verdictMessage = view?.OwnVerdictId is { } chosen ? App.GiveVerdict(Key, chosen, reason) : null;
+        Refresh();
+    }
+
+    private void DecideAsAsker()
+    {
+        askerMessage = askerChoice.Length == 0 ? "Choose an option." : App.DecideAsAsker(Key, askerChoice);
         Refresh();
     }
 

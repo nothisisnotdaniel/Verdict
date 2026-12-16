@@ -117,7 +117,40 @@ internal static class Requests
         }
 
         text.AppendLine($"decided={request.DecidedOption?.Id} at={request.DecidedAt:O}");
+        text.AppendLine($"escalated={request.EscalatedAt:O} byAsker={request.DecidedByAsker}");
         return text.ToString();
+    }
+
+    /// <summary>A copy of <paramref name="record"/> with the given status, decision and deadline state.</summary>
+    public static RequestRecord Copy(
+        RequestRecord record,
+        RequestStatus status,
+        string? decidedOption,
+        DateTimeOffset? decidedAt,
+        DateTimeOffset? escalatedAt,
+        bool decidedByAsker)
+    {
+        return new RequestRecord
+        {
+            Id = record.Id,
+            Asker = record.Asker,
+            Status = status,
+            Question = record.Question,
+            Context = record.Context,
+            Options = record.Options,
+            Recommendation = record.Recommendation,
+            Deciders = record.Deciders,
+            Consulted = record.Consulted,
+            Rule = record.Rule,
+            Deadline = record.Deadline,
+            DeadlineOutcome = record.DeadlineOutcome,
+            Comments = record.Comments,
+            Verdicts = record.Verdicts,
+            DecidedOptionId = decidedOption,
+            DecidedAt = decidedAt,
+            EscalatedAt = escalatedAt,
+            DecidedByAsker = decidedByAsker,
+        };
     }
 
     /// <summary>Runs an action that must be refused and checks that it left the request unchanged.</summary>

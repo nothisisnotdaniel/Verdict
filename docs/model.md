@@ -14,7 +14,7 @@ reopen/supersede come with later backlog items; this page covers only what the m
 | `Comment` | `Author`, `At` (from the request's `TimeProvider`) and `Text`. |
 | `Verdict` | `Decider`, `OptionId`, `At` (from the `TimeProvider`) and an optional `Reason`. |
 | `DecisionRule` | `SingleOwner`, `AllAgree`, `Majority`, `ConsultThenOwner` (below). |
-| `DeadlineOutcome` | `CloseUndecided` (default) or `Escalate` (stored only; escalation itself comes with #6). |
+| `DeadlineOutcome` | `CloseUndecided` (default) or `Escalate` (below). |
 | `RequestStatus` | `Draft`, `Open`, `Decided`, `Undecided`, `Withdrawn`. |
 | `DecisionException` | The one exception for a refused action. Its message is a fixed text naming the failed condition and never contains participant text. A refused action leaves the request unchanged. |
 
@@ -25,7 +25,8 @@ value) throw the usual `ArgumentException` family; refused actions throw `Decisi
 `DecisionRequest` exposes `Id`, `Asker`, `Status`, `Question` and `Context` (both `""` at first), `Options`,
 `Recommendation` (an option id or null), `Deciders`, `Consulted`, `Rule` (default `SingleOwner`), `Deadline`
 (or null), `DeadlineOutcome`, `Comments` (in the order added), `Verdicts` (the current verdict of each decider who
-gave one), and once decided `DecidedOption` and `DecidedAt`.
+gave one), once decided `DecidedOption` and `DecidedAt`, `EscalatedAt` (when an `Escalate` deadline passed, else
+null) and `DecidedByAsker` (true when the asker decided after escalation).
 
 ## Draft edits
 
@@ -80,8 +81,19 @@ this job. On deciding, the request records `Status = Decided`, `DecidedOption` a
 ## Deadline
 
 `CheckDeadline(now)` on an `Open` request: when a deadline is set, it is at or before `now`, and the outcome is
-`CloseUndecided`, the request moves to `Undecided`. With `Escalate`, no deadline, or a future deadline it stays
-`Open`. An `Open` request past an `Escalate` deadline still takes comments and verdicts.
+`CloseUndecided`, the request moves to `Undecided`. With `Escalate` it stays `Open` and `EscalatedAt` is set to
+`now` (once; a later check keeps the first time). No deadline or a future deadline changes nothing. An escalated
+request still takes comments and verdicts, and a verdict that meets the rule still decides it.
+
+`DecideAsAsker(asker, optionId)` on an escalated `Open` request: the asker picks any option; the request moves to
+`Decided` with `DecidedOption`, `DecidedAt` (the `TimeProvider`'s now) and `DecidedByAsker` true. Refused: a request
+that is not open ("The request is not open."), anyone but the asker ("Only the asker can decide after
+escalation."), a request not escalated ("The request is not escalated."), an unknown option ("The verdict names an
+unknown option.").
+
+`DeadlineSchedule.ReminderAt(openedAt, deadline)` is the reminder time: the later of 24 hours before the deadline
+and halfway between opening and the deadline (opened 72 h before: 48 h after opening; 10 h before: 5 h after).
+The desktop app sends one reminder then ([desktop.md](desktop.md)).
 
 ## Transitions
 
@@ -93,6 +105,8 @@ this job. On deciding, the request records `Status = Decided`, `DecidedOption` a
 | `Open` | `AddComment`, a verdict that does not meet the rule | `Open` |
 | `Open` | a verdict that meets the rule | `Decided` |
 | `Open` | `CheckDeadline(now)` at or after a `CloseUndecided` deadline | `Undecided` |
+| `Open` | `CheckDeadline(now)` at or after an `Escalate` deadline | `Open`, escalated |
+| `Open`, escalated | `DecideAsAsker` | `Decided` |
 | `Open` | `Withdraw()` | `Withdrawn` |
 
 ## Refused actions
@@ -102,5 +116,5 @@ Every refused action throws `DecisionException` and changes nothing.
 | Status | Refused |
 |--------|---------|
 | `Draft` | `AddComment`, `GiveVerdict`, `CheckDeadline` ("The request is not open."); `Open` with a failed condition. |
-| `Open` | Every edit; `Open` again; comments and verdicts that break the rules above. |
-| `Decided`, `Undecided`, `Withdrawn` | Everything: `Open`, `Withdraw` ("Only a draft or open request can be withdrawn."), `AddComment`, `GiveVerdict`, `CheckDeadline`, every edit. |
+| `Open` | Every edit; `Open` again; comments and verdicts that break the rules above; `DecideAsAsker` by anyone but the asker or before escalation. |
+| `Decided`, `Undecided`, `Withdrawn` | Everything: `Open`, `Withdraw` ("Only a draft or open request can be withdrawn."), `AddComment`, `GiveVerdict`, `CheckDeadline`, `DecideAsAsker`, every edit. |

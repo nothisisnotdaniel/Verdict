@@ -10,7 +10,9 @@ stay `osx-arm64;win-x64` (the release builds both).
 on macOS and Linux, `%APPDATA%\Verdict` on Windows) through `VerdictApp`, registers it and shows the window
 (1100 x 750, browser permissions not granted). A data file the stores refuse shows its fixed message instead of the
 pages; nothing is overwritten. Once settings name a relay URL, `VerdictApp.Start` runs `RelayPoller.RunAsync` in the
-background (every 60 s); saving another relay URL restarts it.
+background (every 60 s); saving another relay URL restarts it. `Start` also runs the deadline loop, with or
+without a relay URL: `CheckDeadlines` at once and then every `VerdictAppOptions.DeadlineInterval` (60 s) on the
+clock; `Stop` ends both loops.
 
 The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked like the keys, see
 [identity.md](identity.md)):
@@ -20,7 +22,7 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `signing.key`, `sealing.key` | `KeyStore` | the instance keys |
 | `peers.json` | `PeerStore` | the peer book |
 | `settings.json` | `SettingsStore` | `{"version":1,"name","relayUrl"}`; no file: no name, no relay |
-| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict and the outbox item per participant |
+| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant and `reminded` (when the reminder was sent or taken, else null); version 2 (version 1, without `reminded`, `escalatedAt` and `decidedByAsker`, still loads; the next save writes version 2) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
 
 Every store writes a `.new` file (created owner-only) and renames it over the old one. A file that is a link, not a
@@ -57,6 +59,22 @@ Actions return null or a fixed text (never peer text):
   refused). So a verdict the asker dropped, for example because its clock had not yet passed the deadline, is not
   stuck; a copy the asker already took is dropped there as a repeat.
 
+## Deadlines and reminders
+
+`CheckDeadlines()` (the deadline loop calls it; tests call it directly) looks at every open request this instance
+asked that has a deadline:
+
+- at or after the deadline it applies the outcome (`CheckDeadline`): `Undecided` or escalated, a new revision and an
+  update to every participant. No reminder is sent then, even if none was sent before;
+- before it, once the clock reaches `DeadlineSchedule.ReminderAt` (from the time the request was stored) and no
+  reminder was sent, it seals one `reminder` to each decider without a verdict who is not this instance and stores
+  `reminded`. Later checks send nothing; consulted people never get one.
+
+A due deadline the loop has not applied yet is applied first whenever the asker takes a comment or verdict (received
+or its own) or decides: so after a `CloseUndecided` deadline they are refused ("The request is not open.") and the
+update still goes out; after an `Escalate` deadline they are taken on the escalated request.
+`DecideAsAsker(key, option)` decides an escalated request the asker holds and sends the update.
+
 ## Inbound rules
 
 `MessageInbox` (the poller's `IRelayInbox`) hands each blob to `VerdictApp.Receive`. A blob is taken only when:
@@ -69,6 +87,10 @@ Actions return null or a fixed text (never peer text):
 - `verdict`: it is for a request this instance asked, from a decider who has no verdict on it yet ("The decider
   has already given a verdict."): a verdict is final, because its payload has no id or counter and a replayed
   older verdict must not replace a newer one;
+- `reminder`: it comes from the asker of a known request ("The reminder is for an unknown request."), this instance
+  decides it ("The reminder is for a request this instance does not decide."), the request is open ("The reminder
+  is for a request that is not open.") and no reminder was taken before ("The reminder was already taken."). It
+  sets only `reminded`;
 - any other kind is refused.
 
 Every other blob is dropped: it changes nothing, is never answered, is deleted from the relay (accepted, so 100
@@ -83,17 +105,22 @@ A left navigation switches between Inbox, Sent, Ask, Peers and Settings (the cur
 `role="alert"`, notes ("Saved.", "Copied.", why the verdict is disabled) `role="status"`; form fields without a
 visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
 
-- **Inbox / Sent**: requests, newest first (an empty Inbox without a relay URL points to Settings), with status ("Decided: <option>" once decided). Sent adds per
+- **Inbox / Sent**: requests, newest first (an empty Inbox without a relay URL points to Settings), with status ("Decided: <option>" once decided, "Escalated" while an escalated request is open) and "Reminder"
+  while the reminder note shows. Sent adds per
   participant a row: role (Decider or Consulted), delivery state of the request message (not yet delivered,
   delivered, failed), comment count, and for a decider "Waiting" or the option title.
 - **Request**: question, asker, rule, deadline, context, options with pros and cons (the recommendation marked),
   the participant rows (participants other than the asker see only "Answered" or "Waiting", no delivery state),
   comments and the comment box. A decider gets the verdict control (option and optional reason); once the verdict
   is sent, or while the rule does not allow a verdict yet (consult then owner, before every consulted person
-  commented and before the deadline), it is disabled and shows why.
+  commented and before the deadline), it is disabled and shows why. A decider without a verdict on an open request
+  sees "Reminder: your verdict is due by <deadline>." once it took a reminder (the asker as decider: from the
+  reminder time). An escalated request says "The deadline passed; you decide." to the asker, with an option list
+  and a Decide button, and "The deadline passed; the asker decides." to everyone else.
 - **Ask**: question, context, two or more options (title, pros and cons one per line, add and remove), the
   recommendation, deciders and consulted people from the peers and "me", the rule, an optional deadline (local time
-  of the clock's time zone) and what happens at it. A refusal shows next to Send and the form stays filled in.
+  of the clock's time zone) and what happens at it, with the note "Deciders who have not answered get one reminder
+  a day before the deadline (or halfway there, if sooner)." A refusal shows next to Send and the form stays filled in.
 - **Peers**: the own card with a Copy button (`verdict.js` writes the clipboard; the only script besides Blazor's),
   a box to paste a peer's card, and the peer list.
 - **Settings**: name, relay URL, the refused-message count and last reason.

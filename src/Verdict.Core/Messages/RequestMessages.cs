@@ -71,6 +71,8 @@ public static class RequestMessages
                 Verdicts = [],
                 DecidedOptionId = null,
                 DecidedAt = null,
+                EscalatedAt = null,
+                DecidedByAsker = false,
             };
         });
         return DecisionRequest.FromRecord(record, time);

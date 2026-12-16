@@ -25,6 +25,9 @@ internal sealed class VerdictAppOptions
     public required HttpClient Http { get; init; }
 
     public TimeSpan PollInterval { get; init; } = RelayPoller.DefaultInterval;
+
+    /// <summary>How often the deadline loop runs <see cref="VerdictApp.CheckDeadlines"/>.</summary>
+    public TimeSpan DeadlineInterval { get; init; } = TimeSpan.FromSeconds(60);
 }
 
 /// <summary>
@@ -32,8 +35,9 @@ internal sealed class VerdictAppOptions
 /// the actions the pages call (settings, add peer, send, comment, verdict); and the inbound side the relay poller
 /// feeds (<see cref="Receive"/>). The asker's instance is the authority: participants send comments and verdicts to
 /// the asker, the asker applies them and sends every participant a signed update with a higher revision
-/// (docs/messages.md). Every action returns null or a fixed refusal text; peer text never appears in one.
-/// Thread-safe: one lock guards the state.
+/// (docs/messages.md). The asker's instance also keeps the deadlines (<see cref="CheckDeadlines"/>): one reminder to
+/// the deciders who have not answered, then the outcome at the deadline. Every action returns null or a fixed refusal
+/// text; peer text never appears in one. Thread-safe: one lock guards the state.
 /// </summary>
 internal sealed class VerdictApp : IDisposable
 {
@@ -47,9 +51,16 @@ internal sealed class VerdictApp : IDisposable
     public const string VerdictGiven = "Your verdict is already given.";
     public const string VerdictSent = "Your verdict is sent; the asker has not taken it yet.";
     public const string VerdictKnown = "The decider has already given a verdict.";
+    public const string ReminderUnknown = "The reminder is for an unknown request.";
+    public const string ReminderNotDecider = "The reminder is for a request this instance does not decide.";
+    public const string ReminderNotOpen = "The reminder is for a request that is not open.";
+    public const string ReminderTaken = "The reminder was already taken.";
 
     /// <summary>The name used for the own key in the peer book until the user sets one.</summary>
     private const string UnsetName = "Verdict";
+
+    /// <summary>How long <see cref="Stop"/> waits for a deadline check in progress.</summary>
+    private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(10);
 
     private readonly Lock gate = new();
     private readonly TimeProvider time;
@@ -57,6 +68,7 @@ internal sealed class VerdictApp : IDisposable
     private readonly INonceSource nonces;
     private readonly HttpClient http;
     private readonly TimeSpan pollInterval;
+    private readonly TimeSpan deadlineInterval;
     private readonly Envelope envelope;
     private readonly InstanceKeys keys;
     private readonly ParticipantId own;
@@ -70,6 +82,8 @@ internal sealed class VerdictApp : IDisposable
     private RelayPoller? poller;
     private string? pollerUrl;
     private CancellationTokenSource? running;
+    private CancellationTokenSource? deadlines;
+    private Task? deadlineLoop;
     private bool started;
     private int refusedCount;
     private string? lastRefusal;
@@ -84,6 +98,7 @@ internal sealed class VerdictApp : IDisposable
         nonces = options.Nonces;
         http = options.Http;
         pollInterval = options.PollInterval;
+        deadlineInterval = options.DeadlineInterval;
         envelope = new Envelope(options.Curve);
         keys = new KeyStore(options.Curve, options.Random).LoadOrCreate(options.Folder);
         own = ParticipantId.FromSigningKey(keys.SigningKey);
@@ -359,6 +374,7 @@ internal sealed class VerdictApp : IDisposable
                 Answered = [],
                 OwnVerdict = null,
                 Deliveries = deliveries,
+                Reminded = null,
             };
             string? failed = Commit([.. requests, stored], items);
             if (failed is not null)
@@ -383,6 +399,14 @@ internal sealed class VerdictApp : IDisposable
             {
                 return "The request is not known.";
             }
+
+            string? due = ApplyDueDeadline(stored, out StoredRequest current);
+            if (due is not null)
+            {
+                return due;
+            }
+
+            stored = current;
 
             DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
             try
@@ -429,6 +453,14 @@ internal sealed class VerdictApp : IDisposable
                 return "The request is not known.";
             }
 
+            string? due = ApplyDueDeadline(stored, out StoredRequest current);
+            if (due is not null)
+            {
+                return due;
+            }
+
+            stored = current;
+
             DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
             string? ownChoice = OwnChoice(stored, request);
             if (ownChoice is not null
@@ -474,6 +506,87 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
+    /// <summary>The asker decides its escalated request (<see cref="DecisionRequest.DecideAsAsker"/>) and sends the
+    /// update; a deadline that is due but not yet applied is applied first. The model's refusals come back as their
+    /// text.</summary>
+    public string? DecideAsAsker(string key, string optionId)
+    {
+        ArgumentNullException.ThrowIfNull(optionId);
+        lock (gate)
+        {
+            StoredRequest? stored = FindByKey(key);
+            if (stored is null)
+            {
+                return "The request is not known.";
+            }
+
+            string? due = ApplyDueDeadline(stored, out StoredRequest current);
+            if (due is not null)
+            {
+                return due;
+            }
+
+            stored = current;
+
+            DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+            try
+            {
+                request.DecideAsAsker(own, optionId);
+            }
+            catch (DecisionException error)
+            {
+                return error.Message;
+            }
+
+            string? failed = CommitChange(stored, request, null);
+            if (failed is null)
+            {
+                RaiseChangedLater();
+            }
+
+            return failed;
+        }
+    }
+
+    /// <summary>Keeps the deadlines of the requests this instance asked (the deadline loop calls it; tests call it
+    /// directly). Before the deadline, from <see cref="DeadlineSchedule.ReminderAt"/> on, it seals one
+    /// <c>reminder</c> to every decider of an open request who has no verdict and is not this instance, once (it
+    /// stores <see cref="StoredRequest.Reminded"/>). At or after the deadline it applies the outcome
+    /// (<see cref="DecisionRequest.CheckDeadline"/>: undecided, or escalated) and sends the update. A change that
+    /// cannot be saved is tried again on the next call.</summary>
+    public void CheckDeadlines()
+    {
+        bool changed = false;
+        lock (gate)
+        {
+            DateTimeOffset now = time.GetUtcNow();
+            foreach (StoredRequest stored in requests.ToList())
+            {
+                if (stored.Record.Asker != own
+                    || stored.Record.Status != RequestStatus.Open
+                    || stored.Record.Deadline is not { } deadline)
+                {
+                    continue;
+                }
+
+                if (deadline <= now)
+                {
+                    changed |= ApplyDueDeadline(stored, out StoredRequest current) is null
+                        && !ReferenceEquals(current, stored);
+                }
+                else if (stored.Reminded is null && now >= DeadlineSchedule.ReminderAt(stored.At, deadline))
+                {
+                    changed |= SendReminders(stored, now);
+                }
+            }
+        }
+
+        if (changed)
+        {
+            RaiseChanged();
+        }
+    }
+
     /// <summary>Takes one fetched blob (<see cref="MessageInbox"/>). Every blob that does not open, is refused or
     /// replays a known one is dropped: it changes nothing, is never answered, counts in <see cref="RefusedCount"/>
     /// and returns true, so the poller deletes it. False only when a change could not be saved (it stays on the
@@ -494,6 +607,7 @@ internal sealed class VerdictApp : IDisposable
                     UpdateMessages.Kind => ReceiveUpdate(sender, opened.Payload),
                     CommentMessages.Kind => ReceiveComment(sender, opened.Payload),
                     SignedVerdicts.Kind => ReceiveVerdict(sender, opened),
+                    ReminderMessages.Kind => ReceiveReminder(sender, opened.Payload),
                     _ => "The message kind is not known.",
                 };
             }
@@ -538,13 +652,23 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>Starts <see cref="RelayPoller.RunAsync"/> in the background once settings name a relay URL (now, or
-    /// when <see cref="SaveSettings"/> sets one later); a later relay URL change restarts it.</summary>
+    /// <summary>Starts the deadline loop (<see cref="CheckDeadlines"/> now and every deadline interval, with or
+    /// without a relay) and <see cref="RelayPoller.RunAsync"/> in the background once settings name a relay URL (now,
+    /// or when <see cref="SaveSettings"/> sets one later); a later relay URL change restarts the poller.</summary>
     public void Start()
     {
         lock (gate)
         {
             started = true;
+            if (deadlines is null)
+            {
+                deadlines = new CancellationTokenSource();
+                CancellationToken stop = deadlines.Token;
+                // The first wait starts here, before Start returns, so a clock moved right after Start reaches it.
+                Task first = Task.Delay(deadlineInterval, time, stop);
+                deadlineLoop = Task.Run(() => RunDeadlinesAsync(first, stop), CancellationToken.None);
+            }
+
             if (running is not null)
             {
                 return;
@@ -562,15 +686,28 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>Stops polling until the next <see cref="Start"/>.</summary>
+    /// <summary>Stops polling and the deadline loop until the next <see cref="Start"/>.</summary>
     public void Stop()
     {
+        CancellationTokenSource? stopping;
+        Task? loop;
         lock (gate)
         {
             started = false;
+            stopping = deadlines;
+            loop = deadlineLoop;
+            deadlines = null;
+            deadlineLoop = null;
         }
 
         StopLoop();
+        stopping?.Cancel();
+        if (loop is not null && !loop.Wait(StopLimit))
+        {
+            // A check still running finishes on its own; it holds no file open.
+        }
+
+        stopping?.Dispose();
     }
 
     private void StopLoop()
@@ -623,6 +760,24 @@ internal sealed class VerdictApp : IDisposable
         return stored.Record.Asker.Value + "/" + stored.Record.Id;
     }
 
+    private async Task RunDeadlinesAsync(Task first, CancellationToken stop)
+    {
+        try
+        {
+            CheckDeadlines();
+            await first;
+            while (true)
+            {
+                CheckDeadlines();
+                await Task.Delay(deadlineInterval, time, stop);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopped.
+        }
+    }
+
     private static StoredRequest With(
         StoredRequest stored, RequestRecord record, long revision, IReadOnlyList<ParticipantId> answered,
         string? ownVerdict, CommentKey? newKey = null)
@@ -636,6 +791,22 @@ internal sealed class VerdictApp : IDisposable
             Answered = answered,
             OwnVerdict = ownVerdict,
             Deliveries = stored.Deliveries,
+            Reminded = stored.Reminded,
+        };
+    }
+
+    private static StoredRequest WithReminded(StoredRequest stored, DateTimeOffset reminded)
+    {
+        return new StoredRequest
+        {
+            Record = stored.Record,
+            At = stored.At,
+            Revision = stored.Revision,
+            CommentIds = stored.CommentIds,
+            Answered = stored.Answered,
+            OwnVerdict = stored.OwnVerdict,
+            Deliveries = stored.Deliveries,
+            Reminded = reminded,
         };
     }
 
@@ -670,6 +841,7 @@ internal sealed class VerdictApp : IDisposable
             Answered = [],
             OwnVerdict = null,
             Deliveries = [],
+            Reminded = null,
         };
         CommitOrThrow([.. requests, added], []);
         return null;
@@ -710,6 +882,8 @@ internal sealed class VerdictApp : IDisposable
             return "The comment was already taken.";
         }
 
+        stored = ApplyDueDeadlineOrThrow(stored);
+
         DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
         request.AddComment(sender, comment.Text);
         string? failed = CommitChange(stored, request, new CommentKey(sender, comment.CommentId));
@@ -740,6 +914,8 @@ internal sealed class VerdictApp : IDisposable
             return VerdictKnown;
         }
 
+        stored = ApplyDueDeadlineOrThrow(stored);
+
         DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
         SignedVerdicts.Apply(request, opened);
         string? failed = CommitChange(stored, request, null);
@@ -754,6 +930,103 @@ internal sealed class VerdictApp : IDisposable
         }
 
         return null;
+    }
+
+    /// <summary>A reminder from the asker of a known open request in which this instance decides, taken once: it
+    /// only stores when it came (<see cref="StoredRequest.Reminded"/>).</summary>
+    private string? ReceiveReminder(ParticipantId sender, byte[] payload)
+    {
+        ReminderPayload reminder = ReminderMessages.Read(payload);
+        StoredRequest? stored = Find(sender, reminder.RequestId);
+        if (stored is null || sender == own)
+        {
+            return ReminderUnknown;
+        }
+
+        if (!stored.Record.Deciders.Contains(own))
+        {
+            return ReminderNotDecider;
+        }
+
+        if (stored.Record.Status != RequestStatus.Open)
+        {
+            return ReminderNotOpen;
+        }
+
+        if (stored.Reminded is not null)
+        {
+            return ReminderTaken;
+        }
+
+        CommitOrThrow(Replace(stored, WithReminded(stored, time.GetUtcNow())), []);
+        return null;
+    }
+
+    /// <summary>Seals one reminder per decider of the asker's open request who has no verdict and is not this
+    /// instance, and stores the time; true when saved.</summary>
+    private bool SendReminders(StoredRequest stored, DateTimeOffset now)
+    {
+        byte[] payload = ReminderMessages.Payload(stored.Record.Id);
+        List<OutboxItem> items = [];
+        foreach (ParticipantId decider in stored.Record.Deciders)
+        {
+            if (decider == own || stored.Record.Verdicts.Any(verdict => verdict.Decider == decider))
+            {
+                continue;
+            }
+
+            OutboxItem? item = Seal(decider, ReminderMessages.Kind, payload, now);
+            if (item is not null)
+            {
+                items.Add(item);
+            }
+        }
+
+        return Commit(Replace(stored, WithReminded(stored, now)), items) is null;
+    }
+
+    /// <summary>When this instance asked the open request and its deadline is due but not applied yet, applies it
+    /// (<see cref="DecisionRequest.CheckDeadline"/>) and sends the update, giving the saved entry
+    /// (<paramref name="current"/>). Returns null, or the fixed text when the change could not be saved.</summary>
+    private string? ApplyDueDeadline(StoredRequest stored, out StoredRequest current)
+    {
+        current = stored;
+        if (stored.Record.Asker != own
+            || stored.Record.Status != RequestStatus.Open
+            || stored.Record.Deadline is not { } deadline
+            || deadline > time.GetUtcNow())
+        {
+            return null;
+        }
+
+        DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+        RequestStatus before = request.Status;
+        DateTimeOffset? escalatedBefore = request.EscalatedAt;
+        request.CheckDeadline(time.GetUtcNow());
+        if (request.Status == before && request.EscalatedAt == escalatedBefore)
+        {
+            return null;
+        }
+
+        string? failed = CommitChange(stored, request, null);
+        if (failed is not null)
+        {
+            return failed;
+        }
+
+        current = requests.First(entry => string.Equals(KeyOf(entry), KeyOf(stored), StringComparison.Ordinal));
+        RaiseChangedLater();
+        return null;
+    }
+
+    private StoredRequest ApplyDueDeadlineOrThrow(StoredRequest stored)
+    {
+        if (ApplyDueDeadline(stored, out StoredRequest current) is not null)
+        {
+            throw new StoreException();
+        }
+
+        return current;
     }
 
     /// <summary>The asker's change of one of its requests: the next revision, stored, plus an update to every
@@ -944,6 +1217,7 @@ internal sealed class VerdictApp : IDisposable
         string? ownChoice = OwnChoice(stored, request);
         bool taken = Taken(stored, request);
         bool consultDone = request.ConsultDone(now);
+        bool open = request.Status == RequestStatus.Open;
         string? blocked = null;
         if (request.Status != RequestStatus.Open)
         {
@@ -1008,7 +1282,22 @@ internal sealed class VerdictApp : IDisposable
             OwnVerdictTitle = ownChoice is null ? null : TitleOf(request, ownChoice),
             OwnVerdictId = ownChoice,
             CanResend = ownChoice is not null && !taken && consultDone && request.Status == RequestStatus.Open,
+            Escalated = open && request.EscalatedAt is not null,
+            ReminderDue = open && isDecider && ownChoice is null && ReminderCame(stored, request, now),
+            CanDecideAsAsker = open && mine && request.EscalatedAt is not null,
         };
+    }
+
+    /// <summary>A decider's reminder: the asker's reminder message came (participant), or, for the asker who is
+    /// itself a decider, the reminder time of the deadline has come.</summary>
+    private bool ReminderCame(StoredRequest stored, DecisionRequest request, DateTimeOffset now)
+    {
+        if (request.Asker != own)
+        {
+            return stored.Reminded is not null;
+        }
+
+        return request.Deadline is { } deadline && now >= DeadlineSchedule.ReminderAt(stored.At, deadline);
     }
 
     private ParticipantView Participant(

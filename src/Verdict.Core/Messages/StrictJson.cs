@@ -174,6 +174,17 @@ public sealed class StrictJson
         return number;
     }
 
+    public bool Bool(string name)
+    {
+        JsonElement value = values[name];
+        if (value.ValueKind != JsonValueKind.True && value.ValueKind != JsonValueKind.False)
+        {
+            throw new IdentityException(error);
+        }
+
+        return value.GetBoolean();
+    }
+
     public int? IntOrNull(string name)
     {
         JsonElement value = values[name];

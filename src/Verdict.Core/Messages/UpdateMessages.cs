@@ -5,8 +5,9 @@ namespace Verdict.Core.Messages;
 
 /// <summary>The asker's state of a request, sent to every participant after each change (kind <c>update</c>,
 /// docs/messages.md): UTF-8 JSON <c>{"requestId","revision","status","decidedOption","decidedAt",
-/// "comments":[{"author","at","text"}],"answered":[ids]}</c>. <c>answered</c> names the deciders who gave a verdict,
-/// never their options. Participants keep only an update whose revision is above the one they hold.</summary>
+/// "comments":[{"author","at","text"}],"answered":[ids],"escalatedAt","decidedByAsker"}</c>. <c>answered</c> names
+/// the deciders who gave a verdict, never their options. Participants keep only an update whose revision is above
+/// the one they hold.</summary>
 public static class UpdateMessages
 {
     public const string Kind = "update";
@@ -27,6 +28,8 @@ public static class UpdateMessages
             StrictJson.WriteTime(writer, "decidedAt", request.DecidedAt);
             RequestRecords.WriteComments(writer, request.Comments);
             StrictJson.WriteStrings(writer, "answered", request.Verdicts.Select(verdict => verdict.Decider.Value));
+            StrictJson.WriteTime(writer, "escalatedAt", request.EscalatedAt);
+            writer.WriteBoolean("decidedByAsker", request.DecidedByAsker);
             writer.WriteEndObject();
         }
 
@@ -41,7 +44,8 @@ public static class UpdateMessages
         return StrictJson.Parse(payload, Error, root =>
         {
             StrictJson json = StrictJson.Object(
-                root, Error, "requestId", "revision", "status", "decidedOption", "decidedAt", "comments", "answered");
+                root, Error, "requestId", "revision", "status", "decidedOption", "decidedAt", "comments", "answered",
+                "escalatedAt", "decidedByAsker");
             long revision = json.Long("revision");
             RequestStatus status = json.Enum<RequestStatus>("status");
             if (revision < 1 || status == RequestStatus.Draft)
@@ -56,7 +60,9 @@ public static class UpdateMessages
                 json.StringOrNull("decidedOption"),
                 json.TimeOrNull("decidedAt"),
                 RequestRecords.ReadComments(json, Error),
-                json.Participants("answered"));
+                json.Participants("answered"),
+                json.TimeOrNull("escalatedAt"),
+                json.Bool("decidedByAsker"));
         });
     }
 }
@@ -71,7 +77,9 @@ public sealed class UpdatePayload
         string? decidedOptionId,
         DateTimeOffset? decidedAt,
         IReadOnlyList<Comment> comments,
-        IReadOnlyList<ParticipantId> answered)
+        IReadOnlyList<ParticipantId> answered,
+        DateTimeOffset? escalatedAt,
+        bool decidedByAsker)
     {
         RequestId = requestId;
         Revision = revision;
@@ -80,6 +88,8 @@ public sealed class UpdatePayload
         DecidedAt = decidedAt;
         Comments = comments;
         Answered = answered;
+        EscalatedAt = escalatedAt;
+        DecidedByAsker = decidedByAsker;
     }
 
     public string RequestId { get; }
@@ -97,11 +107,17 @@ public sealed class UpdatePayload
     /// <summary>The deciders who gave a verdict (ids only).</summary>
     public IReadOnlyList<ParticipantId> Answered { get; }
 
-    /// <summary>The participant's copy <paramref name="local"/> with this update's status, decided option and
-    /// comments (and no verdicts: participants do not see options of other deciders). Throws
-    /// <see cref="DecisionException"/> when the result is not a valid request (an author who is not a participant,
-    /// an unknown option, an answered id that is not a decider) or the ids differ; <paramref name="local"/> is
-    /// unchanged either way.</summary>
+    /// <summary>When the asker escalated the request at its deadline, or null.</summary>
+    public DateTimeOffset? EscalatedAt { get; }
+
+    /// <summary>True when the asker decided the escalated request.</summary>
+    public bool DecidedByAsker { get; }
+
+    /// <summary>The participant's copy <paramref name="local"/> with this update's status, decided option,
+    /// escalation, asker decision and comments (and no verdicts: participants do not see options of other
+    /// deciders). Throws <see cref="DecisionException"/> when the result is not a valid request (an author who is
+    /// not a participant, an unknown option, an answered id that is not a decider, an asker decision without
+    /// escalation) or the ids differ; <paramref name="local"/> is unchanged either way.</summary>
     public DecisionRequest ApplyTo(DecisionRequest local, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(local);
@@ -135,6 +151,8 @@ public sealed class UpdatePayload
             Verdicts = [],
             DecidedOptionId = DecidedOptionId,
             DecidedAt = DecidedAt,
+            EscalatedAt = EscalatedAt,
+            DecidedByAsker = DecidedByAsker,
         };
         return DecisionRequest.FromRecord(next, time);
     }
