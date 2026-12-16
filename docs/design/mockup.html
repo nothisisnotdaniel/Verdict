@@ -1,0 +1,3887 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verdict</title>
+  <style>
+    /* ==========================================================================
+       1. DESIGN TOKENS (CSS custom properties; the restyle copies them into wwwroot/app.css)
+       ========================================================================== */
+    :root {
+      /* Typography */
+      --font-sans: -apple-system, "Segoe UI", system-ui, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+      --text-xs: 0.75rem;      /* 12px */
+      --text-sm: 0.8125rem;    /* 13px */
+      --text-base: 0.875rem;   /* 14px */
+      --text-md: 1rem;         /* 16px */
+      --text-lg: 1.125rem;     /* 18px */
+      --text-xl: 1.375rem;     /* 22px */
+
+      --leading-tight: 1.25;
+      --leading-normal: 1.45;
+      --leading-relaxed: 1.6;
+
+      /* Spacing Scale */
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 20px;
+      --space-6: 24px;
+      --space-8: 32px;
+
+      /* Radii */
+      --radius-sm: 5px;
+      --radius-md: 7px;
+      --radius-lg: 10px;
+      --radius-xl: 12px;
+      --radius-pill: 9999px;
+
+      /* Layout Dimensions */
+      --window-width: 1100px;
+      --window-height: 760px;
+      --sidebar-width: 208px;
+      --content-max-width: 780px;
+
+      /* Light Theme Palette (Default — Inspired by Things 3 / Apple Mail / Linear) */
+      --bg-desktop: #e5e7eb;
+      --bg-window: #ffffff;
+      --bg-sidebar: #f5f5f7;
+      --bg-surface: #ffffff;
+      --bg-surface-subtle: #f9fafb;
+      --bg-surface-hover: #f3f4f6;
+      --bg-input: #ffffff;
+      --bg-nav-active: rgba(0, 0, 0, 0.065);
+      --bg-nav-hover: rgba(0, 0, 0, 0.035);
+      --bg-badge: rgba(0, 0, 0, 0.07);
+
+      /* Borders */
+      --border-subtle: #e5e7eb;
+      --border-default: #d1d5db;
+      --border-strong: #9ca3af;
+      --border-focus: #2563eb;
+
+      /* Text Colors (WCAG AA+ against surfaces) */
+      --text-primary: #111827;
+      --text-secondary: #4b5563;
+      --text-muted: #6b7280;
+      --text-on-accent: #ffffff;
+
+      /* Brand / Primary Action */
+      --accent-primary: #1d4ed8;
+      --accent-primary-hover: #1e40af;
+      --accent-ring: rgba(37, 99, 235, 0.18);
+
+      /* Semantic Status Pills (WCAG AA Verified >= 4.5:1) */
+      /* Open — Blue */
+      --status-open-bg: #eff6ff;
+      --status-open-fg: #1d4ed8;
+      --status-open-border: #bfdbfe;
+
+      /* Waiting — Amber */
+      --status-waiting-bg: #fffbeb;
+      --status-waiting-fg: #92400e;
+      --status-waiting-border: #fde68a;
+
+      /* Decided — Green */
+      --status-decided-bg: #ecfdf5;
+      --status-decided-fg: #065f46;
+      --status-decided-border: #a7f3d0;
+
+      /* Escalated — Red */
+      --status-escalated-bg: #fef2f2;
+      --status-escalated-fg: #b91c1c;
+      --status-escalated-border: #fecaca;
+
+      /* Reminder — Purple */
+      --status-reminder-bg: #f5f3ff;
+      --status-reminder-fg: #5b21b6;
+      --status-reminder-border: #ddd6fe;
+
+      /* Pros & Cons Semantic Accents */
+      --pro-fg: #047857;
+      --pro-bg: #ecfdf5;
+      --con-fg: #b45309;
+      --con-bg: #fffbeb;
+
+      /* Shadows */
+      --shadow-window: 0 20px 50px -12px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.08);
+      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+      --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.05);
+    }
+
+    /* ==========================================================================
+       2. DARK THEME (prefers-color-scheme: dark & Manual Preview Override)
+       ========================================================================== */
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-desktop: #09090b;
+        --bg-window: #141518;
+        --bg-sidebar: #1a1b1f;
+        --bg-surface: #1b1d22;
+        --bg-surface-subtle: #16171b;
+        --bg-surface-hover: #22252b;
+        --bg-input: #121316;
+        --bg-nav-active: rgba(255, 255, 255, 0.09);
+        --bg-nav-hover: rgba(255, 255, 255, 0.045);
+        --bg-badge: rgba(255, 255, 255, 0.1);
+
+        --border-subtle: #272930;
+        --border-default: #353842;
+        --border-strong: #4b505e;
+        --border-focus: #60a5fa;
+
+        --text-primary: #f3f4f6;
+        --text-secondary: #a1a1aa;
+        --text-muted: #8e929f;
+        --text-on-accent: #ffffff;
+
+        --accent-primary: #2563eb;
+        --accent-primary-hover: #3b82f6;
+        --accent-ring: rgba(96, 165, 250, 0.25);
+
+        /* Status Pills Dark Mode (WCAG AA Verified >= 4.5:1) */
+        --status-open-bg: rgba(37, 99, 235, 0.2);
+        --status-open-fg: #93c5fd;
+        --status-open-border: rgba(59, 130, 246, 0.35);
+
+        --status-waiting-bg: rgba(217, 119, 6, 0.2);
+        --status-waiting-fg: #fcd34d;
+        --status-waiting-border: rgba(245, 158, 11, 0.35);
+
+        --status-decided-bg: rgba(5, 150, 105, 0.2);
+        --status-decided-fg: #6ee7b7;
+        --status-decided-border: rgba(16, 185, 129, 0.35);
+
+        --status-escalated-bg: rgba(220, 38, 38, 0.22);
+        --status-escalated-fg: #fca5a5;
+        --status-escalated-border: rgba(239, 68, 68, 0.38);
+
+        --status-reminder-bg: rgba(124, 58, 237, 0.22);
+        --status-reminder-fg: #c4b5fd;
+        --status-reminder-border: rgba(139, 92, 246, 0.38);
+
+        --pro-fg: #6ee7b7;
+        --pro-bg: rgba(16, 185, 129, 0.14);
+        --con-fg: #fcd34d;
+        --con-bg: rgba(245, 158, 11, 0.14);
+
+        --shadow-window: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+        --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.25);
+        --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.3);
+      }
+    }
+
+    /* Manual Theme Preview Overrides (referencing :root tokens) */
+    #theme-light:checked ~ .canvas-stage {
+      color-scheme: light;
+      --bg-desktop: #e5e7eb;
+      --bg-window: #ffffff;
+      --bg-sidebar: #f5f5f7;
+      --bg-surface: #ffffff;
+      --bg-surface-subtle: #f9fafb;
+      --bg-surface-hover: #f3f4f6;
+      --bg-input: #ffffff;
+      --bg-nav-active: rgba(0, 0, 0, 0.065);
+      --bg-nav-hover: rgba(0, 0, 0, 0.035);
+      --bg-badge: rgba(0, 0, 0, 0.07);
+
+      --border-subtle: #e5e7eb;
+      --border-default: #d1d5db;
+      --border-strong: #9ca3af;
+      --border-focus: #2563eb;
+
+      --text-primary: #111827;
+      --text-secondary: #4b5563;
+      --text-muted: #6b7280;
+      --text-on-accent: #ffffff;
+
+      --accent-primary: #1d4ed8;
+      --accent-primary-hover: #1e40af;
+      --accent-ring: rgba(37, 99, 235, 0.18);
+
+      --status-open-bg: #eff6ff;
+      --status-open-fg: #1d4ed8;
+      --status-open-border: #bfdbfe;
+
+      --status-waiting-bg: #fffbeb;
+      --status-waiting-fg: #92400e;
+      --status-waiting-border: #fde68a;
+
+      --status-decided-bg: #ecfdf5;
+      --status-decided-fg: #065f46;
+      --status-decided-border: #a7f3d0;
+
+      --status-escalated-bg: #fef2f2;
+      --status-escalated-fg: #b91c1c;
+      --status-escalated-border: #fecaca;
+
+      --status-reminder-bg: #f5f3ff;
+      --status-reminder-fg: #5b21b6;
+      --status-reminder-border: #ddd6fe;
+
+      --pro-fg: #047857;
+      --pro-bg: #ecfdf5;
+      --con-fg: #b45309;
+      --con-bg: #fffbeb;
+
+      --shadow-window: 0 20px 50px -12px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.08);
+      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+      --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.05);
+    }
+
+    #theme-dark:checked ~ .canvas-stage {
+      color-scheme: dark;
+      --bg-desktop: #09090b;
+      --bg-window: #141518;
+      --bg-sidebar: #1a1b1f;
+      --bg-surface: #1b1d22;
+      --bg-surface-subtle: #16171b;
+      --bg-surface-hover: #22252b;
+      --bg-input: #121316;
+      --bg-nav-active: rgba(255, 255, 255, 0.09);
+      --bg-nav-hover: rgba(255, 255, 255, 0.045);
+      --bg-badge: rgba(255, 255, 255, 0.1);
+
+      --border-subtle: #272930;
+      --border-default: #353842;
+      --border-strong: #4b505e;
+      --border-focus: #60a5fa;
+
+      --text-primary: #f3f4f6;
+      --text-secondary: #a1a1aa;
+      --text-muted: #8e929f;
+      --text-on-accent: #ffffff;
+
+      --accent-primary: #2563eb;
+      --accent-primary-hover: #3b82f6;
+      --accent-ring: rgba(96, 165, 250, 0.25);
+
+      --status-open-bg: rgba(37, 99, 235, 0.2);
+      --status-open-fg: #93c5fd;
+      --status-open-border: rgba(59, 130, 246, 0.35);
+
+      --status-waiting-bg: rgba(217, 119, 6, 0.2);
+      --status-waiting-fg: #fcd34d;
+      --status-waiting-border: rgba(245, 158, 11, 0.35);
+
+      --status-decided-bg: rgba(5, 150, 105, 0.2);
+      --status-decided-fg: #6ee7b7;
+      --status-decided-border: rgba(16, 185, 129, 0.35);
+
+      --status-escalated-bg: rgba(220, 38, 38, 0.22);
+      --status-escalated-fg: #fca5a5;
+      --status-escalated-border: rgba(239, 68, 68, 0.38);
+
+      --status-reminder-bg: rgba(124, 58, 237, 0.22);
+      --status-reminder-fg: #c4b5fd;
+      --status-reminder-border: rgba(139, 92, 246, 0.38);
+
+      --pro-fg: #6ee7b7;
+      --pro-bg: rgba(16, 185, 129, 0.14);
+      --con-fg: #fcd34d;
+      --con-bg: rgba(245, 158, 11, 0.14);
+
+      --shadow-window: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.25);
+      --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.3);
+    }
+
+    /* ==========================================================================
+       13. VIEW 4: ASK FORM (Numbered Section Cards + Sticky Preview)
+       ========================================================================== */
+    .validation-toggle-link {
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .ask-layout {
+      display: grid;
+      grid-template-columns: 1fr 264px;
+      gap: var(--space-5);
+      align-items: start;
+    }
+
+    .ask-form-column {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      min-width: 0;
+    }
+
+    .ask-step-card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: var(--space-4);
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+
+    .ask-step-header {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .step-number-badge {
+      width: 22px;
+      height: 22px;
+      border-radius: var(--radius-pill);
+      background-color: var(--bg-surface-hover);
+      border: 1px solid var(--border-default);
+      color: var(--text-primary);
+      font-size: var(--text-xs);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .ask-step-title {
+      margin: 0;
+      font-size: var(--text-md);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 130px 1fr;
+      align-items: center;
+      gap: var(--space-3);
+    }
+
+    .form-row-top {
+      align-items: start;
+    }
+
+    .form-label {
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .form-row-top .form-label {
+      padding-top: 7px;
+    }
+
+    .option-editor-block {
+      background-color: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: var(--space-3);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+
+    .option-editor-top {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .option-remove-btn {
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .option-remove-btn:hover {
+      color: var(--status-escalated-fg);
+      background-color: var(--status-escalated-bg);
+    }
+
+    .option-pros-cons-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-2);
+    }
+
+    .option-editor-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: var(--space-1);
+    }
+
+    /* Recommended Toggle Switch */
+    .rec-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-size: var(--text-xs);
+      font-weight: 500;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .rec-toggle input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .rec-toggle-track {
+      position: relative;
+      width: 28px;
+      height: 16px;
+      border-radius: var(--radius-pill);
+      background-color: var(--border-default);
+      transition: background-color 0.15s ease;
+    }
+
+    .rec-toggle-track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background-color: #ffffff;
+      transition: transform 0.15s ease;
+    }
+
+    .rec-toggle input:checked + .rec-toggle-track {
+      background-color: var(--status-decided-fg);
+    }
+
+    .rec-toggle input:checked + .rec-toggle-track::after {
+      transform: translateX(12px);
+    }
+
+    .rec-toggle input:checked ~ span:last-child {
+      color: var(--status-decided-fg);
+      font-weight: 600;
+    }
+
+    /* People List & Segmented Controls */
+    .ask-people-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    .ask-person-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      padding: 8px var(--space-3);
+      border-bottom: 1px solid var(--border-subtle);
+      background-color: var(--bg-surface);
+    }
+
+    .ask-person-row:last-child {
+      border-bottom: none;
+    }
+
+    .ask-person-info {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-width: 0;
+    }
+
+    .ask-person-avatar {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background-color: var(--bg-surface-hover);
+      border: 1px solid var(--border-default);
+      color: var(--text-primary);
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .segmented-control {
+      display: inline-flex;
+      align-items: center;
+      background-color: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .segmented-control-full {
+      display: flex;
+      width: 100%;
+    }
+
+    .seg-item {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .segmented-control-full .seg-item {
+      flex: 1;
+    }
+
+    .seg-item input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .seg-item span {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 4px 9px;
+      border-radius: var(--radius-sm);
+      font-size: var(--text-xs);
+      font-weight: 500;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+
+    .seg-item:hover span {
+      color: var(--text-primary);
+    }
+
+    .seg-item input:checked + span {
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      font-weight: 600;
+      box-shadow: var(--shadow-card), 0 0 0 1px var(--border-subtle);
+    }
+
+    /* Dynamic Rule Explanations */
+    .rule-desc-wrap {
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+      min-height: 18px;
+    }
+
+    .rule-desc {
+      display: none;
+    }
+
+    #rule-single:checked ~ .ask-layout .rule-desc-single,
+    #rule-consult:checked ~ .ask-layout .rule-desc-consult,
+    #rule-majority:checked ~ .ask-layout .rule-desc-majority,
+    #rule-unanimous:checked ~ .ask-layout .rule-desc-unanimous {
+      display: inline;
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-size: var(--text-sm);
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+
+    .checkbox-label input {
+      accent-color: var(--accent-primary);
+      width: 15px;
+      height: 15px;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .helper-note {
+      margin: 0;
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      line-height: var(--leading-normal);
+    }
+
+    .input-compact {
+      max-width: 240px;
+    }
+
+    /* Bottom-Right Send Action Bar */
+    .ask-submit-bar {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: var(--space-3);
+      padding-top: var(--space-1);
+    }
+
+    .ask-send-blocked,
+    .ask-send-ready {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+    }
+
+    .ask-send-ready {
+      display: none;
+    }
+
+    #ask-form-ready:checked ~ .ask-layout .ask-send-blocked {
+      display: none;
+    }
+
+    #ask-form-ready:checked ~ .ask-layout .ask-send-ready {
+      display: flex;
+    }
+
+    .validation-reason {
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+    }
+
+    /* Sticky Right-Hand Decider Preview Card */
+    .ask-preview-aside {
+      position: sticky;
+      top: 0;
+      background-color: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: var(--space-3);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+
+    .preview-eyebrow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    .preview-surface {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: var(--space-3);
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+
+    .preview-question-title {
+      margin: 0 0 4px 0;
+      font-size: var(--text-sm);
+      font-weight: 650;
+      line-height: var(--leading-tight);
+      color: var(--text-primary);
+    }
+
+    .preview-meta-line {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .preview-options-stack {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+
+    .preview-option-item {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: var(--space-2);
+      background-color: var(--bg-surface-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .preview-option-item-rec {
+      border-color: var(--status-decided-border);
+    }
+
+    .preview-option-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .preview-option-name {
+      font-size: var(--text-xs);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .preview-pro-con {
+      font-size: 11px;
+      color: var(--text-secondary);
+      line-height: 1.35;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: var(--leading-normal);
+      color: var(--text-primary);
+      background-color: var(--bg-desktop);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* Full-canvas stage so manual theme toggle recolors the backdrop + window */
+    .canvas-stage {
+      min-height: 100vh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: var(--space-4);
+      background-color: var(--bg-desktop);
+      color: var(--text-primary);
+      position: relative;
+    }
+
+    /* Demo-only Control Wrapper (Dashed outline + "demo" label) */
+    .demo-control {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 7px;
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      background-color: var(--bg-surface-subtle);
+      color: var(--text-secondary);
+      font-size: 11px;
+    }
+
+    .demo-tag {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 1px 4px;
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-badge);
+      color: var(--text-muted);
+      line-height: 1.2;
+      user-select: none;
+    }
+
+    /* Top-right Sun / Moon Theme Toggle */
+    .canvas-theme-bar {
+      position: fixed;
+      top: var(--space-3);
+      right: var(--space-4);
+      z-index: 40;
+      box-shadow: var(--shadow-card);
+    }
+
+    .theme-toggle-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .theme-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 22px;
+      border-radius: var(--radius-sm);
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+
+    .theme-btn:hover {
+      color: var(--text-primary);
+      background-color: var(--bg-nav-hover);
+    }
+
+    #theme-light:checked ~ .canvas-stage label[for="theme-light"],
+    #theme-dark:checked ~ .canvas-stage label[for="theme-dark"] {
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-card), 0 0 0 1px var(--border-subtle);
+    }
+
+    /* Pure CSS View Switcher Radios (Hidden) */
+    .view-radio {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Main 1100x760 Desktop Webview Frame */
+    .app-window {
+      width: var(--window-width);
+      max-width: 100%;
+      height: var(--window-height);
+      background-color: var(--bg-window);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-window);
+      display: grid;
+      grid-template-columns: var(--sidebar-width) 1fr;
+      overflow: hidden;
+    }
+
+    /* ==========================================================================
+       4. LEFT SIDEBAR NAVIGATION (~200px)
+       ========================================================================== */
+    .sidebar {
+      background-color: var(--bg-sidebar);
+      border-right: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: var(--space-4) var(--space-3);
+      user-select: none;
+    }
+
+    .sidebar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: var(--space-1) var(--space-2) var(--space-4);
+    }
+
+    .app-brand {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-size: var(--text-base);
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .app-brand-mark {
+      width: 22px;
+      height: 22px;
+      border-radius: var(--radius-sm);
+      background-color: var(--accent-primary);
+      color: var(--text-on-accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .e2ee-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      padding: 2px 6px;
+      border-radius: var(--radius-pill);
+      background-color: var(--bg-badge);
+    }
+
+    .nav-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      padding: 7px 10px;
+      border-radius: var(--radius-md);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+
+    .nav-item:hover {
+      background-color: var(--bg-nav-hover);
+      color: var(--text-primary);
+    }
+
+    .nav-item-label {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .nav-icon {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      opacity: 0.78;
+    }
+
+    .nav-badge {
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      padding: 3px 6px;
+      border-radius: var(--radius-pill);
+      background-color: var(--bg-badge);
+      color: var(--text-secondary);
+    }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--border-subtle);
+      padding-top: var(--space-3);
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding-left: var(--space-2);
+      padding-right: var(--space-2);
+    }
+
+    .user-avatar {
+      width: 24px;
+      height: 24px;
+      border-radius: var(--radius-pill);
+      background-color: var(--status-open-bg);
+      color: var(--status-open-fg);
+      border: 1px solid var(--status-open-border);
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .user-meta {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+
+    .user-name {
+      font-size: var(--text-xs);
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Relay Connection States (Sidebar Footer & Settings) */
+    .conn-state-control {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .relay-status-line {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .relay-sub-line {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .conn-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .conn-dot-connected {
+      background-color: var(--status-decided-fg);
+    }
+
+    .conn-dot-offline {
+      background-color: var(--status-escalated-fg);
+    }
+
+    .conn-dot-missing {
+      background-color: var(--status-waiting-fg);
+    }
+
+    .conn-variant {
+      display: none;
+    }
+
+    .conn-link {
+      color: inherit;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .conn-link:hover .relay-status-line {
+      text-decoration: underline;
+    }
+
+    /* Toggle between the 3 relay connection states */
+    #relay-state-connected:checked ~ .canvas-stage .conn-connected,
+    #relay-state-offline:checked ~ .canvas-stage .conn-offline,
+    #relay-state-missing:checked ~ .canvas-stage .conn-missing {
+      display: block;
+    }
+
+    #relay-state-connected:checked ~ .canvas-stage .conn-inline-connected,
+    #relay-state-offline:checked ~ .canvas-stage .conn-inline-offline,
+    #relay-state-missing:checked ~ .canvas-stage .conn-inline-missing {
+      display: inline-flex;
+    }
+
+    /* Verified Peer Check Icon */
+    .verified-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--status-decided-fg);
+      flex-shrink: 0;
+      vertical-align: middle;
+    }
+
+    .inline-identity {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      vertical-align: bottom;
+    }
+
+    /* ==========================================================================
+       5. PURE CSS VIEW ROUTING & ACTIVE NAV STATES
+       ========================================================================== */
+    .main-pane {
+      overflow-y: auto;
+      background-color: var(--bg-window);
+      padding: var(--space-6) var(--space-8);
+      position: relative;
+    }
+
+    .view-panel {
+      display: none;
+      max-width: var(--content-max-width);
+      margin: 0 auto;
+    }
+
+    /* Show selected view */
+    #nav-inbox:checked ~ .canvas-stage #view-inbox,
+    #nav-decision:checked ~ .canvas-stage #view-decision,
+    #nav-decision-decided:checked ~ .canvas-stage #view-decision-decided,
+    #nav-sent:checked ~ .canvas-stage #view-sent,
+    #nav-drafts:checked ~ .canvas-stage #view-drafts,
+    #nav-ask:checked ~ .canvas-stage #view-ask,
+    #nav-peers:checked ~ .canvas-stage #view-peers,
+    #nav-settings:checked ~ .canvas-stage #view-settings {
+      display: block;
+    }
+
+    /* Highlight active sidebar item */
+    #nav-inbox:checked ~ .canvas-stage label[for="nav-inbox"],
+    #nav-decision:checked ~ .canvas-stage label[for="nav-inbox"],
+    #nav-decision-decided:checked ~ .canvas-stage label[for="nav-inbox"],
+    #nav-sent:checked ~ .canvas-stage label[for="nav-sent"],
+    #nav-drafts:checked ~ .canvas-stage label[for="nav-drafts"],
+    #nav-ask:checked ~ .canvas-stage label[for="nav-ask"],
+    #nav-peers:checked ~ .canvas-stage label[for="nav-peers"],
+    #nav-settings:checked ~ .canvas-stage label[for="nav-settings"] {
+      background-color: var(--bg-nav-active);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    #nav-inbox:checked ~ .canvas-stage label[for="nav-inbox"] .nav-icon,
+    #nav-decision:checked ~ .canvas-stage label[for="nav-inbox"] .nav-icon,
+    #nav-decision-decided:checked ~ .canvas-stage label[for="nav-inbox"] .nav-icon,
+    #nav-sent:checked ~ .canvas-stage label[for="nav-sent"] .nav-icon,
+    #nav-drafts:checked ~ .canvas-stage label[for="nav-drafts"] .nav-icon,
+    #nav-ask:checked ~ .canvas-stage label[for="nav-ask"] .nav-icon,
+    #nav-peers:checked ~ .canvas-stage label[for="nav-peers"] .nav-icon,
+    #nav-settings:checked ~ .canvas-stage label[for="nav-settings"] .nav-icon {
+      opacity: 1;
+      color: var(--accent-primary);
+    }
+
+    /* ==========================================================================
+       6. TYPOGRAPHY, TRUNCATION & WRAPPING RULES
+       ========================================================================== */
+    .page-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-4);
+      margin-bottom: var(--space-5);
+    }
+
+    .page-title {
+      margin: 0;
+      font-size: var(--text-xl);
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      line-height: var(--leading-tight);
+      color: var(--text-primary);
+    }
+
+    .section-title {
+      margin: 0 0 var(--space-3) 0;
+      font-size: var(--text-md);
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    /* Truncate long titles/names with ellipsis */
+    .truncate {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    /* Wrap user comments and long prose cleanly */
+    .wrap-text {
+      overflow-wrap: break-word;
+      word-wrap: break-word;
+      word-break: break-word;
+      white-space: pre-line;
+    }
+
+    /* ==========================================================================
+       7. STATUS PILLS (WCAG AA CONTRAST)
+       ========================================================================== */
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: var(--radius-pill);
+      font-size: var(--text-xs);
+      font-weight: 600;
+      line-height: 1.4;
+      border: 1px solid transparent;
+      max-width: 240px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      vertical-align: middle;
+    }
+
+    .status-pill::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: currentColor;
+      flex-shrink: 0;
+    }
+
+    .status-open {
+      background-color: var(--status-open-bg);
+      color: var(--status-open-fg);
+      border-color: var(--status-open-border);
+    }
+
+    .status-waiting {
+      background-color: var(--status-waiting-bg);
+      color: var(--status-waiting-fg);
+      border-color: var(--status-waiting-border);
+    }
+
+    .status-decided {
+      background-color: var(--status-decided-bg);
+      color: var(--status-decided-fg);
+      border-color: var(--status-decided-border);
+    }
+
+    .status-escalated {
+      background-color: var(--status-escalated-bg);
+      color: var(--status-escalated-fg);
+      border-color: var(--status-escalated-border);
+    }
+
+    .status-reminder {
+      background-color: var(--status-reminder-bg);
+      color: var(--status-reminder-fg);
+      border-color: var(--status-reminder-border);
+    }
+
+    .badge-recommended {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      font-size: 11px;
+      font-weight: 600;
+      background-color: var(--status-decided-bg);
+      color: var(--status-decided-fg);
+      border: 1px solid var(--status-decided-border);
+    }
+
+    /* ==========================================================================
+       8. BUTTONS & FORM CONTROLS
+       ========================================================================== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 var(--space-3);
+      border-radius: var(--radius-md);
+      font-family: inherit;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      line-height: 1;
+      color: var(--text-primary);
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      box-shadow: var(--shadow-btn);
+      cursor: pointer;
+      text-decoration: none;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .btn:hover {
+      background-color: var(--bg-surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .btn:focus-visible {
+      outline: none;
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px var(--accent-ring);
+    }
+
+    .btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+
+    .btn-sm {
+      height: 26px;
+      padding: 0 var(--space-2);
+      font-size: var(--text-xs);
+    }
+
+    .btn-primary {
+      background-color: var(--accent-primary);
+      color: var(--text-on-accent);
+      border-color: var(--accent-primary);
+    }
+
+    .btn-primary:hover {
+      background-color: var(--accent-primary-hover);
+      border-color: var(--accent-primary-hover);
+    }
+
+    .btn-ghost {
+      background-color: transparent;
+      border-color: transparent;
+      box-shadow: none;
+      color: var(--text-secondary);
+      padding: 0 var(--space-2);
+    }
+
+    .btn-ghost:hover {
+      background-color: var(--bg-nav-hover);
+      border-color: transparent;
+      color: var(--text-primary);
+    }
+
+    .input,
+    .select,
+    .textarea {
+      width: 100%;
+      font-family: inherit;
+      font-size: var(--text-base);
+      color: var(--text-primary);
+      background-color: var(--bg-input);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      padding: 7px 10px;
+      transition: border-color 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .input,
+    .select {
+      height: 34px;
+    }
+
+    .textarea {
+      min-height: 76px;
+      resize: vertical;
+      line-height: var(--leading-normal);
+    }
+
+    .textarea-mono {
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      line-height: var(--leading-relaxed);
+    }
+
+    .input::placeholder,
+    .textarea::placeholder {
+      color: var(--text-muted);
+    }
+
+    .input:focus,
+    .select:focus,
+    .textarea:focus {
+      outline: none;
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px var(--accent-ring);
+    }
+
+    /* ==========================================================================
+       9. CARDS, TABLES & STRUCTURAL COMPONENTS
+       ========================================================================== */
+    .card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: var(--space-4);
+      box-shadow: var(--shadow-card);
+    }
+
+    .card + .card {
+      margin-top: var(--space-4);
+    }
+
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: var(--text-sm);
+    }
+
+    .data-table th {
+      text-align: left;
+      font-size: var(--text-xs);
+      font-weight: 600;
+      color: var(--text-muted);
+      padding: var(--space-2) var(--space-3);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .data-table td {
+      padding: 10px var(--space-3);
+      border-bottom: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      vertical-align: middle;
+    }
+
+    .data-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .table-wrap {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      background-color: var(--bg-surface);
+    }
+
+    /* ==========================================================================
+       10. VIEW 1: DECISION DETAIL (Bob-Request.png & Decided Variant)
+       ========================================================================== */
+    .back-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: var(--space-4);
+    }
+
+    .variant-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .variant-tab {
+      padding: 2px 8px;
+      border-radius: var(--radius-sm);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    #nav-decision:checked ~ .canvas-stage label[for="nav-decision"].variant-tab,
+    #nav-decision-decided:checked ~ .canvas-stage label[for="nav-decision-decided"].variant-tab {
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-card), 0 0 0 1px var(--border-subtle);
+      font-weight: 600;
+    }
+
+    .decision-header {
+      margin-bottom: var(--space-5);
+    }
+
+    .decision-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      margin-bottom: var(--space-2);
+    }
+
+    .decision-title {
+      margin: 0;
+      font-size: var(--text-xl);
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      line-height: var(--leading-tight);
+      color: var(--text-primary);
+    }
+
+    .decision-meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2);
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+      margin-bottom: var(--space-3);
+    }
+
+    .meta-dot {
+      color: var(--text-muted);
+    }
+
+    .rule-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 8px;
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      font-size: var(--text-xs);
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .context-box {
+      background-color: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: var(--space-3) var(--space-4);
+      font-size: var(--text-base);
+      color: var(--text-primary);
+      line-height: var(--leading-relaxed);
+    }
+
+    /* Decided ADR Banner */
+    .decided-banner {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-4);
+      padding: var(--space-4);
+      margin-bottom: var(--space-5);
+      border-radius: var(--radius-lg);
+      background-color: var(--status-decided-bg);
+      border: 1px solid var(--status-decided-border);
+      color: var(--status-decided-fg);
+    }
+
+    .decided-banner-main {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .decided-banner-title {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-size: var(--text-md);
+      font-weight: 650;
+    }
+
+    .decided-banner-meta {
+      font-size: var(--text-xs);
+      opacity: 0.92;
+    }
+
+    .decided-banner-reason {
+      margin: var(--space-1) 0 0 0;
+      font-size: var(--text-sm);
+      color: var(--text-primary);
+      line-height: var(--leading-normal);
+    }
+
+    /* Selectable Options Grid (Deciders click an option card directly) */
+    .option-radio {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .options-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: var(--space-3);
+      margin-bottom: var(--space-5);
+    }
+
+    .option-card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: var(--space-4);
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+    }
+
+    .option-card-selectable {
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .option-card-selectable:hover {
+      border-color: var(--border-strong);
+      background-color: var(--bg-surface-subtle);
+    }
+
+    .option-card-recommended {
+      border-color: var(--status-decided-border);
+    }
+
+    /* Selected state: blue ring and check mark */
+    #opt-sqlite:checked ~ .options-grid label[for="opt-sqlite"],
+    #opt-postgres:checked ~ .options-grid label[for="opt-postgres"] {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px var(--accent-ring), var(--shadow-card);
+      background-color: var(--bg-surface);
+    }
+
+    .option-select-check {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1.5px solid var(--border-default);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: transparent;
+      flex-shrink: 0;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+
+    #opt-sqlite:checked ~ .options-grid label[for="opt-sqlite"] .option-select-check,
+    #opt-postgres:checked ~ .options-grid label[for="opt-postgres"] .option-select-check {
+      background-color: var(--accent-primary);
+      border-color: var(--accent-primary);
+      color: var(--text-on-accent);
+    }
+
+    .option-card-chosen {
+      border-color: var(--status-decided-fg);
+      box-shadow: 0 0 0 2px var(--status-decided-border), var(--shadow-card);
+    }
+
+    .option-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+    }
+
+    .option-title-group {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-width: 0;
+    }
+
+    .option-name {
+      margin: 0;
+      font-size: var(--text-md);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .pro-con-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: var(--text-sm);
+    }
+
+    .pro-con-item {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--space-2);
+      color: var(--text-secondary);
+    }
+
+    .pro-con-marker {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border-radius: var(--radius-sm);
+      font-size: 11px;
+      font-weight: 700;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .marker-pro {
+      background-color: var(--pro-bg);
+      color: var(--pro-fg);
+    }
+
+    .marker-con {
+      background-color: var(--con-bg);
+      color: var(--con-fg);
+    }
+
+    /* Participants Progress Bar + Chips */
+    .participants-section {
+      margin-bottom: var(--space-6);
+    }
+
+    .progress-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .progress-label {
+      font-weight: 500;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 4px;
+      border-radius: var(--radius-pill);
+      background-color: var(--bg-badge);
+      overflow: hidden;
+      margin-bottom: var(--space-3);
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: var(--radius-pill);
+      background-color: var(--accent-primary);
+      transition: width 0.2s ease;
+    }
+
+    .progress-fill-complete {
+      background-color: var(--status-decided-fg);
+    }
+
+    .participant-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+
+    .participant-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding: 6px 10px 6px 7px;
+      border-radius: var(--radius-pill);
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      box-shadow: var(--shadow-card);
+      font-size: var(--text-xs);
+      max-width: 100%;
+    }
+
+    .chip-avatar {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background-color: var(--bg-surface-hover);
+      border: 1px solid var(--border-default);
+      color: var(--text-primary);
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .chip-name {
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .chip-role {
+      color: var(--text-muted);
+    }
+
+    .chip-divider {
+      width: 1px;
+      height: 12px;
+      background-color: var(--border-subtle);
+    }
+
+    .chip-state-text {
+      color: var(--text-secondary);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    /* Comments Section */
+    .section-block {
+      margin-bottom: var(--space-6);
+    }
+
+    .comment-list {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      margin-bottom: var(--space-3);
+    }
+
+    .comment-item {
+      background-color: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: var(--space-3) var(--space-4);
+    }
+
+    .comment-header {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      margin-bottom: 4px;
+      font-size: var(--text-xs);
+    }
+
+    .comment-author {
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .comment-time {
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .comment-body {
+      margin: 0;
+      font-size: var(--text-base);
+      color: var(--text-primary);
+    }
+
+    .comment-composer {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-2);
+    }
+
+    /* Verdict Action Box (Driven by selected option card) */
+    .verdict-box {
+      background-color: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: var(--space-4);
+    }
+
+    .verdict-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      margin-bottom: var(--space-3);
+    }
+
+    .verdict-selected-label {
+      margin: 0;
+      font-size: var(--text-md);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .verdict-choice-name {
+      display: none;
+      color: var(--accent-primary);
+    }
+
+    #opt-sqlite:checked ~ .verdict-box .choice-sqlite,
+    #opt-postgres:checked ~ .verdict-box .choice-postgres {
+      display: inline;
+    }
+
+    .verdict-rule-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+    }
+
+
+    .verdict-controls {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: var(--space-2);
+      align-items: center;
+    }
+
+    .verdict-blocker-note {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      margin: var(--space-2) 0 0 0;
+      font-size: var(--text-xs);
+      font-weight: 500;
+      color: var(--status-waiting-fg);
+    }
+
+    /* Disabled state when rule does not allow a verdict yet */
+    #verdict-rule-blocked:checked ~ .verdict-box .verdict-controls .input,
+    #verdict-rule-blocked:checked ~ .verdict-box .verdict-controls .btn {
+      opacity: 0.48;
+      pointer-events: none;
+    }
+
+    #verdict-rule-blocked:checked ~ .verdict-box .verdict-blocker-note {
+      display: flex;
+    }
+
+    #ask-form-ready:checked ~ .ask-layout .ask-send-ready {
+      display: flex;
+    }
+
+    /* ==========================================================================
+       11. VIEW 2: INBOX (List view showing all 5 Status Pills + Navigation)
+       ========================================================================== */
+    .inbox-list {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      background-color: var(--bg-surface);
+      overflow: hidden;
+    }
+
+    .inbox-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: var(--space-4);
+      padding: var(--space-3) var(--space-4);
+      border-bottom: 1px solid var(--border-subtle);
+      cursor: pointer;
+      transition: background-color 0.12s ease;
+    }
+
+    .inbox-row:last-child {
+      border-bottom: none;
+    }
+
+    .inbox-row:hover {
+      background-color: var(--bg-surface-hover);
+    }
+
+    .inbox-row-main {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .inbox-row-title-line {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-width: 0;
+    }
+
+    .unread-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: var(--accent-primary);
+      flex-shrink: 0;
+    }
+
+    .inbox-row-title {
+      font-size: var(--text-base);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .inbox-row-sub {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      min-width: 0;
+    }
+
+    .inbox-row-right {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      flex-shrink: 0;
+    }
+
+    .timestamp {
+      font-size: var(--text-xs);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+    }
+
+    /* ==========================================================================
+       12. VIEW 3: SENT (Alice-Sent.png)
+       ========================================================================== */
+    .sent-item {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      background-color: var(--bg-surface);
+      padding: var(--space-4);
+      box-shadow: var(--shadow-card);
+    }
+
+    .sent-item + .sent-item {
+      margin-top: var(--space-4);
+    }
+
+    .sent-item-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      margin-bottom: var(--space-3);
+      padding-bottom: var(--space-3);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .sent-item-title-group {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      min-width: 0;
+    }
+
+    .sent-item-title {
+      margin: 0;
+      font-size: var(--text-md);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .delivery-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+    }
+
+    /* ==========================================================================
+       13. VIEW 4: ASK FORM (Alice-Ask.png)
+       ========================================================================== */
+    .form-stack {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 130px 1fr;
+      align-items: center;
+      gap: var(--space-3);
+    }
+
+    .form-row-top {
+      align-items: start;
+    }
+
+    .form-label {
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .form-row-top .form-label {
+      padding-top: 7px;
+    }
+
+    .fieldset-card {
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      background-color: var(--bg-surface-subtle);
+      padding: var(--space-4);
+      margin: 0;
+    }
+
+    .fieldset-legend {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--text-primary);
+      padding: 0 var(--space-1);
+    }
+
+    .option-editor-block {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: var(--space-3);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+
+    .option-editor-block + .option-editor-block {
+      margin-top: var(--space-3);
+    }
+
+    .option-editor-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: var(--space-1);
+    }
+
+    .radio-label,
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-size: var(--text-sm);
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+
+    .radio-label input,
+    .checkbox-label input {
+      accent-color: var(--accent-primary);
+      width: 15px;
+      height: 15px;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .people-table th.col-center,
+    .people-table td.col-center {
+      text-align: center;
+      width: 96px;
+    }
+
+    .helper-note {
+      margin: 0;
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      line-height: var(--leading-normal);
+    }
+
+    .input-compact {
+      max-width: 240px;
+    }
+
+    .form-actions {
+      padding-top: var(--space-2);
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+    }
+
+    /* ==========================================================================
+       14. VIEW 5: DRAFTS (IMG_6581.png)
+       ========================================================================== */
+    .empty-state {
+      border: 1px dashed var(--border-default);
+      border-radius: var(--radius-lg);
+      background-color: var(--bg-surface-subtle);
+      padding: var(--space-8) var(--space-6);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .empty-state-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-md);
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: var(--space-1);
+    }
+
+    .empty-state-text {
+      margin: 0;
+      font-size: var(--text-base);
+      color: var(--text-secondary);
+    }
+
+    /* ==========================================================================
+       15. VIEW 6: PEERS (IMG_6579.png)
+       ========================================================================== */
+    .peer-section {
+      margin-bottom: var(--space-5);
+    }
+
+    .peer-section-label {
+      display: block;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: var(--space-3);
+    }
+
+    .my-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-4);
+    }
+
+    .my-card-identity {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      min-width: 0;
+    }
+
+    .peer-fingerprint-code {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      color: var(--text-secondary);
+      background-color: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 2px 7px;
+    }
+
+    .full-card-details {
+      margin-top: var(--space-3);
+      padding-top: var(--space-3);
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .full-card-summary {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: var(--text-xs);
+      font-weight: 500;
+      color: var(--text-secondary);
+      cursor: pointer;
+      list-style: none;
+      user-select: none;
+    }
+
+    .full-card-summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .full-card-summary:hover {
+      color: var(--text-primary);
+    }
+
+    .full-card-details[open] .full-card-chevron {
+      transform: rotate(90deg);
+    }
+
+    .full-card-chevron {
+      transition: transform 0.14s ease;
+    }
+
+    .peer-action-row {
+      margin-top: var(--space-2);
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .peer-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      background-color: var(--bg-surface);
+      overflow: visible;
+    }
+
+    .peer-list-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      padding: 12px var(--space-4);
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: var(--text-base);
+    }
+
+    .peer-list-item:last-child {
+      border-bottom: none;
+    }
+
+    .peer-identity {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      min-width: 0;
+    }
+
+    .peer-name-stack {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .peer-avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-pill);
+      background-color: var(--bg-surface-hover);
+      border: 1px solid var(--border-default);
+      color: var(--text-primary);
+      font-size: var(--text-xs);
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .peer-controls {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      flex-shrink: 0;
+    }
+
+    /* PeerOverflow Menu (<details>) */
+    .peer-menu {
+      position: relative;
+    }
+
+    .peer-menu-trigger {
+      list-style: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: var(--radius-md);
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    .peer-menu-trigger::-webkit-details-marker {
+      display: none;
+    }
+
+    .peer-menu-trigger:hover {
+      background-color: var(--bg-surface-hover);
+      color: var(--text-primary);
+    }
+
+    .peer-menu-popover {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 4px);
+      min-width: 176px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-window);
+      padding: 4px;
+      z-index: 20;
+    }
+
+    .peer-menu-item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      padding: 6px 10px;
+      border: none;
+      background: transparent;
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: var(--text-xs);
+      font-weight: 500;
+      color: var(--status-escalated-fg);
+      cursor: pointer;
+    }
+
+    .peer-menu-item:hover {
+      background-color: var(--status-escalated-bg);
+    }
+
+    /* Verification Modal Dialog (CSS-driven) */
+    .verify-dialog-toggle {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .dialog-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background-color: rgba(0, 0, 0, 0.42);
+      align-items: center;
+      justify-content: center;
+      padding: var(--space-4);
+      z-index: 50;
+    }
+
+    #verify-modal-carol:checked ~ .dialog-backdrop {
+      display: flex;
+    }
+
+    .dialog-card {
+      width: 100%;
+      max-width: 480px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-window);
+      padding: var(--space-5);
+    }
+
+    .dialog-title {
+      margin: 0 0 var(--space-1) 0;
+      font-size: var(--text-md);
+      font-weight: 650;
+      color: var(--text-primary);
+    }
+
+    .dialog-subtitle {
+      margin: 0 0 var(--space-4) 0;
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+    }
+
+    .fingerprint-compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-3);
+      margin-bottom: var(--space-5);
+    }
+
+    .fingerprint-box {
+      background-color: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: var(--space-3);
+      text-align: center;
+    }
+
+    .fingerprint-owner {
+      display: block;
+      font-size: var(--text-xs);
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .fingerprint-large {
+      font-family: var(--font-mono);
+      font-size: var(--text-md);
+      font-weight: 650;
+      letter-spacing: 0.04em;
+      color: var(--text-primary);
+    }
+
+    .dialog-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: var(--space-2);
+    }
+
+    /* ==========================================================================
+       16. VIEW 7: SETTINGS (IMG_6580.png)
+       ========================================================================== */
+    .settings-group {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: var(--space-4);
+      margin-bottom: var(--space-4);
+      box-shadow: var(--shadow-card);
+    }
+
+    .settings-group-title {
+      margin: 0 0 var(--space-3) 0;
+      font-size: var(--text-md);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .relay-field-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .relay-field-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      flex-wrap: wrap;
+    }
+
+    .relay-inline-status {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+    }
+
+    .relay-state-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .relay-state-pill {
+      padding: 1px 6px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+      background-color: var(--bg-surface-subtle);
+      cursor: pointer;
+    }
+
+    #relay-state-connected:checked ~ .canvas-stage label[for="relay-state-connected"].relay-state-pill,
+    #relay-state-offline:checked ~ .canvas-stage label[for="relay-state-offline"].relay-state-pill,
+    #relay-state-missing:checked ~ .canvas-stage label[for="relay-state-missing"].relay-state-pill {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: var(--space-4);
+      margin-bottom: var(--space-4);
+    }
+
+    .metric-card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: var(--space-4);
+      box-shadow: var(--shadow-card);
+    }
+
+    .metric-label {
+      margin: 0 0 var(--space-1) 0;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .metric-value {
+      margin: 0;
+      font-size: var(--text-xl);
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+
+    .settings-meta-footer {
+      margin-top: var(--space-3);
+      padding-top: var(--space-3);
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Pure CSS Theme Preview State (Defaults to prefers-color-scheme; override via top-right toggle) -->
+  <input type="radio" name="app-theme" id="theme-auto" class="view-radio" checked>
+  <input type="radio" name="app-theme" id="theme-light" class="view-radio">
+  <input type="radio" name="app-theme" id="theme-dark" class="view-radio">
+
+  <!-- Pure CSS Navigation State (Click any sidebar item or Inbox row to switch views) -->
+  <input type="radio" name="app-view" id="nav-inbox" class="view-radio">
+  <input type="radio" name="app-view" id="nav-decision" class="view-radio" checked>
+  <input type="radio" name="app-view" id="nav-decision-decided" class="view-radio">
+  <input type="radio" name="app-view" id="nav-sent" class="view-radio">
+  <input type="radio" name="app-view" id="nav-drafts" class="view-radio">
+  <input type="radio" name="app-view" id="nav-ask" class="view-radio">
+  <input type="radio" name="app-view" id="nav-peers" class="view-radio">
+  <input type="radio" name="app-view" id="nav-settings" class="view-radio">
+
+  <!-- Pure CSS Relay Connection State (Switchable in Settings to preview all 3 variants) -->
+  <input type="radio" name="relay-conn" id="relay-state-connected" class="conn-state-control" checked>
+  <input type="radio" name="relay-conn" id="relay-state-offline" class="conn-state-control">
+  <input type="radio" name="relay-conn" id="relay-state-missing" class="conn-state-control">
+
+  <div class="canvas-stage">
+    <!-- Top-Right Demo Theme Switcher (Sun / Moon) -->
+    <div class="demo-control canvas-theme-bar" role="group" aria-label="Preview color theme">
+      <span class="demo-tag">demo</span>
+      <div class="theme-toggle-group">
+        <label for="theme-light" class="theme-btn" title="Light theme" aria-label="Light theme">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="8" cy="8" r="3"></circle>
+            <line x1="8" y1="1.8" x2="8" y2="3.1"></line>
+            <line x1="8" y1="12.9" x2="8" y2="14.2"></line>
+            <line x1="3.6" y1="3.6" x2="4.5" y2="4.5"></line>
+            <line x1="11.5" y1="11.5" x2="12.4" y2="12.4"></line>
+            <line x1="1.8" y1="8" x2="3.1" y2="8"></line>
+            <line x1="12.9" y1="8" x2="14.2" y2="8"></line>
+            <line x1="3.6" y1="12.4" x2="4.5" y2="11.5"></line>
+            <line x1="11.5" y1="4.5" x2="12.4" y2="3.6"></line>
+          </svg>
+        </label>
+        <label for="theme-dark" class="theme-btn" title="Dark theme" aria-label="Dark theme">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13.2 10.2A5.5 5.5 0 0 1 5.8 2.8a5.5 5.5 0 1 0 7.4 7.4z"></path>
+          </svg>
+        </label>
+      </div>
+    </div>
+
+    <!-- Desktop Webview Window (1100 x 760) -->
+    <div class="app-window" role="application" aria-label="Verdict">
+
+    <!-- ========================================================================
+         LEFT SIDEBAR (~200px)
+         ======================================================================== -->
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div>
+        <div class="sidebar-header">
+          <div class="app-brand">
+            <span class="app-brand-mark" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3.5 8.5 6.5 11.5 12.5 4.5"></polyline>
+              </svg>
+            </span>
+            <span>Verdict</span>
+          </div>
+          <span class="e2ee-indicator" title="End-to-end encrypted">
+            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3.5" y="7.5" width="9" height="6.5" rx="1.5"></rect>
+              <path d="M5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5"></path>
+            </svg>
+            E2EE
+          </span>
+        </div>
+
+        <nav>
+          <ul class="nav-list">
+            <li>
+              <label for="nav-inbox" class="nav-item">
+                <span class="nav-item-label">
+                  <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2.5 9.5h3.2l1 1.8h2.6l1-1.8h3.2"></path>
+                    <path d="M3.8 3.5h8.4l1.3 6v3.2a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V9.5l1.3-6z"></path>
+                  </svg>
+                  <span class="truncate">Inbox</span>
+                </span>
+                <span class="nav-badge">2</span>
+              </label>
+            </li>
+            <li>
+              <label for="nav-sent" class="nav-item">
+                <span class="nav-item-label">
+                  <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M13.5 2.5L7 9"></path>
+                    <path d="M13.5 2.5l-4 11-2.5-4.5-4.5-2.5 11-4z"></path>
+                  </svg>
+                  <span class="truncate">Sent</span>
+                </span>
+                <span class="nav-badge">1</span>
+              </label>
+            </li>
+            <li>
+              <label for="nav-drafts" class="nav-item">
+                <span class="nav-item-label">
+                  <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9.5 2.5H4.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.5l-3-3z"></path>
+                    <polyline points="9.5 2.5 9.5 5.5 12.5 5.5"></polyline>
+                  </svg>
+                  <span class="truncate">Drafts</span>
+                </span>
+              </label>
+            </li>
+            <li>
+              <label for="nav-ask" class="nav-item">
+                <span class="nav-item-label">
+                  <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="8" cy="8" r="5.5"></circle>
+                    <line x1="8" y1="5.5" x2="8" y2="10.5"></line>
+                    <line x1="5.5" y1="8" x2="10.5" y2="8"></line>
+                  </svg>
+                  <span class="truncate">Ask</span>
+                </span>
+              </label>
+            </li>
+            <li>
+              <label for="nav-peers" class="nav-item">
+                <span class="nav-item-label">
+                  <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="6" cy="5.5" r="2.2"></circle>
+                    <path d="M2.2 13c0-2.1 1.7-3.5 3.8-3.5s3.8 1.4 3.8 3.5"></path>
+                    <circle cx="11.5" cy="6" r="1.7"></circle>
+                    <path d="M11.2 9.7c1.6.2 2.8 1.4 2.8 3.3"></path>
+                  </svg>
+                  <span class="truncate">Peers</span>
+                </span>
+                <span class="nav-badge">2</span>
+              </label>
+            </li>
+            <li>
+              <label for="nav-settings" class="nav-item">
+                <span class="nav-item-label">
+                  <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="8" cy="8" r="2.2"></circle>
+                    <path d="M8 2.2v1.3M8 12.5v1.3M3.9 3.9l.9.9M11.2 11.2l.9.9M2.2 8h1.3M12.5 8h1.3M3.9 12.1l.9-.9M11.2 4.8l.9-.9"></path>
+                  </svg>
+                  <span class="truncate">Settings</span>
+                </span>
+              </label>
+            </li>
+          </ul>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <span class="user-avatar" aria-hidden="true">B</span>
+        <div class="user-meta">
+          <span class="user-name">Bob</span>
+
+          <!-- Variant 1: Connected -->
+          <div class="conn-variant conn-connected">
+            <div class="relay-status-line">
+              <span class="conn-dot conn-dot-connected" aria-hidden="true"></span>
+              <span class="truncate">Relay connected</span>
+            </div>
+            <div class="relay-sub-line">localhost</div>
+          </div>
+
+          <!-- Variant 2: Offline -->
+          <div class="conn-variant conn-offline">
+            <div class="relay-status-line">
+              <span class="conn-dot conn-dot-offline" aria-hidden="true"></span>
+              <span class="truncate">Relay offline &middot; retrying</span>
+            </div>
+            <div class="relay-sub-line">Last contact 5 min ago</div>
+          </div>
+
+          <!-- Variant 3: No relay configured (clickable to Settings) -->
+          <label for="nav-settings" class="conn-variant conn-missing conn-link" title="Open Settings to configure relay">
+            <div class="relay-status-line">
+              <span class="conn-dot conn-dot-missing" aria-hidden="true"></span>
+              <span class="truncate">No relay &mdash; set one in Settings</span>
+            </div>
+          </label>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ========================================================================
+         MAIN CONTENT PANE
+         ======================================================================== -->
+    <main class="main-pane">
+
+      <!-- ----------------------------------------------------------------------
+           VIEW A1: DECISION DETAIL — OPEN (Bob-Request.png)
+           ---------------------------------------------------------------------- -->
+      <section id="view-decision" class="view-panel" aria-labelledby="decision-heading">
+        <div class="back-bar">
+          <label for="nav-inbox" class="btn btn-ghost">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="10 3.5 5.5 8 10 12.5"></polyline>
+            </svg>
+            <span>Back</span>
+          </label>
+
+          <div class="demo-control" role="group" aria-label="Request state preview">
+            <span class="demo-tag">demo</span>
+            <div class="variant-switcher">
+              <label for="nav-decision" class="variant-tab">Open</label>
+              <label for="nav-decision-decided" class="variant-tab">Decided</label>
+            </div>
+          </div>
+        </div>
+
+        <header class="decision-header">
+          <div class="decision-title-row">
+            <h1 id="decision-heading" class="decision-title truncate" title="Which database?">Which database?</h1>
+            <span class="status-pill status-open">Open</span>
+          </div>
+
+          <div class="decision-meta-strip">
+            <span>Asked by
+              <span class="inline-identity">
+                <strong style="font-weight: 600; color: var(--text-primary);">Alice</strong>
+                <span class="verified-icon" title="Verified peer">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M13.5 4.5L6.5 11.5L3 8"></path>
+                  </svg>
+                </span>
+              </span>
+            </span>
+            <span class="meta-dot" aria-hidden="true">&middot;</span>
+            <span class="rule-chip">Consult, then owner</span>
+          </div>
+
+          <div class="context-box wrap-text">We outgrow files.
+Pick one.</div>
+        </header>
+
+        <!-- Selectable Options Comparison (Click a card to select your verdict) -->
+        <input type="radio" name="bob-verdict-option" id="opt-sqlite" class="option-radio">
+        <input type="radio" name="bob-verdict-option" id="opt-postgres" class="option-radio" checked>
+
+        <div class="options-grid" role="radiogroup" aria-label="Choose an option">
+          <label for="opt-sqlite" class="option-card option-card-selectable">
+            <div class="option-card-header">
+              <div class="option-title-group">
+                <span class="option-select-check" aria-hidden="true">
+                  <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3.5 8.5 6.5 11.5 12.5 4.5"></polyline>
+                  </svg>
+                </span>
+                <h2 class="option-name truncate" title="SQLite">SQLite</h2>
+              </div>
+            </div>
+            <ul class="pro-con-list">
+              <li class="pro-con-item">
+                <span class="pro-con-marker marker-pro" aria-label="Pro">+</span>
+                <span class="wrap-text">small</span>
+              </li>
+              <li class="pro-con-item">
+                <span class="pro-con-marker marker-pro" aria-label="Pro">+</span>
+                <span class="wrap-text">no server</span>
+              </li>
+              <li class="pro-con-item">
+                <span class="pro-con-marker marker-con" aria-label="Con">&minus;</span>
+                <span class="wrap-text">one writer</span>
+              </li>
+            </ul>
+          </label>
+
+          <label for="opt-postgres" class="option-card option-card-selectable option-card-recommended">
+            <div class="option-card-header">
+              <div class="option-title-group">
+                <span class="option-select-check" aria-hidden="true">
+                  <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3.5 8.5 6.5 11.5 12.5 4.5"></polyline>
+                  </svg>
+                </span>
+                <h2 class="option-name truncate" title="Postgres">Postgres</h2>
+              </div>
+              <span class="badge-recommended">Recommended</span>
+            </div>
+            <ul class="pro-con-list">
+              <li class="pro-con-item">
+                <span class="pro-con-marker marker-pro" aria-label="Pro">+</span>
+                <span class="wrap-text">many writers</span>
+              </li>
+              <li class="pro-con-item">
+                <span class="pro-con-marker marker-con" aria-label="Con">&minus;</span>
+                <span class="wrap-text">a server to run</span>
+              </li>
+            </ul>
+          </label>
+        </div>
+
+        <!-- Decider Progress Bar + Participant Chips -->
+        <section class="participants-section" aria-label="Participants">
+          <div class="progress-header">
+            <span class="progress-label">0 of 1 decider answered</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="1" aria-label="0 of 1 decider answered">
+            <div class="progress-fill" style="width: 0%;"></div>
+          </div>
+
+          <div class="participant-chips">
+            <div class="participant-chip">
+              <span class="chip-avatar" aria-hidden="true">B</span>
+              <span class="chip-name truncate">Bob (me)</span>
+              <span class="chip-role">Decider</span>
+              <span class="chip-divider" aria-hidden="true"></span>
+              <span class="status-pill status-waiting">Waiting</span>
+            </div>
+
+            <div class="participant-chip">
+              <span class="chip-avatar" aria-hidden="true">C</span>
+              <!-- Carol is unverified: no check icon -->
+              <span class="chip-name truncate">Carol</span>
+              <span class="chip-role">Consulted</span>
+              <span class="chip-divider" aria-hidden="true"></span>
+              <span class="chip-state-text">1 comment</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Comments -->
+        <section class="section-block" aria-labelledby="comments-heading">
+          <h2 id="comments-heading" class="section-title">Comments</h2>
+
+          <div class="comment-list">
+            <article class="comment-item">
+              <div class="comment-header">
+                <!-- Carol is unverified: no check icon -->
+                <span class="comment-author truncate">Carol</span>
+                <time class="comment-time" datetime="2026-03-02T09:00">2026-03-02 09:00</time>
+              </div>
+              <p class="comment-body wrap-text">Postgres if we ever run two writers; SQLite is fine today.</p>
+            </article>
+          </div>
+
+          <form class="comment-composer" action="#" method="post">
+            <label for="new-comment" style="position:absolute;width:1px;height:1px;overflow:hidden;">Add a comment</label>
+            <textarea id="new-comment" class="textarea" rows="3" placeholder="Add a comment or question before deciding..."></textarea>
+            <button type="button" class="btn">Comment</button>
+          </form>
+        </section>
+
+        <!-- Your Verdict (Driven by selected Option Card above) -->
+        <input type="checkbox" id="verdict-rule-blocked" class="conn-state-control">
+        <section class="verdict-box" aria-labelledby="verdict-heading">
+          <div class="verdict-header-row">
+            <h2 id="verdict-heading" class="verdict-selected-label">
+              Your verdict:
+              <span class="verdict-choice-name choice-sqlite">SQLite</span>
+              <span class="verdict-choice-name choice-postgres">Postgres</span>
+            </h2>
+
+            <label for="verdict-rule-blocked" class="demo-control verdict-rule-toggle" title="Preview disabled state when rule blocks voting">
+              <span class="demo-tag">demo</span>
+              <span>Simulate rule lock</span>
+            </label>
+          </div>
+
+          <form class="verdict-controls" action="#" method="post">
+            <input type="text" class="input" placeholder="Reason (optional)" aria-label="Reason (optional)">
+            <button type="button" class="btn btn-primary">Give verdict</button>
+          </form>
+
+          <p class="verdict-blocker-note" role="status">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="6"></circle>
+              <line x1="8" y1="5" x2="8" y2="8.5"></line>
+              <circle cx="8" cy="11" r="0.6" fill="currentColor"></circle>
+            </svg>
+            <span>Waiting for Carol to be consulted</span>
+          </p>
+        </section>
+      </section>
+
+      <!-- ----------------------------------------------------------------------
+           VIEW A2: DECISION DETAIL — DECIDED VARIANT
+           ---------------------------------------------------------------------- -->
+      <section id="view-decision-decided" class="view-panel" aria-labelledby="decision-decided-heading">
+        <div class="back-bar">
+          <label for="nav-inbox" class="btn btn-ghost">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="10 3.5 5.5 8 10 12.5"></polyline>
+            </svg>
+            <span>Back</span>
+          </label>
+
+          <div class="demo-control" role="group" aria-label="Request state preview">
+            <span class="demo-tag">demo</span>
+            <div class="variant-switcher">
+              <label for="nav-decision" class="variant-tab">Open</label>
+              <label for="nav-decision-decided" class="variant-tab">Decided</label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Green Decided Banner with Asker's Reopen Button -->
+        <div class="decided-banner" role="status">
+          <div class="decided-banner-main">
+            <div class="decided-banner-title">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="6"></circle>
+                <polyline points="5.5 8.2 7.2 9.9 10.7 6.3"></polyline>
+              </svg>
+              <span>Decided: Postgres</span>
+            </div>
+            <div class="decided-banner-meta">
+              Decided by
+              <span class="inline-identity">
+                <strong>Bob</strong>
+                <span class="verified-icon" title="Verified peer">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M13.5 4.5L6.5 11.5L3 8"></path>
+                  </svg>
+                </span>
+              </span>
+              &middot; 2026-03-02 14:15 &middot; Published as ADR-005
+            </div>
+            <p class="decided-banner-reason wrap-text">&ldquo;We will add a background worker next quarter, so multi-writer support avoids a migration later.&rdquo;</p>
+          </div>
+
+          <label for="nav-decision" class="btn">Reopen</label>
+        </div>
+
+        <header class="decision-header">
+          <div class="decision-title-row">
+            <h1 id="decision-decided-heading" class="decision-title truncate" title="Which database?">Which database?</h1>
+            <span class="status-pill status-decided">Decided: Postgres</span>
+          </div>
+
+          <div class="decision-meta-strip">
+            <span>Asked by
+              <span class="inline-identity">
+                <strong style="font-weight: 600; color: var(--text-primary);">Alice</strong>
+                <span class="verified-icon" title="Verified peer">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M13.5 4.5L6.5 11.5L3 8"></path>
+                  </svg>
+                </span>
+              </span>
+            </span>
+            <span class="meta-dot" aria-hidden="true">&middot;</span>
+            <span class="rule-chip">Consult, then owner</span>
+          </div>
+
+          <div class="context-box wrap-text">We outgrow files.
+Pick one.</div>
+        </header>
+
+        <!-- Options Comparison (Read-only decided state) -->
+        <div class="options-grid">
+          <article class="option-card">
+            <div class="option-card-header">
+              <h2 class="option-name truncate" title="SQLite">SQLite</h2>
+            </div>
+            <ul class="pro-con-list">
+              <li class="pro-con-item">
+                <span class="pro-con-marker marker-pro" aria-label="Pro">+</span>
+                <span class="wrap-text">small</span>
+              </li>
+              <li class="pro-con-item">
+                <span class="pro-con-marker marker-pro" aria-label="Pro">+</span>
+                <span class="wrap-text">no server</span>
+              </li>
+              <li class="pro-con-item">
+                <span class="pro-con-marker marker-con" aria-label="Con">&minus;</span>
+                <span class="wrap-text">one writer</span>
+              </li>
+            </ul>
+          </article>
+
+          <article class="option-card option-card-chosen">
+            <div class="option-card-header">
+              <h2 class="option-name truncate" title="Postgres">Postgres</h2>
+              <span class="status-pill status-decided">Chosen</span>
+            </div>
+            <ul class="pro-con-list">
+              <li class="pro-con-item">
+                <span class="pro-con-marker marker-pro" aria-label="Pro">+</span>
+                <span class="wrap-text">many writers</span>
+              </li>
+              <li class="pro-con-item">
+                <span class="pro-con-marker marker-con" aria-label="Con">&minus;</span>
+                <span class="wrap-text">a server to run</span>
+              </li>
+            </ul>
+          </article>
+        </div>
+
+        <!-- Decider Progress Bar + Participant Chips -->
+        <section class="participants-section" aria-label="Participants">
+          <div class="progress-header">
+            <span class="progress-label">1 of 1 decider answered</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuenow="1" aria-valuemin="0" aria-valuemax="1" aria-label="1 of 1 decider answered">
+            <div class="progress-fill progress-fill-complete" style="width: 100%;"></div>
+          </div>
+
+          <div class="participant-chips">
+            <div class="participant-chip">
+              <span class="chip-avatar" aria-hidden="true">B</span>
+              <span class="inline-identity">
+                <span class="chip-name truncate">Bob</span>
+                <span class="verified-icon" title="Verified peer">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M13.5 4.5L6.5 11.5L3 8"></path>
+                  </svg>
+                </span>
+              </span>
+              <span class="chip-role">Decider</span>
+              <span class="chip-divider" aria-hidden="true"></span>
+              <span class="status-pill status-decided">Postgres</span>
+            </div>
+
+            <div class="participant-chip">
+              <span class="chip-avatar" aria-hidden="true">C</span>
+              <!-- Carol is unverified: no check icon -->
+              <span class="chip-name truncate">Carol</span>
+              <span class="chip-role">Consulted</span>
+              <span class="chip-divider" aria-hidden="true"></span>
+              <span class="chip-state-text">1 comment</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Comments -->
+        <section class="section-block" aria-labelledby="comments-decided-heading">
+          <h2 id="comments-decided-heading" class="section-title">Comments</h2>
+
+          <div class="comment-list">
+            <article class="comment-item">
+              <div class="comment-header">
+                <span class="comment-author truncate">Carol</span>
+                <time class="comment-time" datetime="2026-03-02T09:00">2026-03-02 09:00</time>
+              </div>
+              <p class="comment-body wrap-text">Postgres if we ever run two writers; SQLite is fine today.</p>
+            </article>
+          </div>
+        </section>
+      </section>
+
+      <!-- ----------------------------------------------------------------------
+           VIEW B: INBOX (All 5 WCAG AA Status Pills + Verified Peer Checks)
+           ---------------------------------------------------------------------- -->
+      <section id="view-inbox" class="view-panel" aria-labelledby="inbox-heading">
+        <div class="page-header">
+          <h1 id="inbox-heading" class="page-title">Inbox</h1>
+        </div>
+
+        <div class="inbox-list" role="list">
+          <label for="nav-decision" class="inbox-row" role="listitem">
+            <div class="inbox-row-main">
+              <div class="inbox-row-title-line">
+                <span class="unread-dot" title="Unread"></span>
+                <span class="inbox-row-title truncate">Which database?</span>
+              </div>
+              <div class="inbox-row-sub">
+                <span class="inline-identity">
+                  <span class="truncate">Alice</span>
+                  <span class="verified-icon" title="Verified peer">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M13.5 4.5L6.5 11.5L3 8"></path>
+                    </svg>
+                  </span>
+                </span>
+                <span>&middot;</span>
+                <span>Consult, then owner</span>
+              </div>
+            </div>
+            <div class="inbox-row-right">
+              <span class="status-pill status-open">Open</span>
+              <time class="timestamp" datetime="2026-03-02T09:00">2026-03-02 09:00</time>
+            </div>
+          </label>
+
+          <label for="nav-decision" class="inbox-row" role="listitem">
+            <div class="inbox-row-main">
+              <div class="inbox-row-title-line">
+                <span class="unread-dot" title="Unread"></span>
+                <span class="inbox-row-title truncate">Should we adopt end-to-end encrypted relay sync for mobile clients in Q3?</span>
+              </div>
+              <div class="inbox-row-sub">
+                <span class="truncate">Carol</span>
+                <span>&middot;</span>
+                <span>Majority</span>
+              </div>
+            </div>
+            <div class="inbox-row-right">
+              <span class="status-pill status-reminder">Reminder</span>
+              <time class="timestamp" datetime="2026-03-01T16:40">2026-03-01 16:40</time>
+            </div>
+          </label>
+
+          <label for="nav-decision" class="inbox-row" role="listitem">
+            <div class="inbox-row-main">
+              <div class="inbox-row-title-line">
+                <span class="inbox-row-title truncate">Key rotation interval for relay peer cards</span>
+              </div>
+              <div class="inbox-row-sub">
+                <span class="inline-identity">
+                  <span class="truncate">Alice</span>
+                  <span class="verified-icon" title="Verified peer">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M13.5 4.5L6.5 11.5L3 8"></path>
+                    </svg>
+                  </span>
+                </span>
+                <span>&middot;</span>
+                <span>Unanimous</span>
+              </div>
+            </div>
+            <div class="inbox-row-right">
+              <span class="status-pill status-waiting">Waiting</span>
+              <time class="timestamp" datetime="2026-02-28T11:15">2026-02-28 11:15</time>
+            </div>
+          </label>
+
+          <label for="nav-decision-decided" class="inbox-row" role="listitem">
+            <div class="inbox-row-main">
+              <div class="inbox-row-title-line">
+                <span class="inbox-row-title truncate">ADR-004: ADR format and layout</span>
+              </div>
+              <div class="inbox-row-sub">
+                <span class="inline-identity">
+                  <span class="truncate">Bob</span>
+                  <span class="verified-icon" title="Verified peer">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M13.5 4.5L6.5 11.5L3 8"></path>
+                    </svg>
+                  </span>
+                </span>
+                <span>&middot;</span>
+                <span>Single owner</span>
+              </div>
+            </div>
+            <div class="inbox-row-right">
+              <span class="status-pill status-decided">Decided: Markdown in repo</span>
+              <time class="timestamp" datetime="2026-02-25T14:20">2026-02-25 14:20</time>
+            </div>
+          </label>
+
+          <label for="nav-decision" class="inbox-row" role="listitem">
+            <div class="inbox-row-main">
+              <div class="inbox-row-title-line">
+                <span class="inbox-row-title truncate">Fallback relay host when primary fails</span>
+              </div>
+              <div class="inbox-row-sub">
+                <span class="truncate">Carol</span>
+                <span>&middot;</span>
+                <span>Single owner</span>
+              </div>
+            </div>
+            <div class="inbox-row-right">
+              <span class="status-pill status-escalated">Escalated</span>
+              <time class="timestamp" datetime="2026-02-20T08:05">2026-02-20 08:05</time>
+            </div>
+          </label>
+        </div>
+      </section>
+
+      <!-- ----------------------------------------------------------------------
+           VIEW E: ASK (Numbered Section Cards + Sticky Decider Preview)
+           ---------------------------------------------------------------------- -->
+      <section id="view-ask" class="view-panel" aria-labelledby="ask-heading">
+        <div class="page-header">
+          <h1 id="ask-heading" class="page-title">Ask</h1>
+          <label for="ask-form-ready" class="demo-control validation-toggle-link" title="Toggle between incomplete and ready-to-send form states">
+            <span class="demo-tag">demo</span>
+            <span>Toggle valid / incomplete state</span>
+          </label>
+        </div>
+
+        <!-- Pure CSS state controls for Ask form preview -->
+        <input type="checkbox" id="ask-form-ready" class="conn-state-control">
+        <input type="radio" name="ask-rule-choice" id="rule-single" class="conn-state-control" checked>
+        <input type="radio" name="ask-rule-choice" id="rule-consult" class="conn-state-control">
+        <input type="radio" name="ask-rule-choice" id="rule-majority" class="conn-state-control">
+        <input type="radio" name="ask-rule-choice" id="rule-unanimous" class="conn-state-control">
+
+        <div class="ask-layout">
+          <!-- Left Column: Scrolling Numbered Section Cards -->
+          <form class="ask-form-column" action="#" method="post">
+
+            <!-- 1. Question -->
+            <section class="ask-step-card" aria-labelledby="step-question-heading">
+              <div class="ask-step-header">
+                <span class="step-number-badge" aria-hidden="true">1</span>
+                <h2 id="step-question-heading" class="ask-step-title">Question</h2>
+              </div>
+
+              <div class="field-group">
+                <label for="ask-question" class="form-label">Question</label>
+                <input id="ask-question" type="text" class="input" placeholder="e.g., Which database should we use for local storage?">
+              </div>
+
+              <div class="field-group">
+                <label for="ask-context" class="form-label">Context</label>
+                <textarea id="ask-context" class="textarea" rows="3" placeholder="Background, constraints, and what happens after this decision..."></textarea>
+              </div>
+            </section>
+
+            <!-- 2. Options -->
+            <section class="ask-step-card" aria-labelledby="step-options-heading">
+              <div class="ask-step-header">
+                <span class="step-number-badge" aria-hidden="true">2</span>
+                <h2 id="step-options-heading" class="ask-step-title">Options</h2>
+              </div>
+
+              <!-- Option 1 -->
+              <div class="option-editor-block">
+                <div class="option-editor-top">
+                  <input type="text" class="input" value="SQLite" placeholder="Option title" aria-label="Option 1 title">
+                </div>
+                <div class="option-pros-cons-grid">
+                  <textarea class="textarea" rows="2" placeholder="Pros, one per line" aria-label="Option 1 pros">small
+no server</textarea>
+                  <textarea class="textarea" rows="2" placeholder="Cons, one per line" aria-label="Option 1 cons">one writer</textarea>
+                </div>
+                <div class="option-editor-footer">
+                  <label class="rec-toggle">
+                    <input type="radio" name="recommended-option" value="1">
+                    <span class="rec-toggle-track" aria-hidden="true"></span>
+                    <span>Recommended</span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Option 2 -->
+              <div class="option-editor-block">
+                <div class="option-editor-top">
+                  <input type="text" class="input" value="Postgres" placeholder="Option title" aria-label="Option 2 title">
+                </div>
+                <div class="option-pros-cons-grid">
+                  <textarea class="textarea" rows="2" placeholder="Pros, one per line" aria-label="Option 2 pros">many writers</textarea>
+                  <textarea class="textarea" rows="2" placeholder="Cons, one per line" aria-label="Option 2 cons">a server to run</textarea>
+                </div>
+                <div class="option-editor-footer">
+                  <label class="rec-toggle">
+                    <input type="radio" name="recommended-option" value="2" checked>
+                    <span class="rec-toggle-track" aria-hidden="true"></span>
+                    <span>Recommended</span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Option 3 (Demonstrates remove icon on options 3+) -->
+              <div class="option-editor-block">
+                <div class="option-editor-top">
+                  <input type="text" class="input" placeholder="Option title" aria-label="Option 3 title">
+                  <button type="button" class="btn btn-ghost option-remove-btn" title="Remove option" aria-label="Remove option 3">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                      <line x1="4" y1="4" x2="12" y2="12"></line>
+                      <line x1="12" y1="4" x2="4" y2="12"></line>
+                    </svg>
+                  </button>
+                </div>
+                <div class="option-pros-cons-grid">
+                  <textarea class="textarea" rows="2" placeholder="Pros, one per line" aria-label="Option 3 pros"></textarea>
+                  <textarea class="textarea" rows="2" placeholder="Cons, one per line" aria-label="Option 3 cons"></textarea>
+                </div>
+                <div class="option-editor-footer">
+                  <label class="rec-toggle">
+                    <input type="radio" name="recommended-option" value="3">
+                    <span class="rec-toggle-track" aria-hidden="true"></span>
+                    <span>Recommended</span>
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <button type="button" class="btn btn-ghost">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <line x1="8" y1="3" x2="8" y2="13"></line>
+                    <line x1="3" y1="8" x2="13" y2="8"></line>
+                  </svg>
+                  <span>Add option</span>
+                </button>
+              </div>
+            </section>
+
+            <!-- 3. People -->
+            <section class="ask-step-card" aria-labelledby="step-people-heading">
+              <div class="ask-step-header">
+                <span class="step-number-badge" aria-hidden="true">3</span>
+                <h2 id="step-people-heading" class="ask-step-title">People</h2>
+              </div>
+
+              <ul class="ask-people-list">
+                <li class="ask-person-row">
+                  <div class="ask-person-info">
+                    <span class="ask-person-avatar" aria-hidden="true">A</span>
+                    <span style="font-size: var(--text-sm); font-weight: 600;" class="truncate">me (Alice)</span>
+                  </div>
+                  <div class="segmented-control" role="radiogroup" aria-label="Role for me">
+                    <label class="seg-item">
+                      <input type="radio" name="role-me" value="decides">
+                      <span>Decides</span>
+                    </label>
+                    <label class="seg-item">
+                      <input type="radio" name="role-me" value="consulted">
+                      <span>Consulted</span>
+                    </label>
+                    <label class="seg-item">
+                      <input type="radio" name="role-me" value="none" checked>
+                      <span>&mdash;</span>
+                    </label>
+                  </div>
+                </li>
+
+                <li class="ask-person-row">
+                  <div class="ask-person-info">
+                    <span class="ask-person-avatar" aria-hidden="true">B</span>
+                    <span class="inline-identity">
+                      <span style="font-size: var(--text-sm); font-weight: 600;" class="truncate">Bob</span>
+                      <span class="verified-icon" title="Verified peer">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M13.5 4.5L6.5 11.5L3 8"></path>
+                        </svg>
+                      </span>
+                    </span>
+                  </div>
+                  <div class="segmented-control" role="radiogroup" aria-label="Role for Bob">
+                    <label class="seg-item">
+                      <input type="radio" name="role-bob" value="decides" checked>
+                      <span>Decides</span>
+                    </label>
+                    <label class="seg-item">
+                      <input type="radio" name="role-bob" value="consulted">
+                      <span>Consulted</span>
+                    </label>
+                    <label class="seg-item">
+                      <input type="radio" name="role-bob" value="none">
+                      <span>&mdash;</span>
+                    </label>
+                  </div>
+                </li>
+
+                <li class="ask-person-row">
+                  <div class="ask-person-info">
+                    <span class="ask-person-avatar" aria-hidden="true">C</span>
+                    <span style="font-size: var(--text-sm); font-weight: 600;" class="truncate">Carol</span>
+                  </div>
+                  <div class="segmented-control" role="radiogroup" aria-label="Role for Carol">
+                    <label class="seg-item">
+                      <input type="radio" name="role-carol" value="decides">
+                      <span>Decides</span>
+                    </label>
+                    <label class="seg-item">
+                      <input type="radio" name="role-carol" value="consulted" checked>
+                      <span>Consulted</span>
+                    </label>
+                    <label class="seg-item">
+                      <input type="radio" name="role-carol" value="none">
+                      <span>&mdash;</span>
+                    </label>
+                  </div>
+                </li>
+              </ul>
+            </section>
+
+            <!-- 4. Rules -->
+            <section class="ask-step-card" aria-labelledby="step-rules-heading">
+              <div class="ask-step-header">
+                <span class="step-number-badge" aria-hidden="true">4</span>
+                <h2 id="step-rules-heading" class="ask-step-title">Rules</h2>
+              </div>
+
+              <div class="field-group">
+                <span class="form-label">Decision rule</span>
+                <div class="segmented-control segmented-control-full" role="radiogroup" aria-label="Decision rule">
+                  <label for="rule-single" class="seg-item">
+                    <input type="radio" name="rule-visual" checked>
+                    <span>Single owner</span>
+                  </label>
+                  <label for="rule-consult" class="seg-item">
+                    <input type="radio" name="rule-visual">
+                    <span>Consult, then owner</span>
+                  </label>
+                  <label for="rule-majority" class="seg-item">
+                    <input type="radio" name="rule-visual">
+                    <span>Majority</span>
+                  </label>
+                  <label for="rule-unanimous" class="seg-item">
+                    <input type="radio" name="rule-visual">
+                    <span>Unanimous</span>
+                  </label>
+                </div>
+
+                <div class="rule-desc-wrap">
+                  <span class="rule-desc rule-desc-single">One designated decider makes the final call at any time.</span>
+                  <span class="rule-desc rule-desc-consult">Consulted peers comment first; the owner decides once input is in.</span>
+                  <span class="rule-desc rule-desc-majority">Closes as decided once more than half of deciders pick the same option.</span>
+                  <span class="rule-desc rule-desc-unanimous">Every decider must choose the same option before the decision closes.</span>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <label for="ask-deadline" class="form-label">Deadline</label>
+                <input id="ask-deadline" type="text" class="input input-compact" placeholder="Optional (e.g. 2026-12-20 12:30)" value="16.12.2026, 12:30" style="font-variant-numeric: tabular-nums;">
+              </div>
+
+              <div class="form-row">
+                <label for="ask-at-deadline" class="form-label">At the deadline</label>
+                <select id="ask-at-deadline" class="select input-compact">
+                  <option value="close-undecided" selected>Close undecided</option>
+                  <option value="escalate">Escalate to asker</option>
+                </select>
+              </div>
+
+              <div class="form-row">
+                <label for="ask-supersedes" class="form-label">Supersedes</label>
+                <select id="ask-supersedes" class="select input-compact">
+                  <option value="none" selected>None</option>
+                  <option value="adr-004">ADR-004: ADR format and layout</option>
+                  <option value="adr-003">ADR-003: Local relay transport</option>
+                </select>
+              </div>
+
+              <p class="helper-note">Deciders who have not answered get one reminder a day before the deadline.</p>
+            </section>
+
+            <!-- Bottom-Right Send Action + Validation Reason -->
+            <div class="ask-submit-bar">
+              <div class="ask-send-blocked">
+                <span class="validation-reason">Enter a question, 2 option titles, and 1 decider to send</span>
+                <button type="button" class="btn btn-primary" disabled>Send</button>
+              </div>
+
+              <div class="ask-send-ready">
+                <span class="validation-reason" style="color: var(--status-decided-fg);">Ready to encrypt and send</span>
+                <button type="button" class="btn btn-primary">Send</button>
+              </div>
+            </div>
+          </form>
+
+          <!-- Right Column: Sticky Narrow Decider Preview Card -->
+          <aside class="ask-preview-aside" aria-label="Decider preview">
+            <div class="preview-eyebrow">
+              <span>Decider preview</span>
+              <span>E2EE</span>
+            </div>
+
+            <div class="preview-surface">
+              <div>
+                <h3 class="preview-question-title">Which database should we use for local storage?</h3>
+                <div class="preview-meta-line">Asked by Alice &middot; Single owner</div>
+              </div>
+
+              <div class="preview-options-stack">
+                <div class="preview-option-item">
+                  <div class="preview-option-head">
+                    <span class="preview-option-name truncate">SQLite</span>
+                  </div>
+                  <div class="preview-pro-con">+ small, no server</div>
+                  <div class="preview-pro-con">&minus; one writer</div>
+                </div>
+
+                <div class="preview-option-item preview-option-item-rec">
+                  <div class="preview-option-head">
+                    <span class="preview-option-name truncate">Postgres</span>
+                    <span class="badge-recommended">Recommended</span>
+                  </div>
+                  <div class="preview-pro-con">+ many writers</div>
+                  <div class="preview-pro-con">&minus; a server to run</div>
+                </div>
+              </div>
+            </div>
+
+            <p class="helper-note" style="font-size: 11px;">Deciders see encrypted options and can comment before recording a verdict.</p>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ----------------------------------------------------------------------
+           VIEW C: SENT (Alice-Sent.png)
+           ---------------------------------------------------------------------- -->
+      <section id="view-sent" class="view-panel" aria-labelledby="sent-heading">
+        <div class="page-header">
+          <h1 id="sent-heading" class="page-title">Sent</h1>
+        </div>
+
+        <article class="sent-item">
+          <div class="sent-item-header">
+            <div class="sent-item-title-group">
+              <h2 class="sent-item-title truncate" title="Which database?">Which database?</h2>
+              <span class="status-pill status-open">Open</span>
+            </div>
+            <time class="timestamp" datetime="2026-03-02T09:00">2026-03-02 09:00</time>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Person</th>
+                  <th>Role</th>
+                  <th>Delivery</th>
+                  <th>Comments</th>
+                  <th>Answer</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <span class="inline-identity">
+                      <span class="truncate" style="font-weight: 500;">Bob</span>
+                      <span class="verified-icon" title="Verified peer">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M13.5 4.5L6.5 11.5L3 8"></path>
+                        </svg>
+                      </span>
+                    </span>
+                  </td>
+                  <td>Decider</td>
+                  <td>
+                    <span class="delivery-tag">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--pro-fg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="3.5 8.5 6.5 11.5 12.5 4.5"></polyline>
+                      </svg>
+                      delivered
+                    </span>
+                  </td>
+                  <td style="font-variant-numeric: tabular-nums;">0</td>
+                  <td><span class="status-pill status-waiting">Waiting</span></td>
+                </tr>
+                <tr>
+                  <td class="truncate" style="font-weight: 500;">Carol</td>
+                  <td>Consulted</td>
+                  <td>
+                    <span class="delivery-tag">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--pro-fg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="3.5 8.5 6.5 11.5 12.5 4.5"></polyline>
+                      </svg>
+                      delivered
+                    </span>
+                  </td>
+                  <td style="font-variant-numeric: tabular-nums;">1</td>
+                  <td style="color: var(--text-muted);">&mdash;</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- ----------------------------------------------------------------------
+           VIEW D: DRAFTS (IMG_6581.png)
+           ---------------------------------------------------------------------- -->
+      <section id="view-drafts" class="view-panel" aria-labelledby="drafts-heading">
+        <div class="page-header">
+          <h1 id="drafts-heading" class="page-title">Drafts</h1>
+        </div>
+
+        <div class="empty-state">
+          <div class="empty-state-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9.5 2.5H4.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.5l-3-3z"></path>
+              <polyline points="9.5 2.5 9.5 5.5 12.5 5.5"></polyline>
+            </svg>
+          </div>
+          <p class="empty-state-text">No drafts. Questions you push from Context show here.</p>
+        </div>
+      </section>
+
+      <!-- ----------------------------------------------------------------------
+           VIEW F: PEERS (Verification Flow & My Card)
+           ---------------------------------------------------------------------- -->
+      <section id="view-peers" class="view-panel" aria-labelledby="peers-heading">
+        <div class="page-header">
+          <h1 id="peers-heading" class="page-title">Peers</h1>
+        </div>
+
+        <!-- Your Card: Avatar, Name, Fingerprint, "Copy my card", collapsible full string -->
+        <div class="card peer-section">
+          <span class="peer-section-label">Your card</span>
+
+          <div class="my-card-header">
+            <div class="my-card-identity">
+              <span class="peer-avatar" aria-hidden="true">A</span>
+              <div class="peer-name-stack">
+                <span style="font-weight: 600; color: var(--text-primary);" class="truncate">Alice</span>
+                <code class="peer-fingerprint-code">8kM2&middot;pL9x&middot;Q4nR</code>
+              </div>
+            </div>
+
+            <button type="button" class="btn btn-primary">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="5.5" y="5.5" width="8" height="8" rx="1.2"></rect>
+                <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"></path>
+              </svg>
+              <span>Copy my card</span>
+            </button>
+          </div>
+
+          <details class="full-card-details">
+            <summary class="full-card-summary">
+              <svg class="full-card-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 3.5 10.5 8 6 12.5"></polyline>
+              </svg>
+              <span>Show full card</span>
+            </summary>
+            <div style="margin-top: var(--space-2);">
+              <textarea id="your-card" class="textarea textarea-mono" rows="2" readonly aria-label="Full peer card string">verdict-peer-v1.QWxpY2U.DzxSNiAqAnZxr2SeKrtSqLxY1yh4ZfSVJrHsNEQ9W4.NnkWeWehMnN-fAGRVnDw_4HfdczQXUYdO_A0itZ9-Ww.TsWNdQ</textarea>
+            </div>
+          </details>
+        </div>
+
+        <!-- Add a Peer -->
+        <div class="card peer-section">
+          <label for="add-peer-card" class="peer-section-label">Add a peer</label>
+          <textarea id="add-peer-card" class="textarea textarea-mono" rows="2" placeholder="Paste a peer's card"></textarea>
+          <div class="peer-action-row">
+            <button type="button" class="btn btn-primary">Add</button>
+          </div>
+        </div>
+
+        <!-- Connected Peers: One Verified (Bob) & One Unverified (Carol) -->
+        <div>
+          <h2 class="section-title">Connected peers</h2>
+          <ul class="peer-list">
+            <!-- Bob: Verified -->
+            <li class="peer-list-item">
+              <div class="peer-identity">
+                <span class="peer-avatar" aria-hidden="true">B</span>
+                <div class="peer-name-stack">
+                  <span class="inline-identity">
+                    <span style="font-weight: 600;" class="truncate">Bob</span>
+                    <span class="verified-icon" title="Verified peer">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M13.5 4.5L6.5 11.5L3 8"></path>
+                      </svg>
+                    </span>
+                  </span>
+                  <code class="peer-fingerprint-code">bgcQ&middot;VtW9&middot;ZM_R</code>
+                </div>
+              </div>
+
+              <div class="peer-controls">
+                <span class="status-pill status-decided">Verified</span>
+                <details class="peer-menu">
+                  <summary class="peer-menu-trigger" aria-label="Peer actions for Bob">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                      <circle cx="8" cy="3.5" r="1.2"></circle>
+                      <circle cx="8" cy="8" r="1.2"></circle>
+                      <circle cx="8" cy="12.5" r="1.2"></circle>
+                    </svg>
+                  </summary>
+                  <div class="peer-menu-popover" role="menu">
+                    <button type="button" class="peer-menu-item" role="menuitem">Remove verification</button>
+                  </div>
+                </details>
+              </div>
+            </li>
+
+            <!-- Carol: Unverified + Verify button -->
+            <li class="peer-list-item">
+              <div class="peer-identity">
+                <span class="peer-avatar" aria-hidden="true">C</span>
+                <div class="peer-name-stack">
+                  <span style="font-weight: 600;" class="truncate">Carol</span>
+                  <code class="peer-fingerprint-code">nT7v&middot;R2kL&middot;Hp8X</code>
+                </div>
+              </div>
+
+              <div class="peer-controls">
+                <span class="status-pill status-waiting">Unverified</span>
+                <label for="verify-modal-carol" class="btn btn-sm">Verify</label>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ----------------------------------------------------------------------
+           VIEW G: SETTINGS (IMG_6580.png + Mirrored Relay Connection State)
+           ---------------------------------------------------------------------- -->
+      <section id="view-settings" class="view-panel" aria-labelledby="settings-heading">
+        <div class="page-header">
+          <h1 id="settings-heading" class="page-title">Settings</h1>
+        </div>
+
+        <form class="settings-group form-stack" style="gap: var(--space-3);" action="#" method="post">
+          <div class="form-row">
+            <label for="settings-name" class="form-label">Name</label>
+            <input id="settings-name" type="text" class="input" value="Alice">
+          </div>
+          <div class="form-row form-row-top">
+            <label for="settings-relay" class="form-label">Relay URL</label>
+            <div class="relay-field-stack">
+              <input id="settings-relay" type="url" class="input" value="http://localhost/">
+              <div class="relay-field-meta">
+                <!-- Mirrored Connection States -->
+                <span class="relay-inline-status conn-inline-connected">
+                  <span class="conn-dot conn-dot-connected" aria-hidden="true"></span>
+                  <span>Relay connected &middot; localhost</span>
+                </span>
+                <span class="relay-inline-status conn-inline-offline">
+                  <span class="conn-dot conn-dot-offline" aria-hidden="true"></span>
+                  <span>Relay offline &middot; retrying (Last contact 5 min ago)</span>
+                </span>
+                <span class="relay-inline-status conn-inline-missing">
+                  <span class="conn-dot conn-dot-missing" aria-hidden="true"></span>
+                  <span>No relay &mdash; enter a URL above</span>
+                </span>
+
+                <!-- Preview switcher for the 3 relay states -->
+                <span class="demo-control relay-state-switcher" role="group" aria-label="Preview relay connection state">
+                  <span class="demo-tag">demo</span>
+                  <label for="relay-state-connected" class="relay-state-pill">Connected</label>
+                  <label for="relay-state-offline" class="relay-state-pill">Offline</label>
+                  <label for="relay-state-missing" class="relay-state-pill">None</label>
+                </span>
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <span></span>
+            <div>
+              <button type="button" class="btn btn-primary">Save</button>
+            </div>
+          </div>
+        </form>
+
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <h2 class="metric-label">Refused messages</h2>
+            <p class="metric-value">0</p>
+          </div>
+          <div class="metric-card">
+            <h2 class="metric-label">Refused pushed questions</h2>
+            <p class="metric-value">0</p>
+          </div>
+        </div>
+
+        <form class="settings-group form-stack" style="gap: var(--space-3);" action="#" method="post">
+          <h2 class="settings-group-title">Updates</h2>
+
+          <div class="form-row">
+            <span></span>
+            <label class="checkbox-label">
+              <input type="checkbox" checked>
+              <span>Update automatically</span>
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label for="settings-channel" class="form-label">Channel</label>
+            <select id="settings-channel" class="select input-compact">
+              <option value="releases" selected>Same as this build (Releases)</option>
+              <option value="nightly">Nightly</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <label for="settings-interval" class="form-label">Check every</label>
+            <select id="settings-interval" class="select input-compact">
+              <option value="1d" selected>1 day</option>
+              <option value="1w">1 week</option>
+              <option value="manual">Manual</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <span></span>
+            <div>
+              <button type="button" class="btn">Save</button>
+            </div>
+          </div>
+
+          <div class="settings-meta-footer">
+            <span>Version 1.0.0</span>
+            <span>No update check yet.</span>
+          </div>
+        </form>
+      </section>
+
+    </main>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       PEER KEY VERIFICATION DIALOG (Triggered by "Verify" next to Carol)
+       ========================================================================== -->
+  <input type="checkbox" id="verify-modal-carol" class="verify-dialog-toggle">
+  <div class="dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="verify-dialog-title">
+    <div class="dialog-card">
+      <h2 id="verify-dialog-title" class="dialog-title">Verify Carol</h2>
+      <p class="dialog-subtitle">Compare this code with Carol in person or on a call</p>
+
+      <div class="fingerprint-compare-grid">
+        <div class="fingerprint-box">
+          <span class="fingerprint-owner">Your fingerprint (Alice)</span>
+          <div class="fingerprint-large">8kM2&middot;pL9x&middot;Q4nR</div>
+        </div>
+        <div class="fingerprint-box">
+          <span class="fingerprint-owner">Carol&rsquo;s fingerprint</span>
+          <div class="fingerprint-large">nT7v&middot;R2kL&middot;Hp8X</div>
+        </div>
+      </div>
+
+      <div class="dialog-actions">
+        <label for="verify-modal-carol" class="btn">Cancel</label>
+        <label for="verify-modal-carol" class="btn btn-primary">They match &mdash; mark verified</label>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>

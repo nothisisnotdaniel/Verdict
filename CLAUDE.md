@@ -84,5 +84,7 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [CI](docs/ci.md): the GitHub Actions workflow `ci.yml`: triggers, steps, limits and pinned actions.
 - [Release](docs/release.md): the `Release` workflow: develop prereleases and releases with desktop and relay builds,
   version, re-run and prune rules, pinned actions, attestations, unsigned macOS builds.
+- [Design mockup](docs/design/mockup.html): the approved look of the desktop app (all pages, light and dark); open it
+  in a browser. Controls tagged DEMO exist only in the mockup.
 - [Self-update](docs/update.md): the desktop app's updates from the GitHub releases (Velopack): the loop, the
   update settings, channels, `update.log`, the trust model.
