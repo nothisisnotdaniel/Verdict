@@ -20,6 +20,11 @@ internal sealed class UpdateException : Exception
     public const string NoExecutable = "the archive holds no relay executable";
     public const string NotWritable = "the executable folder is not writable";
     public const string NotReplaced = "the executable cannot be replaced";
+
+    /// <summary>The new executable could not take the old one's place and the old one could not be moved back: the
+    /// relay keeps running, but the next start needs <c>verdict-relay.previous[.exe]</c> renamed by hand.</summary>
+    public const string OnlyPrevious =
+        "the executable cannot be replaced or put back; it is only at verdict-relay.previous, rename it by hand";
     public const string NotSaved = "the update files cannot be written";
     public const string Unexpected = "an unexpected error";
 

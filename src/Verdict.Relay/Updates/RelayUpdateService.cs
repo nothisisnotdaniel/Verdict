@@ -272,7 +272,15 @@ internal sealed class RelayUpdateService : BackgroundService
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                File.Move(previous, executable);
+                try
+                {
+                    File.Move(previous, executable);
+                }
+                catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
+                {
+                    throw new UpdateException(UpdateException.OnlyPrevious, undo);
+                }
+
                 throw;
             }
         }

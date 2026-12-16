@@ -242,8 +242,10 @@ version fails to start.
 relay builds every URL itself from fixed parts and the checked tag (asset names from the JSON are only compared,
 never followed), uses HTTPS only, sends no token, caps every body and takes one entry by its exact name (no path from
 the archive is used). It checks no signature or attestation. A writable executable folder also means that a
-compromised relay process could change its own executable; `UpdatesEnabled=false` with a read-only folder avoids
-that. A repository renamed or made private stops all updates (the checks then fail and say so).
+compromised relay process could change its own executable and also replace the root-owned `appsettings.json` in
+that folder (the folder's owner can rename or delete any file in it); `UpdatesEnabled=false` with a read-only folder
+avoids that, or keep the settings out of the folder (`Relay__...` environment settings in the unit, plist or
+service) when it is writable. A repository renamed or made private stops all updates (the checks then fail and say so).
 
 ## Packages
 
