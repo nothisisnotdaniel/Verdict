@@ -34,6 +34,10 @@ public sealed class StoredRequest
     /// <summary>The reminder: when the asker sent it to the deciders who had not answered (asker), or when this
     /// instance took the asker's reminder (decider); null before.</summary>
     public required DateTimeOffset? Reminded { get; init; }
+
+    /// <summary>Asker only: when the asker reopened the request into its current round; null for round 1, for a
+    /// request loaded from a file saved before version 5, and on a participant's copy.</summary>
+    public required DateTimeOffset? Reopened { get; init; }
 }
 
 /// <summary>A comment id the asker took from one author.</summary>

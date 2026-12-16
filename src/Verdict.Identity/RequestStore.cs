@@ -5,15 +5,16 @@ using Verdict.Core.Messages;
 namespace Verdict.Identity;
 
 /// <summary>Keeps every <see cref="StoredRequest"/> in <c>requests.json</c> in the data folder (docs/desktop.md):
-/// <c>{"version":4,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
-/// "reminded"}]}</c>, the record as <see cref="RequestRecords"/> writes it; read and written like <c>peers.json</c>
-/// (<see cref="JsonFile"/>). A version 3 file (records without <c>round</c>, <c>pastRounds</c> and
+/// <c>{"version":5,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
+/// "reminded","reopened"}]}</c>, the record as <see cref="RequestRecords"/> writes it; read and written like
+/// <c>peers.json</c> (<see cref="JsonFile"/>). A version 4 file (no <c>reopened</c>) loads with no reopen time; a
+/// version 3 file (records without <c>round</c>, <c>pastRounds</c> and
 /// <c>supersedes</c>) loads as round 1, no past rounds, superseding nothing; a version 2 file (records also without
 /// <c>contextSource</c>) loads with no source as well; a version 1 file (no <c>reminded</c>, records also without
 /// <c>escalatedAt</c> and <c>decidedByAsker</c>) loads with no reminder, not escalated and not decided by the asker
 /// as well. The first save after such a load first keeps a copy of the older file, as it is, in
-/// <see cref="CopyFileName"/> (<c>requests.v3.json</c>, <c>requests.v2.json</c> or <c>requests.v1.json</c>,
-/// owner-only); an existing copy is never overwritten. Load checks the shape only; the desktop checks each record
+/// <see cref="CopyFileName"/> (<c>requests.v4.json</c>, <c>requests.v3.json</c>, <c>requests.v2.json</c> or
+/// <c>requests.v1.json</c>, owner-only); an existing copy is never overwritten. Load checks the shape only; the desktop checks each record
 /// with <c>DecisionRequest.FromRecord</c>.</summary>
 public sealed class RequestStore
 {
@@ -21,21 +22,25 @@ public sealed class RequestStore
 
     private const long MaxFileBytes = 64L * 1024 * 1024;
 
-    public const int Version = 4;
+    public const int Version = 5;
 
     private static readonly string[] Names =
     [
-        "record", "at", "revision", "commentIds", "answered", "ownVerdict", "deliveries", "reminded",
+        "record", "at", "revision", "commentIds", "answered", "ownVerdict", "deliveries", "reminded", "reopened",
     ];
 
-    private static readonly string[] Version1Names = Names[..^1];
+    /// <summary>The keys of a version 2, 3 or 4 entry: no <c>reopened</c>.</summary>
+    private static readonly string[] Version4Names = Names[..^1];
+
+    /// <summary>The keys of a version 1 entry: no <c>reminded</c> and no <c>reopened</c>.</summary>
+    private static readonly string[] Version1Names = Names[..^2];
 
     private readonly JsonFile file;
     private readonly string folder;
     private readonly uint? owner;
     private readonly NativePlatform platform;
 
-    /// <summary>The version of the older file the last load read (1, 2 or 3), until a save keeps its copy.</summary>
+    /// <summary>The version of the older file the last load read (1 to 4), until a save keeps its copy.</summary>
     private int? olderVersion;
 
     public RequestStore(string folder)
@@ -143,6 +148,7 @@ public sealed class RequestStore
 
                 writer.WriteEndArray();
                 StrictJson.WriteTime(writer, "reminded", request.Reminded);
+                StrictJson.WriteTime(writer, "reopened", request.Reopened);
                 writer.WriteEndObject();
             }
 
@@ -180,7 +186,13 @@ public sealed class RequestStore
     private static StoredRequest Read(JsonElement element, string error, int version)
     {
         bool version1 = version == 1;
-        StrictJson json = StrictJson.Object(element, error, version1 ? Version1Names : Names);
+        string[] names = version switch
+        {
+            1 => Version1Names,
+            < Version => Version4Names,
+            _ => Names,
+        };
+        StrictJson json = StrictJson.Object(element, error, names);
         List<CommentKey> commentIds = [];
         foreach (JsonElement item in json.Array("commentIds"))
         {
@@ -223,6 +235,7 @@ public sealed class RequestStore
             OwnVerdict = json.StringOrNull("ownVerdict"),
             Deliveries = deliveries,
             Reminded = version1 ? null : json.TimeOrNull("reminded"),
+            Reopened = version < Version ? null : json.TimeOrNull("reopened"),
         };
     }
 }
