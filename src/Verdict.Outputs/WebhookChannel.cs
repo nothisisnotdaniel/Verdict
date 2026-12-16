@@ -12,10 +12,10 @@ namespace Verdict.Outputs;
 /// POSTs each decision as <see cref="DecisionJson"/> to the configured URL, signed with the shared secret
 /// (<see cref="WebhookSignature"/>), with <c>X-Verdict-Delivery</c>, <c>X-Verdict-Timestamp</c> and
 /// <c>X-Verdict-Signature</c>. The secret file is read on every attempt (opened once; size and mode checked on that
-/// handle). Every result text is fixed: it never holds the URL, the secret or the response body. Redirects are not
-/// followed when the <see cref="HttpClient"/> comes from <see cref="CreateHttpClient"/>; any 3xx, and an answer
-/// from another URL (a client that followed one), is <see cref="PublishOutcome.Failed"/>. Behaviour:
-/// docs/outputs.md.
+/// handle). Every result text is fixed: it never holds the URL, the secret or the response body. The channel posts
+/// through its own process-wide client (<see cref="CreateHandler"/>), which follows no redirects; any 3xx, and an
+/// answer from another URL (a second guard for a client that followed one), is <see cref="PublishOutcome.Failed"/>.
+/// Behaviour: docs/outputs.md.
 /// </summary>
 public sealed class WebhookChannel : IOutputChannel
 {
@@ -48,11 +48,22 @@ public sealed class WebhookChannel : IOutputChannel
     private const UnixFileMode GroupOrOther = UnixFileMode.GroupRead | UnixFileMode.GroupWrite
         | UnixFileMode.OtherRead | UnixFileMode.OtherWrite;
 
+    /// <summary>The one client every webhook channel posts with: created once, never disposed (it keeps no cookies
+    /// and sends no credentials, so sharing it leaks nothing between URLs).</summary>
+    private static readonly HttpClient SharedClient = new(CreateHandler(), disposeHandler: false);
+
     private readonly WebhookChannelConfig config;
     private readonly TimeProvider time;
     private readonly HttpClient http;
 
-    public WebhookChannel(WebhookChannelConfig config, TimeProvider time, HttpClient http)
+    /// <summary>A channel that posts through the process-wide redirect-free client.</summary>
+    public WebhookChannel(WebhookChannelConfig config, TimeProvider time)
+        : this(config, time, SharedClient)
+    {
+    }
+
+    /// <summary>A channel that posts through the given client; tests only.</summary>
+    internal WebhookChannel(WebhookChannelConfig config, TimeProvider time, HttpClient http)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -64,15 +75,9 @@ public sealed class WebhookChannel : IOutputChannel
 
     public string Name => config.Name;
 
-    /// <summary>An <see cref="HttpClient"/> for webhook channels: no redirects, no cookies, no default
-    /// credentials.</summary>
-    public static HttpClient CreateHttpClient()
-    {
-        return new HttpClient(CreateHandler(), disposeHandler: true);
-    }
-
-    /// <summary>The handler behind <see cref="CreateHttpClient"/>.</summary>
-    public static SocketsHttpHandler CreateHandler()
+    /// <summary>The handler behind the process-wide client: no redirects, no cookies, no default credentials, and
+    /// connections renewed every 5 minutes so the long-lived client still picks up DNS changes.</summary>
+    internal static SocketsHttpHandler CreateHandler()
     {
         return new SocketsHttpHandler
         {
@@ -80,6 +85,7 @@ public sealed class WebhookChannel : IOutputChannel
             UseCookies = false,
             Credentials = null,
             PreAuthenticate = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         };
     }
 
@@ -135,7 +141,7 @@ public sealed class WebhookChannel : IOutputChannel
 
         using (response)
         {
-            // A client that follows redirects (not one from CreateHttpClient) answers for another URL: still a 3xx.
+            // A client that follows redirects (never the process-wide one) answers for another URL: still a 3xx.
             if (response.RequestMessage?.RequestUri is { } answered && answered != config.Url)
             {
                 return PublishResult.Failed(Redirected);

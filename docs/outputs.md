@@ -73,10 +73,9 @@ Unknown keys are ignored. A refused file throws `OutputConfigException` with one
 `OutputConfig` (invalid JSON, no `channels` list, a channel that is not an object, a setting that is not a string,
 an unknown type, a blank or duplicate name, a non-absolute repository, a bad folder, a non-absolute Context folder,
 a webhook URL that is not absolute, not https (or loopback http) or holds user info, a non-absolute secret file).
-`OutputChannels.Create(config, time, http)` builds the channels; webhook channels post with `http`, which should be
-`WebhookChannel.CreateHttpClient()` (a `SocketsHttpHandler` that follows no redirects, keeps no cookies and sends no
-default credentials). The app wiring must pass that client, not a shared one: a client that follows a 307 or 308
-re-posts the signed body to the redirect target (the channel then still reports `Failed`, see Webhook).
+`OutputChannels.Create(config, time)` builds the channels. It takes no `HttpClient`: webhook channels post through
+their own client (see Webhook), so the app wiring cannot hand them one that follows redirects (such a client would
+re-post the signed body to a 307 or 308 target).
 
 ## Decision JSON (`DecisionJson`)
 
@@ -159,7 +158,7 @@ become Context tags, links or references when Context imports it.
 
 ## Webhook (`webhook` channel)
 
-`WebhookChannel` POSTs the decision JSON to the URL with `Content-Type: application/json` and:
+`WebhookChannel(config, time)` POSTs the decision JSON to the URL with `Content-Type: application/json` and:
 
 | Header | Value |
 |--------|-------|
@@ -185,6 +184,14 @@ Before sending, on every attempt:
    too short or too long.". Nothing is sent in these cases. Create it with, for example,
    `openssl rand -hex 32 > webhook.secret` and `chmod 600 webhook.secret`. The secret's bytes are cleared from
    memory after signing.
+
+The client: every webhook channel posts through one process-wide `HttpClient`, created once and never disposed, on
+`WebhookChannel.CreateHandler()` (internal): a `SocketsHttpHandler` that follows no redirects, keeps no cookies,
+sends no default credentials, does not pre-authenticate and renews pooled connections every 5 minutes (so the
+long-lived client picks up DNS changes). Sharing it leaks nothing between URLs. No public constructor, method or
+property of `WebhookChannel` or `OutputChannels` takes or returns an `HttpClient` or handler; the constructor that
+takes a client is internal, for tests only. A redirect is therefore never followed: the 3xx itself is the answer
+(`Failed`). The "answer from another URL" row below stays as a second guard.
 
 Results (each text is fixed and names the status class only; the URL, the response body and the secret never appear
 in a result or exception; the response body is never read):

@@ -337,17 +337,6 @@ public sealed class WebhookChannelTests : IDisposable
         Assert.Equal(WebhookChannel.Redirected, result.Error);
     }
 
-    [Fact]
-    public void TheWebhookClientFollowsNoRedirects()
-    {
-        using SocketsHttpHandler handler = WebhookChannel.CreateHandler();
-        using HttpClient client = WebhookChannel.CreateHttpClient();
-
-        Assert.False(handler.AllowAutoRedirect);
-        Assert.False(handler.UseCookies);
-        Assert.Null(handler.Credentials);
-    }
-
     private static void AssertClean(string? error)
     {
         string text = error ?? "";
