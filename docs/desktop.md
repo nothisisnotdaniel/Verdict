@@ -258,6 +258,7 @@ switch, "Simulate rule lock", DEMO labels) are not part of the app.
   8-digit hex tokens. Fonts are system stacks (`--font-sans`, `--font-mono`); spacing and radii are tokens too.
 - **Contrast**: each status pill (fg on bg), every text token on every background and the other pairs in
   [themes.md](themes.md) reach their limit (4.5:1, 3:1 for borders) in both modes; dark pill backgrounds are opaque (the mockup's translucent ones blended over the surface).
+  The hovered primary button (`--text-on-accent` on `--accent-primary-hover`) is held to 4.5:1 too.
 - **Pills**: kinds open (blue), waiting (amber), decided (green), undecided (grey), escalated (red), reminder
   (violet); the text always names the state, the colour only repeats it.
 - **CSP**: `index.html` (with its CSP) is unchanged; `verdict.js` adds only `verdictTheme` (job 728). `app.css` loads nothing (no `url(`,
