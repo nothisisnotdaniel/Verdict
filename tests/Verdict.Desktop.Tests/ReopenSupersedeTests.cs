@@ -61,7 +61,139 @@ public sealed class ReopenSupersedeTests : IDisposable
         Assert.Equal(0, trio.A.RefusedCount + trio.B.RefusedCount + trio.C.RefusedCount);
     }
 
-    // AC-13: only the asker reopens, only a decided request.
+    // Job 722 AC-5: reopening clears the decider's verdict, so the reminder for the new round is taken again.
+    [Fact]
+    public async Task Reopen_ReminderForNewRound_Taken()
+    {
+        string key = await DecidedAsync(hours: 72);
+        trio.Net.Clock.Advance(TimeSpan.FromHours(1));
+        DateTimeOffset reopenedAt = trio.Net.Clock.GetUtcNow();
+        DateTimeOffset deadline = reopenedAt.AddDays(3);
+        Assert.Null(trio.A.Reopen(key, deadline));
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        Assert.Null(Stored("Bob").OwnVerdict);
+        Assert.Null(Stored("Bob").Reminded);
+        int refusedBefore = trio.B.RefusedCount;
+
+        trio.Net.Clock.Advance(DeadlineSchedule.ReminderAt(reopenedAt, deadline) - reopenedAt);
+        trio.A.CheckDeadlines();
+        Assert.NotNull(Stored("Alice").Reminded);
+        await Network.PollAsync(trio.A, trio.B);
+
+        Assert.Equal(trio.Net.Clock.GetUtcNow(), Stored("Bob").Reminded);
+        Assert.Equal(refusedBefore, trio.B.RefusedCount);
+        Assert.True(trio.B.Find(key)!.ReminderDue);
+    }
+
+    // Job 724 AC-1, AC-3, AC-5: reopened ten days after the decision with a 40 h deadline, the reminder counts from
+    // the reopen time R (R+20 h), not from the decision (R+16 h); the reopen time survives a restart of the asker.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reopen_LateShortDeadline_ReminderFromReopenTime(bool restart)
+    {
+        string key = await DecidedAsync(hours: 72);
+        Assert.Null(Stored("Alice").Reopened);
+        trio.Net.Clock.Advance(TimeSpan.FromDays(10));
+        DateTimeOffset reopenedAt = trio.Net.Clock.GetUtcNow();
+        DateTimeOffset deadline = reopenedAt.AddHours(40);
+        Assert.Equal(reopenedAt.AddHours(20), DeadlineSchedule.ReminderAt(reopenedAt, deadline));
+
+        Assert.Null(trio.A.Reopen(key, deadline));
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        Assert.Equal(reopenedAt, Stored("Alice").Reopened);
+        Assert.Null(Stored("Bob").Reopened);
+        Assert.Null(Stored("Carol").Reopened);
+        VerdictApp asker = restart ? trio.Net.Open("Alice", 11) : trio.A;
+        Assert.Equal(reopenedAt, Stored("Alice").Reopened);
+
+        trio.Net.Clock.Advance(TimeSpan.FromHours(16));
+        asker.CheckDeadlines();
+        await Network.PollAsync(asker, trio.B);
+        Assert.Null(Stored("Alice").Reminded);
+        Assert.Null(Stored("Bob").Reminded);
+        Assert.False(trio.B.Find(key)!.ReminderDue);
+
+        trio.Net.Clock.Advance(TimeSpan.FromHours(4));
+        asker.CheckDeadlines();
+        Assert.Equal(reopenedAt.AddHours(20), Stored("Alice").Reminded);
+        await Network.PollAsync(asker, trio.B, trio.C);
+        Assert.Equal(reopenedAt.AddHours(20), Stored("Bob").Reminded);
+        Assert.True(trio.B.Find(key)!.ReminderDue);
+        Assert.Null(Stored("Carol").Reminded);
+        Assert.Equal(reopenedAt, Stored("Alice").Reopened);
+
+        asker.CheckDeadlines();
+        await Network.PollAsync(asker, trio.B);
+        Assert.Equal(reopenedAt.AddHours(20), Stored("Bob").Reminded);
+        Assert.Equal(0, trio.B.RefusedCount);
+    }
+
+    // Job 724 AC-2: the asker who is also a decider sees its own reminder from the reopen time on, not before.
+    [Fact]
+    public async Task Reopen_AskerAsDecider_ReminderDueFromReopenTime()
+    {
+        AskDraft draft = trio.Draft();
+        draft.Rule = DecisionRule.AllAgree;
+        draft.Deciders.Add(trio.A.OwnId);
+        draft.Deadline = trio.Net.Clock.GetUtcNow().AddHours(72);
+        (string? sent, string? error) = trio.A.Send(draft);
+        Assert.Null(error);
+        string key = sent!;
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        Assert.Null(trio.A.GiveVerdict(key, "o1", null));
+        Assert.Null(trio.B.GiveVerdict(key, "o1", null));
+        await Network.PollAsync(trio.A, trio.B, trio.A, trio.B, trio.C);
+        Assert.Equal(RequestStatus.Decided, trio.A.Find(key)!.Status);
+
+        trio.Net.Clock.Advance(TimeSpan.FromDays(10));
+        DateTimeOffset reopenedAt = trio.Net.Clock.GetUtcNow();
+        Assert.Null(trio.A.Reopen(key, reopenedAt.AddHours(40)));
+        Assert.False(trio.A.Find(key)!.ReminderDue);
+
+        trio.Net.Clock.Advance(TimeSpan.FromHours(16));
+        Assert.False(trio.A.Find(key)!.ReminderDue);
+
+        trio.Net.Clock.Advance(TimeSpan.FromHours(4));
+        Assert.True(trio.A.Find(key)!.ReminderDue);
+    }
+
+    // Job 724 AC-4: a second reopen replaces the stored reopen time, and the reminder counts from it.
+    [Fact]
+    public async Task Reopen_Twice_ReminderFromSecondReopen()
+    {
+        string key = await DecidedAsync(hours: 72);
+        trio.Net.Clock.Advance(TimeSpan.FromHours(1));
+        DateTimeOffset first = trio.Net.Clock.GetUtcNow();
+        Assert.Null(trio.A.Reopen(key, first.AddDays(3)));
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        Assert.Equal(first, Stored("Alice").Reopened);
+        Assert.Null(trio.B.GiveVerdict(key, "o2", null));
+        await Network.PollAsync(trio.B, trio.A, trio.B, trio.C);
+        Assert.Equal(RequestStatus.Decided, trio.A.Find(key)!.Status);
+        Assert.Equal(first, Stored("Alice").Reopened);
+
+        trio.Net.Clock.Advance(TimeSpan.FromDays(10));
+        DateTimeOffset second = trio.Net.Clock.GetUtcNow();
+        Assert.Null(trio.A.Reopen(key, second.AddHours(40)));
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        Assert.Equal(3, trio.A.Find(key)!.Round);
+        Assert.Equal(second, Stored("Alice").Reopened);
+        Assert.Null(Stored("Bob").Reopened);
+
+        trio.Net.Clock.Advance(TimeSpan.FromHours(16));
+        trio.A.CheckDeadlines();
+        Assert.Null(Stored("Alice").Reminded);
+
+        trio.Net.Clock.Advance(TimeSpan.FromHours(4));
+        trio.A.CheckDeadlines();
+        Assert.Equal(second.AddHours(20), Stored("Alice").Reminded);
+        await Network.PollAsync(trio.A, trio.B);
+        Assert.Equal(second.AddHours(20), Stored("Bob").Reminded);
+    }
+
+    // AC-13: only the asker reopens, only a decided request. Job 724 AC-3: a refused reopen leaves the stored reopen
+    // time as it was; a reopen stores the clock time.
     [Fact]
     public async Task Reopen_Refusals()
     {
@@ -72,8 +204,15 @@ public sealed class ReopenSupersedeTests : IDisposable
         Assert.Equal("The request is not known.", trio.A.Reopen("nobody/none", null));
         Assert.Equal(
             "The deadline must be in the future.", trio.A.Reopen(key, trio.Net.Clock.GetUtcNow()));
+        Assert.Null(Stored("Alice").Reopened);
+        Assert.Null(Stored("Bob").Reopened);
+        trio.Net.Clock.Advance(TimeSpan.FromMinutes(5));
+        DateTimeOffset reopenedAt = trio.Net.Clock.GetUtcNow();
         Assert.Null(trio.A.Reopen(key, null));
+        Assert.Equal(reopenedAt, Stored("Alice").Reopened);
+        trio.Net.Clock.Advance(TimeSpan.FromMinutes(5));
         Assert.Equal("Only a decided request can be reopened.", trio.A.Reopen(key, null));
+        Assert.Equal(reopenedAt, Stored("Alice").Reopened);
         Assert.Equal(2, trio.A.Find(key)!.Round);
     }
 

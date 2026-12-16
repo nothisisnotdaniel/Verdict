@@ -24,7 +24,7 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `peers.json` | `PeerStore` | the peer book with each peer's Verified flag; version 2 (version 1, cards only, loads every peer Unverified, and the next save first keeps it as `peers.v1.json`, owner-only, never overwriting an existing copy) ([identity.md](identity.md)) |
 | `settings.json` | `SettingsStore` | `{"version":2,"name","relayUrl","updates":{"enabled","channel","intervalHours"}}`; no file: no name, no relay, update defaults; version 1 (without `updates`) loads with the update defaults, and the next save first keeps it as `settings.v1.json`, owner-only, never overwriting an existing copy ([update.md](update.md)) |
 | `update.log` | `UpdateLog` | one line per update check, the newest 100 ([update.md](update.md)) |
-| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant and `reminded` (when the reminder was sent or taken, else null); version 4 (version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 4, after it first keeps the older file as it is in `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy) |
+| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant `reminded` (when the reminder was sent or taken, else null) and `reopened` (asker only: when the asker reopened the request into its current round, else null; job 724); version 5 (version 4, without `reopened`, loads with no reopen time; version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 5, after it first keeps the older file as it is in `requests.v4.json`, `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy) |
 | `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
 
@@ -76,8 +76,9 @@ Actions return null or a fixed text (never peer text):
 - `Reopen(key, deadline)` (job 709): only the asker ("Only the asker can reopen a request."; an unknown key: "The
   request is not known."); the model's refusals as text ("Only a decided request can be reopened.", "The deadline
   must be in the future."). It reopens the request for the next round, saves it and sends an update (round,
-  deadline and past rounds) to every participant. A participant taking an update of a later round clears its own
-  verdict choice and its reminder.
+  deadline and past rounds) to every participant, and stores the reopen time as `reopened` (job 724; a refused
+  reopen leaves it as it was). A participant taking an update of a later round clears its own verdict choice and its
+  reminder; its copy never holds a reopen time.
 - `Send(draft)` with `draft.Supersedes` (a request key) and `SupersedesRound`: the request must be one this instance
   asked, `Decided`, still in that round, else "The superseded decision has changed; choose it again." and nothing is
   sent. The ref stays on this instance (for the outputs); participants do not get it.
@@ -90,8 +91,9 @@ asked that has a deadline:
 - at or after the deadline it applies the outcome (`CheckDeadline`): `Undecided` or escalated, a new revision and an
   update to every participant. No reminder is sent then, even if none was sent before;
 - before it, once the clock reaches `DeadlineSchedule.ReminderAt` (from the start of the round: the time the request
-  was stored, or for a reopened request the last past round's decided time, since the reopen time is not stored) and no
-  reminder was sent, it seals one `reminder` to each decider without a verdict who is not this instance and stores
+  was stored, or for a reopened request the stored reopen time `reopened`; only a request reopened in a file saved
+  before version 5, which has no reopen time, falls back to the last past round's decided time) and no reminder was
+  sent, it seals one `reminder` to each decider without a verdict who is not this instance and stores
   `reminded`. Later checks send nothing; consulted people never get one.
 
 A due deadline the loop has not applied yet is applied first whenever the asker takes a comment or verdict (received
@@ -114,9 +116,9 @@ update still goes out; after an `Escalate` deadline they are taken on the escala
   older verdict must not replace a newer one;
 - `reminder`: it comes from the asker of a known request ("The reminder is for an unknown request."), this instance
   decides it ("The reminder is for a request this instance does not decide."), the request is open ("The reminder
-  is for a request that is not open.") and no reminder was taken before ("The reminder was already taken."). It
-  sets only `reminded`, also when this instance already sent its verdict (kept on purpose: the asker may not have
-  taken that verdict yet, and the note shows only while no verdict is sent);
+  is for a request that is not open."), this instance has not sent its verdict ("The reminder is for a request this
+  instance already gave a verdict on.") and no reminder was taken before ("The reminder was already taken."). It
+  sets only `reminded`; a reminder taken before the verdict stays stored;
 - any other kind is refused.
 
 Every other blob is dropped: it changes nothing, is never answered, is deleted from the relay (accepted, so 100

@@ -175,6 +175,57 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Null(StoredAt(to).Reminded);
     }
 
+    // Job 722 AC-1, AC-2: a reminder that reaches a decider after its own verdict, on a request still open, is
+    // dropped with a fixed reason and stores nothing; no "Reminder" shows in the Inbox row or on the Request page.
+    [Fact]
+    public async Task Reminder_AfterOwnVerdict_Dropped()
+    {
+        string key = await AskAsync(Draft([b, c], [], DecisionRule.AllAgree, 72, DeadlineOutcome.CloseUndecided));
+        string id = StoredAt("Bob").Record.Id;
+        Assert.Null(b.GiveVerdict(key, "o1", null));
+        await Network.PollAsync(b, a, b);
+        Assert.Equal(RequestStatus.Open, b.Find(key)!.Status);
+        Assert.NotNull(StoredAt("Bob").OwnVerdict);
+        net.Clock.Advance(TimeSpan.FromHours(1));
+
+        await SealAndPostAsync(Keys("Alice"), Keys("Bob"), ReminderMessages.Payload(id));
+        await ExpectDroppedAsync(b, "Bob", VerdictApp.ReminderAfterVerdict, key);
+
+        Assert.Null(StoredAt("Bob").Reminded);
+        Assert.False(b.Find(key)!.ReminderDue);
+        Assert.False(Assert.Single(b.Inbox, view => view.Key == key).ReminderDue);
+        IRenderedComponent<RequestPage> atB = pages.Render<RequestPage>(b, p => p.Add(x => x.Key, key));
+        IRenderedComponent<RequestList> inboxB = pages.Render<RequestList>(b, p => p.Add(x => x.Mine, false));
+        atB.WaitForAssertion(() => Assert.Equal("Open", atB.Find("p.status").TextContent), Wait.Limit);
+        inboxB.WaitForAssertion(() => Assert.Single(inboxB.FindAll("span.status")), Wait.Limit);
+        Assert.Empty(atB.FindAll("p.reminder"));
+        Assert.Empty(inboxB.FindAll("span.reminder"));
+    }
+
+    // Job 722 AC-4: a reminder taken before the verdict stays stored after it; the next one is dropped because of
+    // the verdict (that check comes before "already taken").
+    [Fact]
+    public async Task Reminder_TakenBeforeVerdict_KeptThenNextDropped()
+    {
+        string key = await AskAsync(Draft([b, c], [], DecisionRule.AllAgree, 72, DeadlineOutcome.CloseUndecided));
+        string id = StoredAt("Bob").Record.Id;
+        net.Clock.Advance(TimeSpan.FromHours(1));
+        await SealAndPostAsync(Keys("Alice"), Keys("Bob"), ReminderMessages.Payload(id));
+        await b.PollOnceAsync(CancellationToken.None);
+        Assert.Equal(0, b.RefusedCount);
+        Assert.Equal(Start.AddHours(1), StoredAt("Bob").Reminded);
+
+        Assert.Null(b.GiveVerdict(key, "o1", null));
+        await Network.PollAsync(b, a, b);
+        Assert.Equal(RequestStatus.Open, b.Find(key)!.Status);
+        Assert.Equal(Start.AddHours(1), StoredAt("Bob").Reminded);
+
+        net.Clock.Advance(TimeSpan.FromHours(1));
+        await SealAndPostAsync(Keys("Alice"), Keys("Bob"), ReminderMessages.Payload(id));
+        await ExpectDroppedAsync(b, "Bob", VerdictApp.ReminderAfterVerdict, key);
+        Assert.Equal(Start.AddHours(1), StoredAt("Bob").Reminded);
+    }
+
     // AC-7: a decider holding a reminder sees the note on the Request page and "Reminder" in its Inbox row until it
     // sends a verdict or the request is no longer open.
     [Fact]
@@ -399,22 +450,23 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Equal(RequestStatus.Open, solo.Find(second!)!.Status);
     }
 
-    // AC-12 (jobs 711 and 709: the current version is 4): a version 1 requests.json loads unchanged (no reminder, not
-    // escalated, not decided by the asker, no Context source); the next save writes version 4 with the new fields;
-    // a version above 4 is refused with the fixed text and the file is left as it is.
+    // AC-12 (jobs 711, 709 and 724: the current version is 5): a version 1 requests.json loads unchanged (no
+    // reminder, not escalated, not decided by the asker, no Context source); the next save writes version 5 with the
+    // new fields; a version above 5 is refused with the fixed text and the file is left as it is.
     [Fact]
-    public async Task RequestsFile_Version1_LoadsThenSavesVersion4()
+    public async Task RequestsFile_Version1_LoadsThenSavesVersion5()
     {
         string key = await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.Escalate));
         string folder = net.FolderOf("Alice");
         string path = Path.Combine(folder, RequestStore.FileName);
         StoredRequest original = StoredAt("Alice");
         JsonObject file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(4, (int)file["version"]!);
+        Assert.Equal(5, (int)file["version"]!);
         file["version"] = 1;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
             Assert.True(entry!.AsObject().Remove("reminded"));
+            Assert.True(entry.AsObject().Remove("reopened"));
             Assert.True(entry["record"]!.AsObject().Remove("round"));
             Assert.True(entry["record"]!.AsObject().Remove("pastRounds"));
             Assert.True(entry["record"]!.AsObject().Remove("supersedes"));
@@ -440,9 +492,10 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Equal(RequestStatus.Open, reopened.Find(key)!.Status);
         Assert.Null(reopened.Comment(key, "Still open."));
         JsonObject saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(4, (int)saved["version"]!);
+        Assert.Equal(5, (int)saved["version"]!);
         JsonObject request = saved["requests"]![0]!.AsObject();
         Assert.True(request.ContainsKey("reminded"));
+        Assert.True(request.ContainsKey("reopened"));
         Assert.True(request["record"]!.AsObject().ContainsKey("escalatedAt"));
         Assert.True(request["record"]!.AsObject().ContainsKey("decidedByAsker"));
         Assert.True(request["record"]!.AsObject().ContainsKey("contextSource"));
@@ -454,7 +507,7 @@ public sealed class DeadlineReminderTests : IDisposable
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(copy));
         }
 
-        saved["version"] = 5;
+        saved["version"] = 6;
         string refusedText = saved.ToJsonString();
         File.WriteAllText(path, refusedText);
         IdentityException refused = Assert.Throws<IdentityException>(() => new RequestStore(folder).Load());
@@ -463,9 +516,9 @@ public sealed class DeadlineReminderTests : IDisposable
     }
 
     // Job 711 AC-3: a version 2 requests.json (before the Context source and, job 709, rounds) loads with no source
-    // as round 1; the next save writes version 4.
+    // as round 1; the next save writes version 5 (job 724).
     [Fact]
-    public async Task RequestsFile_Version2_LoadsThenSavesVersion4()
+    public async Task RequestsFile_Version2_LoadsThenSavesVersion5()
     {
         string key = await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.Escalate));
         string folder = net.FolderOf("Alice");
@@ -475,7 +528,8 @@ public sealed class DeadlineReminderTests : IDisposable
         file["version"] = 2;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
-            Assert.True(entry!["record"]!.AsObject().Remove("contextSource"));
+            Assert.True(entry!.AsObject().Remove("reopened"));
+            Assert.True(entry["record"]!.AsObject().Remove("contextSource"));
             Assert.True(entry["record"]!.AsObject().Remove("round"));
             Assert.True(entry["record"]!.AsObject().Remove("pastRounds"));
             Assert.True(entry["record"]!.AsObject().Remove("supersedes"));
@@ -491,18 +545,18 @@ public sealed class DeadlineReminderTests : IDisposable
         VerdictApp reopened = net.Open("Alice", 11);
         Assert.Null(reopened.Comment(key, "Still open."));
         JsonObject saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(4, (int)saved["version"]!);
+        Assert.Equal(5, (int)saved["version"]!);
         string copy = Path.Combine(folder, RequestStore.CopyFileName(2));
         Assert.Equal(file.ToJsonString(), File.ReadAllText(copy));
 
-        // A later version 2 file never overwrites the copy kept first; saves of a version 4 file make no copy.
+        // A later version 2 file never overwrites the copy kept first; saves of a version 5 file make no copy.
         Assert.Null(reopened.Comment(key, "Again."));
         Assert.Equal(file.ToJsonString(), File.ReadAllText(copy));
         File.WriteAllText(path, file.ToJsonString() + "\n");
         RequestStore store = new(folder);
         store.Save(store.Load());
         Assert.Equal(file.ToJsonString(), File.ReadAllText(copy));
-        Assert.Equal(4, (int)JsonNode.Parse(File.ReadAllText(path))!["version"]!);
+        Assert.Equal(5, (int)JsonNode.Parse(File.ReadAllText(path))!["version"]!);
 
         file["requests"]![0]!["record"]!.AsObject()["contextSource"] = null;
         File.WriteAllText(path, file.ToJsonString());
@@ -511,9 +565,10 @@ public sealed class DeadlineReminderTests : IDisposable
     }
 
     // Job 709 AC-4: a version 3 requests.json (with the Context source, before rounds) loads as round 1, no past
-    // rounds, superseding nothing, source kept; the next save writes version 4 after keeping requests.v3.json.
+    // rounds, superseding nothing, source kept; the next save writes version 5 (job 724) after keeping
+    // requests.v3.json.
     [Fact]
-    public async Task RequestsFile_Version3_LoadsThenSavesVersion4()
+    public async Task RequestsFile_Version3_LoadsThenSavesVersion5()
     {
         string key = await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.Escalate));
         string folder = net.FolderOf("Alice");
@@ -523,7 +578,8 @@ public sealed class DeadlineReminderTests : IDisposable
         file["version"] = 3;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
-            Assert.True(entry!["record"]!.AsObject().Remove("round"));
+            Assert.True(entry!.AsObject().Remove("reopened"));
+            Assert.True(entry["record"]!.AsObject().Remove("round"));
             Assert.True(entry["record"]!.AsObject().Remove("pastRounds"));
             Assert.True(entry["record"]!.AsObject().Remove("supersedes"));
             Assert.True(entry["record"]!.AsObject().ContainsKey("contextSource"));
@@ -540,7 +596,7 @@ public sealed class DeadlineReminderTests : IDisposable
         VerdictApp reopened = net.Open("Alice", 11);
         Assert.Null(reopened.Comment(key, "Still open."));
         JsonObject saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(4, (int)saved["version"]!);
+        Assert.Equal(5, (int)saved["version"]!);
         Assert.True(saved["requests"]![0]!["record"]!.AsObject().ContainsKey("round"));
         Assert.Equal(file.ToJsonString(), File.ReadAllText(Path.Combine(folder, RequestStore.CopyFileName(3))));
 
@@ -548,6 +604,127 @@ public sealed class DeadlineReminderTests : IDisposable
         File.WriteAllText(path, file.ToJsonString());
         IdentityException refused = Assert.Throws<IdentityException>(() => new RequestStore(folder).Load());
         Assert.Equal("The request file is not valid.", refused.Message);
+    }
+
+    // Job 724 AC-6: a version 4 requests.json (no reopened) loads with no reopen time; a request reopened in it keeps
+    // the old round start (the last past round's decision), so its reminder comes at R+16 h; the next save writes
+    // version 5 after keeping requests.v4.json as it was (owner-only), and a later version 4 file never overwrites
+    // that copy.
+    [Fact]
+    public async Task RequestsFile_Version4_LoadsWithFallbackThenSavesVersion5()
+    {
+        string key = await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.CloseUndecided));
+        Assert.Null(b.GiveVerdict(key, "o1", null));
+        await Network.PollAsync(b, a);
+        Assert.Equal(RequestStatus.Decided, a.Find(key)!.Status);
+        net.Clock.Advance(TimeSpan.FromDays(10));
+        DateTimeOffset reopenedAt = net.Clock.GetUtcNow();
+        Assert.Null(a.Reopen(key, reopenedAt.AddHours(40)));
+        Assert.Equal(reopenedAt, StoredAt("Alice").Reopened);
+
+        string folder = net.FolderOf("Alice");
+        string path = Path.Combine(folder, RequestStore.FileName);
+        JsonObject file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        file["version"] = 4;
+        foreach (JsonNode? entry in file["requests"]!.AsArray())
+        {
+            Assert.True(entry!.AsObject().Remove("reopened"));
+        }
+
+        File.WriteAllText(path, file.ToJsonString());
+        byte[] version4 = File.ReadAllBytes(path);
+        string copy = Path.Combine(folder, RequestStore.CopyFileName(4));
+        StoredRequest loaded = StoredAt("Alice");
+        Assert.Null(loaded.Reopened);
+        Assert.Equal(2, loaded.Record.Round);
+        Assert.False(File.Exists(copy));
+
+        VerdictApp restarted = net.Open("Alice", 11);
+        net.Clock.Advance(TimeSpan.FromHours(16) - TimeSpan.FromMinutes(1));
+        restarted.CheckDeadlines();
+        Assert.Null(StoredAt("Alice").Reminded);
+        Assert.Equal(version4, File.ReadAllBytes(path));
+        net.Clock.Advance(TimeSpan.FromMinutes(1));
+        restarted.CheckDeadlines();
+        Assert.Equal(reopenedAt.AddHours(16), StoredAt("Alice").Reminded);
+        Assert.Null(StoredAt("Alice").Reopened);
+
+        JsonObject saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        Assert.Equal(5, (int)saved["version"]!);
+        Assert.True(saved["requests"]![0]!.AsObject().ContainsKey("reopened"));
+        Assert.Equal(version4, File.ReadAllBytes(copy));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(copy));
+        }
+
+        File.WriteAllText(path, file.ToJsonString() + "\n");
+        RequestStore store = new(folder);
+        store.Save(store.Load());
+        Assert.Equal(version4, File.ReadAllBytes(copy));
+        Assert.Equal(5, (int)JsonNode.Parse(File.ReadAllText(path))!["version"]!);
+    }
+
+    // Job 724 AC-5: version 5 keeps "reopened" in every entry and round-trips it, set and null, through a new store.
+    [Fact]
+    public async Task RequestsFile_Version5_RoundTripsReopened()
+    {
+        await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.CloseUndecided));
+        string folder = net.FolderOf("Alice");
+        StoredRequest stored = StoredAt("Alice");
+        DateTimeOffset at = Start.AddDays(3).AddMinutes(7);
+        StoredRequest set = new()
+        {
+            Record = stored.Record,
+            At = stored.At,
+            Revision = stored.Revision,
+            CommentIds = stored.CommentIds,
+            Answered = stored.Answered,
+            OwnVerdict = stored.OwnVerdict,
+            Deliveries = stored.Deliveries,
+            Reminded = null,
+            Reopened = at,
+        };
+        new RequestStore(folder).Save([set, stored]);
+
+        JsonObject file = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, RequestStore.FileName)))!.AsObject();
+        Assert.Equal(5, (int)file["version"]!);
+        Assert.All(file["requests"]!.AsArray(), entry => Assert.True(entry!.AsObject().ContainsKey("reopened")));
+        IReadOnlyList<StoredRequest> loaded = new RequestStore(folder).Load();
+        Assert.Equal([at, null], loaded.Select(item => item.Reopened));
+    }
+
+    // Job 724 AC-7: a version 5 entry without "reopened", with it twice, with a value that is not a time or null, or
+    // with an unknown key is refused with the fixed text and the file is left as it is.
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("duplicate")]
+    [InlineData("number")]
+    [InlineData("text")]
+    [InlineData("unknown")]
+    public async Task RequestsFile_Version5_BadReopenedRefused(string bad)
+    {
+        await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.CloseUndecided));
+        string folder = net.FolderOf("Alice");
+        string path = Path.Combine(folder, RequestStore.FileName);
+        string good = File.ReadAllText(path);
+        Assert.Contains("\"reopened\":null", good, StringComparison.Ordinal);
+        string text = bad switch
+        {
+            "missing" => good.Replace(",\"reopened\":null", string.Empty, StringComparison.Ordinal),
+            "duplicate" => good.Replace(
+                "\"reopened\":null", "\"reopened\":null,\"reopened\":null", StringComparison.Ordinal),
+            "number" => good.Replace("\"reopened\":null", "\"reopened\":5", StringComparison.Ordinal),
+            "text" => good.Replace("\"reopened\":null", "\"reopened\":\"soon\"", StringComparison.Ordinal),
+            _ => good.Replace("\"reopened\":null", "\"reopened\":null,\"reopenedBy\":null", StringComparison.Ordinal),
+        };
+        Assert.NotEqual(good, text);
+        File.WriteAllText(path, text);
+
+        IdentityException refused = Assert.Throws<IdentityException>(() => new RequestStore(folder).Load());
+
+        Assert.Equal("The request file is not valid.", refused.Message);
+        Assert.Equal(text, File.ReadAllText(path));
     }
 
     private static StoredRequest Copy(StoredRequest stored, RequestRecord record, DateTimeOffset? reminded)
@@ -562,6 +739,7 @@ public sealed class DeadlineReminderTests : IDisposable
             OwnVerdict = stored.OwnVerdict,
             Deliveries = stored.Deliveries,
             Reminded = reminded,
+            Reopened = stored.Reopened,
         };
     }
 

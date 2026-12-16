@@ -70,6 +70,8 @@ internal sealed class VerdictApp : IDisposable
     public const string ReminderUnknown = "The reminder is for an unknown request.";
     public const string ReminderNotDecider = "The reminder is for a request this instance does not decide.";
     public const string ReminderNotOpen = "The reminder is for a request that is not open.";
+    public const string ReminderAfterVerdict =
+        "The reminder is for a request this instance already gave a verdict on.";
     public const string ReminderTaken = "The reminder was already taken.";
     public const string DraftUnknown = "The draft is not known.";
     public const string ParticipantNotPeer = "Every participant must be a peer or this instance.";
@@ -579,6 +581,7 @@ internal sealed class VerdictApp : IDisposable
                 OwnVerdict = null,
                 Deliveries = deliveries,
                 Reminded = null,
+                Reopened = null,
             };
             string? failed = Commit(stored is null ? [.. requests, opened] : Replace(stored, opened), items);
             if (failed is not null)
@@ -872,17 +875,18 @@ internal sealed class VerdictApp : IDisposable
             }
 
             DecisionRequest request;
+            DateTimeOffset now = time.GetUtcNow();
             try
             {
                 request = DecisionRequest.FromRecord(stored.Record, time);
-                request.Reopen(time.GetUtcNow(), deadline);
+                request.Reopen(now, deadline);
             }
             catch (DecisionException error)
             {
                 return error.Message;
             }
 
-            string? failed = CommitChange(stored, request, null);
+            string? failed = CommitChange(stored, request, null, now);
             if (failed is null)
             {
                 RaiseChangedLater();
@@ -1216,14 +1220,16 @@ internal sealed class VerdictApp : IDisposable
             OwnVerdict = null,
             Deliveries = [],
             Reminded = null,
+            Reopened = null,
         };
     }
 
     /// <summary>The stored request with a new record; a record of a later round drops the earlier round's reminder
-    /// (<see cref="StoredRequest.Reminded"/>).</summary>
+    /// (<see cref="StoredRequest.Reminded"/>) and takes <paramref name="reopened"/> as its reopen time
+    /// (<see cref="StoredRequest.Reopened"/>; null on a participant's copy).</summary>
     private static StoredRequest With(
         StoredRequest stored, RequestRecord record, long revision, IReadOnlyList<ParticipantId> answered,
-        string? ownVerdict, CommentKey? newKey = null)
+        string? ownVerdict, CommentKey? newKey = null, DateTimeOffset? reopened = null)
     {
         return new StoredRequest
         {
@@ -1235,6 +1241,7 @@ internal sealed class VerdictApp : IDisposable
             OwnVerdict = ownVerdict,
             Deliveries = stored.Deliveries,
             Reminded = record.Round > stored.Record.Round ? null : stored.Reminded,
+            Reopened = record.Round > stored.Record.Round ? reopened : stored.Reopened,
         };
     }
 
@@ -1250,6 +1257,7 @@ internal sealed class VerdictApp : IDisposable
             OwnVerdict = stored.OwnVerdict,
             Deliveries = stored.Deliveries,
             Reminded = reminded,
+            Reopened = stored.Reopened,
         };
     }
 
@@ -1285,6 +1293,7 @@ internal sealed class VerdictApp : IDisposable
             OwnVerdict = null,
             Deliveries = [],
             Reminded = null,
+            Reopened = null,
         };
         CommitOrThrow([.. requests, added], []);
         return null;
@@ -1382,8 +1391,8 @@ internal sealed class VerdictApp : IDisposable
         return null;
     }
 
-    /// <summary>A reminder from the asker of a known open request in which this instance decides, taken once: it
-    /// only stores when it came (<see cref="StoredRequest.Reminded"/>).</summary>
+    /// <summary>A reminder from the asker of a known open request in which this instance decides and has sent no
+    /// verdict, taken once: it only stores when it came (<see cref="StoredRequest.Reminded"/>).</summary>
     private string? ReceiveReminder(ParticipantId sender, byte[] payload)
     {
         ReminderPayload reminder = ReminderMessages.Read(payload);
@@ -1401,6 +1410,11 @@ internal sealed class VerdictApp : IDisposable
         if (stored.Record.Status != RequestStatus.Open)
         {
             return ReminderNotOpen;
+        }
+
+        if (stored.OwnVerdict is not null)
+        {
+            return ReminderAfterVerdict;
         }
 
         if (stored.Reminded is not null)
@@ -1481,7 +1495,8 @@ internal sealed class VerdictApp : IDisposable
 
     /// <summary>The asker's change of one of its requests: the next revision, stored, plus an update to every
     /// participant other than this instance.</summary>
-    private string? CommitChange(StoredRequest stored, DecisionRequest request, CommentKey? newKey)
+    private string? CommitChange(
+        StoredRequest stored, DecisionRequest request, CommentKey? newKey, DateTimeOffset? reopened = null)
     {
         long revision = stored.Revision + 1;
         byte[] payload = UpdateMessages.Payload(request, revision);
@@ -1498,7 +1513,8 @@ internal sealed class VerdictApp : IDisposable
             items.Add(item);
         }
 
-        StoredRequest next = With(stored, request.ToRecord(), revision, stored.Answered, stored.OwnVerdict, newKey);
+        StoredRequest next = With(
+            stored, request.ToRecord(), revision, stored.Answered, stored.OwnVerdict, newKey, reopened);
         return Commit(Replace(stored, next), items);
     }
 
@@ -1833,10 +1849,16 @@ internal sealed class VerdictApp : IDisposable
         return request.Deadline is { } deadline && now >= DeadlineSchedule.ReminderAt(RoundStart(stored), deadline);
     }
 
-    /// <summary>When the current round began: the request's send time, or the decision of the last past round (a
-    /// reopened request's new round starts from there).</summary>
+    /// <summary>When the current round began: the stored reopen time (<see cref="StoredRequest.Reopened"/>), else
+    /// the request's send time, or the decision of the last past round (a request reopened in a file saved before
+    /// version 5 has no reopen time, so its new round starts from there).</summary>
     private static DateTimeOffset RoundStart(StoredRequest stored)
     {
+        if (stored.Reopened is DateTimeOffset reopened)
+        {
+            return reopened;
+        }
+
         IReadOnlyList<DecisionRound> past = stored.Record.PastRounds;
         return past.Count == 0 || past[^1].DecidedAt < stored.At ? stored.At : past[^1].DecidedAt;
     }
