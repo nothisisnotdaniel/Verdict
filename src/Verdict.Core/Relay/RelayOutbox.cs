@@ -47,7 +47,14 @@ public sealed class RelayOutbox
     }
 
     /// <summary>Tries every item whose attempt is due; one run at a time.</summary>
-    public async Task SendDueAsync(CancellationToken cancel)
+    public Task SendDueAsync(CancellationToken cancel)
+    {
+        return SendDueAsync(() => { }, cancel);
+    }
+
+    /// <summary><see cref="SendDueAsync(CancellationToken)"/> that calls <paramref name="delivered"/> once for each
+    /// item the relay took (the poller counts them as contact with the relay).</summary>
+    internal async Task SendDueAsync(Action delivered, CancellationToken cancel)
     {
         await sending.WaitAsync(cancel);
         try
@@ -72,6 +79,10 @@ public sealed class RelayOutbox
                 }
 
                 store.Update(item);
+                if (item.State == OutboxState.Delivered)
+                {
+                    delivered();
+                }
             }
         }
         finally

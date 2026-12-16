@@ -1,0 +1,111 @@
+@* Whether the app reaches its relay: a dot, a fixed label and a sub-line in the sidebar footer, or one line next to
+   the Relay URL on Settings (docs/desktop.md, "Relay state"). Only fixed texts and the host of the own relay URL. *@
+@inherits LiveComponent
+
+@if (Inline)
+{
+    <p class="relay-inline-status" role="status">
+        <span class="conn-dot @DotClass" aria-hidden="true"></span>
+        <span class="relay-label">@InlineText(state, host, lastContact, App.Time.GetUtcNow())</span>
+    </p>
+}
+else if (state == RelayState.NotSet)
+{
+    <button class="relay-status relay-missing" @onclick="OnOpenSettings">
+        <span class="relay-status-line">
+            <span class="conn-dot @DotClass" aria-hidden="true"></span>
+            <span class="relay-label">@NotSetSidebar</span>
+        </span>
+    </button>
+}
+else
+{
+    <div class="relay-status">
+        <div class="relay-status-line">
+            <span class="conn-dot @DotClass" aria-hidden="true"></span>
+            <span class="relay-label">@Label(state)</span>
+        </div>
+        <div class="relay-sub-line">@SubLine(state, host, lastContact, App.Time.GetUtcNow())</div>
+    </div>
+}
+
+@code {
+    public const string NotSetSidebar = "No relay — set one in Settings";
+    public const string NotSetInline = "No relay — enter a URL above";
+    public const string CheckingLabel = "Connecting to relay…";
+    public const string ConnectedLabel = "Relay connected";
+    public const string OfflineLabel = "Relay offline · retrying";
+    public const string NoContact = "No contact since start";
+    public const string JustNow = "Last contact just now";
+
+    private RelayState state;
+    private string host = "";
+    private DateTimeOffset? lastContact;
+
+    /// <summary>The one-line form for Settings.</summary>
+    [Parameter]
+    public bool Inline { get; set; }
+
+    /// <summary>Called when the sidebar's "No relay" button is clicked.</summary>
+    [Parameter]
+    public EventCallback OnOpenSettings { get; set; }
+
+    private string DotClass => state switch
+    {
+        RelayState.Connected => "conn-dot-connected",
+        RelayState.Offline => "conn-dot-offline",
+        RelayState.Checking => "conn-dot-checking",
+        _ => "conn-dot-missing",
+    };
+
+    /// <summary>The fixed label of a state with a relay URL.</summary>
+    internal static string Label(RelayState state)
+    {
+        return state switch
+        {
+            RelayState.Connected => ConnectedLabel,
+            RelayState.Offline => OfflineLabel,
+            RelayState.Checking => CheckingLabel,
+            _ => NotSetSidebar,
+        };
+    }
+
+    /// <summary>The sidebar's sub-line: the host, or for Offline the time since the last contact.</summary>
+    internal static string SubLine(RelayState state, string host, DateTimeOffset? lastContact, DateTimeOffset now)
+    {
+        return state == RelayState.Offline ? Contact(lastContact, now) : host;
+    }
+
+    /// <summary>The Settings line.</summary>
+    internal static string InlineText(RelayState state, string host, DateTimeOffset? lastContact, DateTimeOffset now)
+    {
+        return state switch
+        {
+            RelayState.NotSet => NotSetInline,
+            RelayState.Offline => OfflineLabel + " (" + Contact(lastContact, now) + ")",
+            _ => Label(state) + " · " + host,
+        };
+    }
+
+    /// <summary>"Last contact N min ago": whole minutes, rounded down; under one minute "just now"; none since start
+    /// "No contact since start".</summary>
+    internal static string Contact(DateTimeOffset? lastContact, DateTimeOffset now)
+    {
+        if (lastContact is null)
+        {
+            return NoContact;
+        }
+
+        long minutes = (long)Math.Floor((now - lastContact.Value).TotalMinutes);
+        return minutes < 1
+            ? JustNow
+            : "Last contact " + minutes.ToString(CultureInfo.InvariantCulture) + " min ago";
+    }
+
+    protected override void Refresh()
+    {
+        state = App.RelayState;
+        host = SafeText.OneLine(App.RelayHost);
+        lastContact = App.LastContact;
+    }
+}

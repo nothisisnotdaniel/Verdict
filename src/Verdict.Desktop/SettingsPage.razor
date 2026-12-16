@@ -1,12 +1,13 @@
-@* The own name and the relay URL, the count of dropped inbound blobs with the last fixed reason, the count of
-   refused intake files with the last fixed reason, and the update settings with the version and the last update
-   outcome (docs/desktop.md, docs/intake.md, docs/update.md). *@
+@* The own name and the relay URL with the relay state, the count of dropped inbound blobs with the last fixed
+   reason, the count of refused intake files with the last fixed reason, and the update settings with the version and
+   the last update outcome (docs/desktop.md, docs/intake.md, docs/update.md). *@
 @using Verdict.Identity
 @inherits LiveComponent
 
 <h1>Settings</h1>
 <label>Name <input class="name" @bind="name" /></label>
 <label>Relay URL <input class="relay" placeholder="https://" @bind="relayUrl" /></label>
+<RelayStatus Inline="true" />
 <button class="save" @onclick="Save">Save</button>
 @if (message is not null)
 {
