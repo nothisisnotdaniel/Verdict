@@ -140,6 +140,7 @@ internal sealed class Network : IDisposable
             InboundOpenPerAsker = caps?.OpenPerAsker ?? defaults.InboundOpenPerAsker,
             InboundOpenTotal = caps?.OpenTotal ?? defaults.InboundOpenTotal,
             InboundStoreBytes = caps?.StoreBytes ?? defaults.InboundStoreBytes,
+            InboundBytesPerAsker = caps?.BytesPerAsker ?? defaults.InboundBytesPerAsker,
         });
         apps.Add(app);
         Assert.Null(app.SaveSettings(name, RelayUrl.AbsoluteUri));
@@ -206,7 +207,7 @@ internal sealed class Network : IDisposable
     }
 }
 
-/// <summary>Inbound caps for <see cref="Network.Open"/> (job 725); null keeps the app's default.</summary>
+/// <summary>Inbound caps for <see cref="Network.Open"/> (jobs 725 and 738); null keeps the app's default.</summary>
 internal sealed class InboundCaps
 {
     public int? OpenPerAsker { get; init; }
@@ -214,6 +215,9 @@ internal sealed class InboundCaps
     public int? OpenTotal { get; init; }
 
     public long? StoreBytes { get; init; }
+
+    /// <summary>Job 738: the share of <c>requests.json</c> one asker's requests may take.</summary>
+    public long? BytesPerAsker { get; init; }
 }
 
 /// <summary>Three instances: A asks, B decides, C is consulted (consult, then owner), all on one relay.</summary>

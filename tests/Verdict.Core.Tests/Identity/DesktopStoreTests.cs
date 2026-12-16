@@ -75,6 +75,45 @@ public sealed class DesktopStoreTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 
+    // Job 738 AC-1: the measure of an entry is exactly the bytes Save writes for it: the file of two entries is the
+    // fixed wrapper, the two measured entries and one comma, and each entry's bytes sit where the measure says.
+    [Fact]
+    public void EntryBytes_EqualsSavedEntryBytes()
+    {
+        Write(RequestStore.FileName);
+        string path = Path.Combine(temp.Path, RequestStore.FileName);
+        RequestStore store = new(temp.Path);
+        StoredRequest first = Assert.Single(store.Load());
+        StoredRequest second = new()
+        {
+            Record = first.Record,
+            At = first.At,
+            Revision = 12345,
+            CommentIds = [],
+            Answered = [Requests.Ann],
+            OwnVerdict = "o1 \u00fc \"quoted\" <tag>",
+            Deliveries = [],
+            Reminded = Requests.Start,
+            Reopened = null,
+        };
+
+        store.Save([first, second]);
+
+        byte[] written = File.ReadAllBytes(path);
+        byte[] prefix = Encoding.UTF8.GetBytes("{\"version\":5,\"requests\":[");
+        byte[] suffix = Encoding.UTF8.GetBytes("]}");
+        long firstBytes = RequestStore.EntryBytes(first);
+        long secondBytes = RequestStore.EntryBytes(second);
+        Assert.NotEqual(firstBytes, secondBytes);
+        Assert.Equal(prefix.Length + firstBytes + 1 + secondBytes + suffix.Length, written.Length);
+        Assert.Equal(prefix, written[..prefix.Length]);
+        Assert.Equal((byte)'{', written[prefix.Length]);
+        Assert.Equal((byte)'}', written[prefix.Length + (int)firstBytes - 1]);
+        Assert.Equal((byte)',', written[prefix.Length + (int)firstBytes]);
+        Assert.Equal((byte)'{', written[prefix.Length + (int)firstBytes + 1]);
+        Assert.Equal(suffix, written[^suffix.Length..]);
+    }
+
     [UnixTheory]
     [MemberData(nameof(Stores))]
     [UnsupportedOSPlatform("windows")]

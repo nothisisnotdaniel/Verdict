@@ -132,7 +132,7 @@ verdict already held, dropped the same way without counting (see `verdict` above
 start) and the last fixed reason ("The update is not newer than the one held.", "The message kind is not known.",
 the envelope's own texts, ...). Only a failed save leaves a blob on the relay for the next poll.
 
-Peers cannot fill the request store (job 725). `VerdictAppOptions` sets three limits; the counts use the asker of the
+Peers cannot fill the request store (jobs 725 and 738). `VerdictAppOptions` sets four limits; the counts use the asker of the
 verified envelope, never a payload field:
 
 - `InboundOpenPerAsker` (default 50): a new `request` from an asker who already has that many stored requests with
@@ -143,7 +143,18 @@ verified envelope, never a payload field:
 - `InboundStoreBytes` (default 48 MiB): every change `Receive` takes (`request`, `update`, `comment`, `verdict`,
   `reminder`) is saved only while `requests.json` stays within it; a larger one is dropped with "The request file has
   no room for received messages." and the file is left byte-for-byte as it was. The rest of the 64 MiB file cap stays
-  free for the user's own Send, Comment and Verdict, which save up to 64 MiB.
+  free for the user's own Send, Comment and Verdict, which save up to 64 MiB;
+- `InboundBytesPerAsker` (default 8 MiB, job 738): an asker's share is the saved bytes of every stored request that
+  asker proposed, open or closed, each entry measured exactly as `requests.json` writes it
+  (`RequestStore.EntryBytes`). A new `request` that would make the share larger than the limit is dropped with "The
+  proposer has no room left here for more requests."; so is an `update` or `reminder` that would make the share
+  larger than the limit and larger than it was. Closing a request does not free its share (only a later archive job
+  will). An update that does not grow the share is taken even over the limit, and an update that closes an open
+  request (decided, undecided or withdrawn, same round) is never refused by the share, so a peer at its share can
+  still close its requests; it can push the share over the limit by at most one closing update per open request,
+  and reopening is checked again. Requests this instance proposed never count, and `comment` and `verdict` (which
+  change only those) are not checked against the share. The open caps are checked first; the share is checked
+  before the byte budget, so when both would be exceeded the text is the share's.
 
 These drops behave like every other: deleted from the relay, counted, the last reason shown in Settings. An update
 that reopens a request is not checked against the open caps (only against the byte budget).
