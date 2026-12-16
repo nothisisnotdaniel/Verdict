@@ -117,7 +117,9 @@ repository.
    on it ("The ADR repository is not on the configured branch."). Each is `RetryLater`.
 3. The folder, and every folder between it and the repository, must not be a symbolic link or junction ("The ADR
    folder or a folder above it in the repository is a symbolic link.", `RetryLater`): the repository's content comes
-   from others, and a link could lead the ADR outside it. Then the folder is created.
+   from others, and a link could lead the ADR outside it. Then the folder is created. The check and the later
+   write are separate steps, so a link made in between is not caught: acceptable for the user's own local
+   repository, where only local processes can do that.
 4. The request's ADR is a regular `NNNN-*.md` file (not a link, at most 1 MB) whose front matter, in its first 8 KB,
    has `verdict-request: <id>`; it keeps its number. Any other entry is skipped unread. Such a file is trusted: anyone
    who can commit to the repository can plant one and the request then counts as published. Otherwise a new file is
