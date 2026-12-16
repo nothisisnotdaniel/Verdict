@@ -133,6 +133,12 @@ internal sealed class RequestView
     /// <summary>True when this instance asked the request, it is open and escalated: the asker decides.</summary>
     public required bool CanDecideAsAsker { get; init; }
 
+    /// <summary>The Context note the request was pushed from (untrusted text), or null.</summary>
+    public required string? ContextNote { get; init; }
+
+    /// <summary>The key of the <c>?d</c> question in that note, or null.</summary>
+    public required string? ContextKey { get; init; }
+
     /// <summary>The request's decision round (1 until it is reopened).</summary>
     public required int Round { get; init; }
 
@@ -157,6 +163,10 @@ internal sealed class PastRoundView
 /// <summary>What the Ask page sends: the form's fields as typed.</summary>
 internal sealed class AskDraft
 {
+    /// <summary>The key of the stored draft (a question pushed from Context) this form completes, or null for a new
+    /// request.</summary>
+    public string? DraftKey { get; set; }
+
     public string Question { get; set; } = "";
 
     public string Context { get; set; } = "";
@@ -183,6 +193,46 @@ internal sealed class AskDraft
     /// <summary>The round of <see cref="Supersedes"/> that was chosen; <see cref="VerdictApp.Send"/> refuses when
     /// that request is no longer decided in this round.</summary>
     public int SupersedesRound { get; set; }
+
+    /// <summary>The Ask form filled from a stored draft: its question, context, options (pros and cons one per line;
+    /// at least two rows, blank ones added), recommendation, people, rule and deadline. The texts are pushed, so
+    /// untrusted: they come cleaned (<see cref="SafeText"/>), and the form sends what it shows.</summary>
+    public static AskDraft From(RequestView draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        AskDraft form = new()
+        {
+            DraftKey = draft.Key,
+            Question = SafeText.Clean(draft.Question),
+            Context = SafeText.Clean(draft.Context),
+            Rule = draft.Rule,
+            Deadline = draft.Deadline,
+        };
+        form.Options.Clear();
+        foreach (OptionView option in draft.Options)
+        {
+            form.Options.Add(new OptionDraft
+            {
+                Title = SafeText.OneLine(option.Title),
+                Pros = string.Join("\n", option.Pros.Select(SafeText.OneLine)),
+                Cons = string.Join("\n", option.Cons.Select(SafeText.OneLine)),
+            });
+        }
+
+        while (form.Options.Count < 2)
+        {
+            form.Options.Add(new OptionDraft());
+        }
+
+        int recommended = draft.Options.ToList().FindIndex(option => option.Recommended);
+        form.Recommended = recommended >= 0 ? recommended : null;
+        foreach (ParticipantView participant in draft.Participants)
+        {
+            (participant.Role == "Decider" ? form.Deciders : form.Consulted).Add(participant.Id);
+        }
+
+        return form;
+    }
 }
 
 /// <summary>One option on the Ask page; pros and cons one per line.</summary>

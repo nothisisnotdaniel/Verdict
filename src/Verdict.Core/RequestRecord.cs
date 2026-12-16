@@ -53,4 +53,8 @@ public sealed class RequestRecord
 
     /// <summary>The earlier decision this request supersedes, or null.</summary>
     public DecisionRef? Supersedes { get; init; }
+
+    /// <summary>The Context note and <c>?d</c> question the request came from, or null. Kept on this instance only:
+    /// the <c>request</c> message to peers does not carry it.</summary>
+    public ContextSource? ContextSource { get; init; }
 }

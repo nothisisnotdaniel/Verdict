@@ -230,3 +230,117 @@ internal sealed class Trio : IDisposable
         Net.Dispose();
     }
 }
+
+/// <summary>An HTTP handler that counts every request and answers 500: an instance without a relay must not call
+/// it.</summary>
+internal sealed class CountingHandler : HttpMessageHandler
+{
+    private int calls;
+
+    public int Calls => Volatile.Read(ref calls);
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    {
+        Interlocked.Increment(ref calls);
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError));
+    }
+}
+
+/// <summary>One instance on its own temp data folder without a relay URL, on the fake clock at
+/// <see cref="Network.Start"/>, and the intake folder Context writes to (job 711).</summary>
+internal sealed class Solo : IDisposable
+{
+    public const UnixFileMode OwnerFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    public const UnixFileMode OwnerFolder = OwnerFile | UnixFileMode.UserExecute;
+
+    private readonly TempFolder root = new();
+    private readonly List<VerdictApp> apps = [];
+    private readonly List<HttpClient> clients = [];
+
+    public Solo()
+    {
+        Clock = new FakeTimeProvider(Network.Start);
+        Clock.SetLocalTimeZone(TimeZoneInfo.Utc);
+        Folder = Path.Combine(root.Path, "data");
+        App = Open();
+    }
+
+    public FakeTimeProvider Clock { get; }
+
+    public CountingHandler Handler { get; } = new();
+
+    public string Folder { get; }
+
+    public string IntakePath => Path.Combine(Folder, "intake");
+
+    public VerdictApp App { get; private set; }
+
+    /// <summary>A new instance on the same data folder (the old one is disposed).</summary>
+    public VerdictApp Reopen()
+    {
+        App.Dispose();
+        App = Open();
+        return App;
+    }
+
+    /// <summary>Creates the intake folder owner-only (0700 on macOS and Linux) when it is missing.</summary>
+    public void EnsureIntake()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(IntakePath);
+        }
+        else
+        {
+            Directory.CreateDirectory(IntakePath, OwnerFolder);
+        }
+    }
+
+    /// <summary>Writes <paramref name="bytes"/> to <c>intake/&lt;name&gt;</c>, owner-only (0600 on macOS and Linux)
+    /// as Context writes it.</summary>
+    public string Drop(string name, byte[] bytes)
+    {
+        EnsureIntake();
+        string path = Path.Combine(IntakePath, name);
+        File.WriteAllBytes(path, bytes);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, OwnerFile);
+        }
+
+        return path;
+    }
+
+    public void Dispose()
+    {
+        foreach (VerdictApp app in apps)
+        {
+            app.Dispose();
+        }
+
+        foreach (HttpClient client in clients)
+        {
+            client.Dispose();
+        }
+
+        root.Dispose();
+    }
+
+    private VerdictApp Open()
+    {
+        HttpClient http = new(Handler, disposeHandler: false);
+        clients.Add(http);
+        VerdictApp app = new(new VerdictAppOptions
+        {
+            Folder = Folder,
+            Time = Clock,
+            Random = new FixedRandomSource((byte)(7 + apps.Count)),
+            Nonces = new FakeNonceSource(),
+            Curve = Instances.Curve,
+            Http = http,
+        });
+        apps.Add(app);
+        return app;
+    }
+}

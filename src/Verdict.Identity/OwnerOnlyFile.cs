@@ -17,6 +17,8 @@ internal static class OwnerOnlyFile
 
     private const string DataFolder = "The data folder";
 
+    private const string AnyFolder = "The folder";
+
     /// <param name="what">"A key file" or "The peer file": the start of each fixed message.</param>
     /// <param name="sizeMessage">The message for a size outside <paramref name="minBytes"/> to
     /// <paramref name="maxBytes"/>.</param>
@@ -81,15 +83,7 @@ internal static class OwnerOnlyFile
         SafeFileHandle? opened = OpenChecked(folder, DataFolder, platform);
         if (opened is null)
         {
-            if (OperatingSystem.IsWindows())
-            {
-                Directory.CreateDirectory(folder);
-            }
-            else
-            {
-                Directory.CreateDirectory(folder, OwnerFolder);
-            }
-
+            CreateOwnerOnlyFolder(folder);
             opened = OpenChecked(folder, DataFolder, platform)
                 ?? throw new IdentityException("The data folder could not be opened.");
         }
@@ -114,6 +108,50 @@ internal static class OwnerOnlyFile
         if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(handle) & GroupOrOther) != 0)
         {
             File.SetUnixFileMode(handle, OwnerFolder);
+        }
+    }
+
+    /// <summary>Opens <paramref name="folder"/> and refuses (with a fixed <see cref="IdentityException"/>, "The folder
+    /// is a link.", ...) a missing folder, a link, anything but a folder, (macOS and Linux) a folder owned
+    /// by another uid than <paramref name="owner"/> and one that grants group or others access. Unlike
+    /// <see cref="PrepareFolder"/> it never creates the folder or changes its mode.</summary>
+    public static void CheckFolder(string folder, uint? owner, NativePlatform platform)
+    {
+        using SafeFileHandle handle = OpenChecked(folder, AnyFolder, platform)
+            ?? throw new IdentityException(AnyFolder + " is missing.");
+        NativeFileFacts facts = Describe(handle, AnyFolder, platform);
+        if (facts.Kind == NativeFileKind.Link)
+        {
+            throw new IdentityException(AnyFolder + " is a link.");
+        }
+
+        if (facts.Kind != NativeFileKind.Folder)
+        {
+            throw new IdentityException(AnyFolder + " is not a folder.");
+        }
+
+        if (owner is not null && facts.Owner != owner)
+        {
+            throw new IdentityException(AnyFolder + " is owned by another user.");
+        }
+
+        if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(handle) & GroupOrOther) != 0)
+        {
+            throw new IdentityException(AnyFolder + " grants access to group or others.");
+        }
+    }
+
+    /// <summary>Creates <paramref name="folder"/> owner-only (0700 on macOS and Linux) when nothing is there; the
+    /// folder above it must exist.</summary>
+    public static void CreateOwnerOnlyFolder(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(folder);
+        }
+        else
+        {
+            Directory.CreateDirectory(folder, OwnerFolder);
         }
     }
 

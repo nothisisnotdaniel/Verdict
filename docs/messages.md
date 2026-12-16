@@ -43,10 +43,11 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
 `DecisionRequest.FromRecord(record, time)` rebuilds the request and refuses an inconsistent record ("The request
 record is not valid.", or `Open`'s own text for an open request that would not open). `RequestRecords` writes and
 reads a record as JSON (`requests.json` uses it), with the same strict reader ("The request record is not valid.").
-A record has `escalatedAt` and `decidedByAsker`; `RequestRecords.ReadVersion1` reads the older shape without them
-(null and false), for `requests.json` version 1. Since job 709 a record ends with `"round"`, `"pastRounds":[{"round",
-"decidedOption","decidedAt","verdicts":[{"decider","option","at","reason"}]}]` and `"supersedes"` (`{"id","round"}` or
-null); `RequestRecords.ReadVersion2` reads the shape before them (round 1, no past rounds, null), for `requests.json`
-version 2, and `ReadVersion1` reads version 1 the same way. A round below 1, a past round below 1 or with a blank
-option, and a bad `supersedes` are refused. `StrictJson` allows a depth of 10 (a past round's verdict is 8 deep in
-`requests.json`).
+A record has `escalatedAt`, `decidedByAsker` and `contextSource` (`{"note","question"}` or null, strict like the
+rest). Since job 709 a record ends with `"round"`, `"pastRounds":[{"round","decidedOption","decidedAt",
+"verdicts":[{"decider","optionId","at","reason"}]}]` and `"supersedes"` (`{"id","round"}` or null).
+`RequestRecords.ReadVersion3` reads the shape before the rounds (round 1, no past rounds, null), for `requests.json`
+version 3; `ReadVersion2` also without `contextSource` (no source), for version 2; `ReadVersion1` also without
+`escalatedAt` and `decidedByAsker` (null and false), for version 1. A round below 1, a past round below 1 or with a
+blank option, and a bad `supersedes` are refused. `StrictJson` allows a depth of 10 (a past round's verdict is 8 deep
+in `requests.json`). The source stays in the record: the `request` payload to peers has no source field.

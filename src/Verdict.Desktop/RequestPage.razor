@@ -18,6 +18,11 @@ else
         {
             <p class="round">Round @view.Round</p>
         }
+        @if (view.ContextNote is not null)
+        {
+            string from = $"From Context: {SafeText.OneLine(view.ContextNote)} (?d {SafeText.OneLine(view.ContextKey ?? "")})";
+            <p class="from-context line" title="@from">@from</p>
+        }
         <p class="status">@Shown.Status(view)</p>
         <p class="rule">@Shown.Rule(view.Rule)</p>
         @if (view.Deadline is { } due)

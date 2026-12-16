@@ -164,6 +164,7 @@ internal static class Requests
             DecidedAt = decidedAt,
             EscalatedAt = escalatedAt,
             DecidedByAsker = decidedByAsker,
+            ContextSource = record.ContextSource,
         };
     }
 

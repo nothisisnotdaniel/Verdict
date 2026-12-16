@@ -7,8 +7,10 @@ namespace Verdict.Core.Messages;
 /// the desktop keeps each request this way in <c>requests.json</c>. The reader refuses unknown, missing or duplicate
 /// properties, wrong types and unknown enum names with <see cref="IdentityException"/> ("The request record is not
 /// valid."); <see cref="DecisionRequest.FromRecord"/> then checks the content. <see cref="ReadVersion1"/> reads a
-/// record as <c>requests.json</c> version 1 wrote it (without <c>escalatedAt</c> and <c>decidedByAsker</c>), and
-/// <see cref="ReadVersion2"/> one as version 2 wrote it (without <c>round</c>, <c>pastRounds</c> and
+/// record as <c>requests.json</c> version 1 wrote it (without <c>escalatedAt</c>, <c>decidedByAsker</c>,
+/// <c>contextSource</c>, <c>round</c>, <c>pastRounds</c> and <c>supersedes</c>), <see cref="ReadVersion2"/> one as
+/// version 2 wrote it (without <c>contextSource</c>, <c>round</c>, <c>pastRounds</c> and <c>supersedes</c>), and
+/// <see cref="ReadVersion3"/> one as version 3 wrote it (without <c>round</c>, <c>pastRounds</c> and
 /// <c>supersedes</c>).</summary>
 public static class RequestRecords
 {
@@ -18,12 +20,14 @@ public static class RequestRecords
     [
         "id", "asker", "status", "question", "context", "options", "recommendation", "deciders", "consulted", "rule",
         "deadline", "outcome", "comments", "verdicts", "decidedOption", "decidedAt", "escalatedAt", "decidedByAsker",
-        "round", "pastRounds", "supersedes",
+        "contextSource", "round", "pastRounds", "supersedes",
     ];
 
-    private static readonly string[] Version2Names = Names[..^3];
+    private static readonly string[] Version3Names = Names[..^3];
 
-    private static readonly string[] Version1Names = Names[..^5];
+    private static readonly string[] Version2Names = Names[..^4];
+
+    private static readonly string[] Version1Names = Names[..^6];
 
     public static void Write(Utf8JsonWriter writer, RequestRecord record)
     {
@@ -48,6 +52,18 @@ public static class RequestRecords
         StrictJson.WriteTime(writer, "decidedAt", record.DecidedAt);
         StrictJson.WriteTime(writer, "escalatedAt", record.EscalatedAt);
         writer.WriteBoolean("decidedByAsker", record.DecidedByAsker);
+        if (record.ContextSource is null)
+        {
+            writer.WriteNull("contextSource");
+        }
+        else
+        {
+            writer.WriteStartObject("contextSource");
+            writer.WriteString("note", record.ContextSource.Note);
+            writer.WriteString("question", record.ContextSource.QuestionKey);
+            writer.WriteEndObject();
+        }
+
         writer.WriteNumber("round", record.Round);
         writer.WriteStartArray("pastRounds");
         foreach (DecisionRound past in record.PastRounds)
@@ -95,30 +111,38 @@ public static class RequestRecords
     /// <summary>Reads one record object (shape and types only).</summary>
     public static RequestRecord Read(JsonElement element)
     {
-        return Read(element, 3);
+        return Read(element, 4);
     }
 
-    /// <summary>Reads one record object without <c>escalatedAt</c>, <c>decidedByAsker</c>, <c>round</c>,
-    /// <c>pastRounds</c> and <c>supersedes</c> (as <c>requests.json</c> version 1 wrote it): not escalated, not
-    /// decided by the asker, round 1, no past rounds, superseding nothing.</summary>
+    /// <summary>Reads one record object without <c>escalatedAt</c>, <c>decidedByAsker</c>, <c>contextSource</c>,
+    /// <c>round</c>, <c>pastRounds</c> and <c>supersedes</c> (as <c>requests.json</c> version 1 wrote it): not
+    /// escalated, not decided by the asker, no source, round 1, no past rounds, superseding nothing.</summary>
     public static RequestRecord ReadVersion1(JsonElement element)
     {
         return Read(element, 1);
     }
 
-    /// <summary>Reads one record object without <c>round</c>, <c>pastRounds</c> and <c>supersedes</c> (as
-    /// <c>requests.json</c> version 2 wrote it): round 1, no past rounds, superseding nothing.</summary>
+    /// <summary>Reads one record object without <c>contextSource</c>, <c>round</c>, <c>pastRounds</c> and
+    /// <c>supersedes</c> (as <c>requests.json</c> version 2 wrote it): no source, round 1, no past rounds,
+    /// superseding nothing.</summary>
     public static RequestRecord ReadVersion2(JsonElement element)
     {
         return Read(element, 2);
     }
 
+    /// <summary>Reads one record object without <c>round</c>, <c>pastRounds</c> and <c>supersedes</c> (as
+    /// <c>requests.json</c> version 3 wrote it): round 1, no past rounds, superseding nothing.</summary>
+    public static RequestRecord ReadVersion3(JsonElement element)
+    {
+        return Read(element, 3);
+    }
+
     private static RequestRecord Read(JsonElement element, int version)
     {
         StrictJson json = StrictJson.Object(
-            element, Error, version switch { 1 => Version1Names, 2 => Version2Names, _ => Names });
+            element, Error, version switch { 1 => Version1Names, 2 => Version2Names, 3 => Version3Names, _ => Names });
         List<DecisionRound> pastRounds = [];
-        if (version >= 3)
+        if (version >= 4)
         {
             foreach (JsonElement item in json.Array("pastRounds"))
             {
@@ -134,7 +158,7 @@ public static class RequestRecords
             }
         }
 
-        int round = version >= 3 ? json.Int("round") : 1;
+        int round = version >= 4 ? json.Int("round") : 1;
         if (round < 1)
         {
             throw new IdentityException(Error);
@@ -160,10 +184,29 @@ public static class RequestRecords
             DecidedAt = json.TimeOrNull("decidedAt"),
             EscalatedAt = version == 1 ? null : json.TimeOrNull("escalatedAt"),
             DecidedByAsker = version > 1 && json.Bool("decidedByAsker"),
+            ContextSource = version < 3 ? null : ReadSource(json.Value("contextSource")),
             Round = round,
             PastRounds = pastRounds,
-            Supersedes = version >= 3 ? ReadRef(json, "supersedes", Error) : null,
+            Supersedes = version >= 4 ? ReadRef(json, "supersedes", Error) : null,
         };
+    }
+
+    private static ContextSource? ReadSource(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        StrictJson source = StrictJson.Object(element, Error, "note", "question");
+        try
+        {
+            return new ContextSource(source.String("note"), source.String("question"));
+        }
+        catch (ArgumentException)
+        {
+            throw new IdentityException(Error);
+        }
     }
 
     /// <summary>Reads a decision ref <c>{"id","round"}</c> (a request id and a round of 1 or more), or null.</summary>
