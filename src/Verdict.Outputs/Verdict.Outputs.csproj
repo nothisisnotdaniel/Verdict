@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The output channels that touch files and processes (Verdict.Core may not): the ADR-in-git channel, the
+       config file and the JSON queue store. References Core only; no packages. -->
+  <PropertyGroup>
+    <RootNamespace>Verdict.Outputs</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Verdict.Core\Verdict.Core.csproj" />
+  </ItemGroup>
+
+</Project>

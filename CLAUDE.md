@@ -25,6 +25,9 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   - `src/Verdict.Identity/`: the instance's keys and peers on disk (`KeyStore`, `PeerStore`, `InstanceKeys`) and
     `BouncyCurve25519`, Core's `ICurve25519` on BouncyCastle (the one crypto package outside the relay). See
     docs/identity.md.
+  - `src/Verdict.Outputs/`: the output channels that touch files and processes (the ADR-in-git channel, the
+    config file, the JSON queue store); references Core only, no packages. The interface and queue are in
+    `src/Verdict.Core/Outputs/`. See docs/outputs.md.
   - `src/Verdict.Relay/`: the self-hosted mailbox relay (ASP.NET minimal API, SQLite, BouncyCastle Ed25519 in
     `Ed25519Verifier` only). `public partial class Program` for `WebApplicationFactory`. See docs/relay.md.
   - `src/Verdict.Desktop/`: the desktop entry point (a placeholder `Main` returning 0 until #5).
@@ -64,6 +67,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   install and setups.
 - [Identity](docs/identity.md): instance keys on disk, peer cards and the peer book, the sealed and signed envelope,
   refusals, signed verdicts.
+- [Outputs](docs/outputs.md): output channels: the queue and retries, the config file, the ADR layout, numbering and
+  git behaviour.
 - [CI](docs/ci.md): the GitHub Actions workflow `ci.yml`: triggers, steps, limits and pinned actions.
 - [Release](docs/release.md): the `Release` workflow: develop prereleases and releases with desktop and relay builds,
   version, re-run and prune rules, pinned actions, attestations, unsigned macOS builds.
