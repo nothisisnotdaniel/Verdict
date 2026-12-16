@@ -54,6 +54,8 @@ Each archive holds one top folder named like the archive (tarballs keep the rela
 Everything is built with `-p:Version=<v>`; the relay with
 `-p:PublishProfileFullPath=$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml` (single-file, self-contained, see
 [relay.md](relay.md)). The desktop app is still the #5 placeholder and ships as its publish output.
+`PublishProfileTests` loads every `deploy/**/*.pubxml` as XML, so a malformed profile (for example `--` inside an
+XML comment, MSB4024) fails the test suite rather than the release build.
 
 Each build job first restores `src/Verdict.Desktop` and `src/Verdict.Relay` (only the relay on Linux) with
 `--locked-mode --force`, then publishes with `--no-restore`. `<RuntimeIdentifiers>` in `Verdict.Desktop.csproj`
