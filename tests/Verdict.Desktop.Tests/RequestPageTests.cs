@@ -184,7 +184,8 @@ public sealed class RequestPageTests : IDisposable
         await Network.PollAsync(trio.B, trio.A, trio.B);
         atB.WaitForAssertion(() => Assert.Equal("Decided: Postgres", atB.Find("p.status").TextContent), Wait.Limit);
         Assert.Empty(atB.FindAll("button.resend-verdict"));
-        Assert.Equal(1, trio.A.RefusedCount);
+        // Job 729: the second, identical copy reaches A after the first decided the request; it is dropped quietly.
+        Assert.Equal(0, trio.A.RefusedCount);
     }
 
     // AC-6: A's Sent page shows per participant the role, delivery state, comment count and the decider's answer;

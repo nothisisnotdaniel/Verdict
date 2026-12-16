@@ -17,8 +17,9 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
   the asker the envelope's sender. The model checks it as `Open` would (`DecisionRequest.FromRecord`).
 - `comment`: the `commentId` is 16 random bytes, base64url; the asker takes each (author, commentId) once. The asker
   stamps the comment with its own clock.
-- `verdict`: no id or counter, so the asker takes one verdict per decider and drops every later one (a replay or
-  a changed verdict alike, see [desktop.md](desktop.md)).
+- `verdict`: no id or counter, so the asker takes one verdict per decider and drops every later one. An identical
+  repeat (same decider, round and option, a "Send again" or a replay) is dropped without counting; a changed one
+  (another option) is counted as refused (see [desktop.md](desktop.md)).
 - `update`: the revision starts at 1 and rises with every change the asker makes; a participant keeps only an
   update above the revision it holds. `answered` lists the deciders who gave a verdict, never their options; the
   status `Draft` and a revision below 1 are refused. `UpdatePayload.ApplyTo` replaces the copy's status, comments

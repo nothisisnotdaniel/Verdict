@@ -164,7 +164,8 @@ public sealed class InboundTests : IDisposable
     }
 
     // Review round 1: a verdict has no id or counter, so once a decider's verdict is taken every later verdict
-    // from that decider (a replay of it, or another option) is dropped, and the asker keeps the first.
+    // from that decider is dropped, and the asker keeps the first. Job 729 AC-1, AC-2, AC-4: an identical repeat
+    // (same option, another reason) is dropped quietly, without counting; another option is counted as refused.
     [Fact]
     public async Task Verdict_ReplayedOrChanged_Dropped()
     {
@@ -181,13 +182,51 @@ public sealed class InboundTests : IDisposable
         Assert.Equal("SQLite", Bob(key!).Answer);
         string id = trio.A.Find(key!)!.Id;
 
+        await SealAndPostAsync(
+            bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, 1, "o1", "Other reason."));
+        await ExpectQuietDropAsync(trio.A, aliceKeys, key!);
+        await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, 1, "o1", "First."));
+        await ExpectQuietDropAsync(trio.A, aliceKeys, key!);
+        Assert.Equal(0, trio.A.RefusedCount);
+        Assert.Null(trio.A.LastRefusal);
+        Assert.Equal("First.", BobsStoredReason());
+
         await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, 1, "o2", null));
         await ExpectDroppedAsync(trio.A, aliceKeys, VerdictApp.VerdictKnown, key);
-        await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, 1, "o1", "First."));
-        await ExpectDroppedAsync(trio.A, aliceKeys, VerdictApp.VerdictKnown, key);
+        Assert.Equal(1, trio.A.RefusedCount);
 
         Assert.Equal("SQLite", Bob(key!).Answer);
+        Assert.Equal("First.", BobsStoredReason());
         Assert.Equal(RequestStatus.Open, trio.A.Find(key!)!.Status);
+    }
+
+    // Job 729 AC-6: once the request is decided, an identical repeat of Bob's held verdict is still dropped quietly;
+    // a verdict payload from Bob that does not parse is refused with the reader's text and counted.
+    [Fact]
+    public async Task Verdict_RepeatAfterDecided_QuietMalformedCounted()
+    {
+        AskDraft draft = trio.Draft();
+        draft.Rule = DecisionRule.AllAgree;
+        draft.Consulted.Clear();
+        draft.Deciders.Add(trio.C.OwnId);
+        (string? key, string? error) = trio.A.Send(draft);
+        Assert.Null(error);
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        Assert.Null(trio.B.GiveVerdict(key!, "o1", null));
+        Assert.Null(trio.C.GiveVerdict(key!, "o1", null));
+        await Network.PollAsync(trio.B, trio.C, trio.A);
+        Assert.Equal(RequestStatus.Decided, trio.A.Find(key!)!.Status);
+        Assert.Equal(0, trio.A.RefusedCount);
+        string id = trio.A.Find(key!)!.Id;
+
+        await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, 1, "o1", null));
+        await ExpectQuietDropAsync(trio.A, aliceKeys, key!);
+        Assert.Equal(0, trio.A.RefusedCount);
+
+        await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, "not json"u8.ToArray());
+        await ExpectDroppedAsync(trio.A, aliceKeys, "The verdict payload is not valid.", key);
+        Assert.Equal(1, trio.A.RefusedCount);
+        Assert.Equal(RequestStatus.Decided, trio.A.Find(key!)!.Status);
     }
 
     // Job 709 AC-12: after the asker reopens a request, a verdict for the earlier round (a late or replayed one) is
@@ -225,6 +264,36 @@ public sealed class InboundTests : IDisposable
     private ParticipantView Bob(string key)
     {
         return trio.A.Find(key)!.Participants.Single(person => person.Id == trio.B.OwnId);
+    }
+
+    private string? BobsStoredReason()
+    {
+        return Stored(trio.Net.FolderOf("Alice")).Verdicts.Single(verdict => verdict.Decider.Value == trio.B.OwnId).Reason;
+    }
+
+    /// <summary>One poll of <paramref name="app"/>: the blob is deleted from the relay, the refused count and last
+    /// reason, the request file bytes and revision are unchanged, and nothing is sent.</summary>
+    private async Task ExpectQuietDropAsync(VerdictApp app, InstanceKeys keys, string key)
+    {
+        string folder = trio.Net.FolderOf(app.OwnName);
+        string requestsFile = Path.Combine(folder, RequestStore.FileName);
+        byte[] before = File.ReadAllBytes(requestsFile);
+        int sentBefore = new FileOutboxStore(folder).Items.Count;
+        int refusedBefore = app.RefusedCount;
+        string? lastBefore = app.LastRefusal;
+        long revisionBefore = app.Find(key)!.Revision;
+        RequestStatus statusBefore = app.Find(key)!.Status;
+
+        await app.PollOnceAsync(CancellationToken.None);
+
+        Assert.Equal(refusedBefore, app.RefusedCount);
+        Assert.Equal(lastBefore, app.LastRefusal);
+        Assert.Equal(before, File.ReadAllBytes(requestsFile));
+        Assert.Equal(sentBefore, new FileOutboxStore(folder).Items.Count);
+        Assert.Equal(0, app.Undelivered);
+        Assert.Equal(revisionBefore, app.Find(key)!.Revision);
+        Assert.Equal(statusBefore, app.Find(key)!.Status);
+        Assert.Empty(await trio.Net.ClientFor(keys).FetchAsync(CancellationToken.None));
     }
 
     private InstanceKeys Keys(string name)

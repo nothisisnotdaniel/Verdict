@@ -104,6 +104,10 @@ internal sealed class VerdictApp : IDisposable
     /// <summary>How long <see cref="Stop"/> waits for a deadline check in progress.</summary>
     private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(10);
 
+    // Returned by ReceiveVerdict for an identical repeat of a verdict already held: dropped without counting. Its
+    // own instance, compared by reference, so no refusal text can be mistaken for it.
+    private static readonly string QuietRepeat = new(['r', 'e', 'p', 'e', 'a', 't']);
+
     private readonly Lock gate = new();
     private readonly TimeProvider time;
     private readonly IRandomSource random;
@@ -320,7 +324,8 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>Inbound blobs dropped since start (unopenable, refused or replayed).</summary>
+    /// <summary>Inbound blobs dropped since start (unopenable, refused or replayed); an identical repeat of a verdict
+    /// already held is dropped without counting.</summary>
     public int RefusedCount
     {
         get
@@ -979,8 +984,9 @@ internal sealed class VerdictApp : IDisposable
     /// replays a known one is dropped: it changes nothing, is never answered, counts in <see cref="RefusedCount"/>
     /// and returns true, so the poller deletes it. So is a new request over the open caps (<see cref="AskerFull"/>,
     /// <see cref="InboxFull"/>) and any change that would make the request file larger than the inbound byte budget
-    /// (<see cref="StoreFull"/>, nothing written). False only when a change could not be saved (it stays on the
-    /// relay).</summary>
+    /// (<see cref="StoreFull"/>, nothing written). The one exception is an identical repeat of a verdict already
+    /// held (same decider, current round, same option, any reason): it is dropped the same way but not counted.
+    /// False only when a change could not be saved (it stays on the relay).</summary>
     public bool Receive(RelayMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -1017,6 +1023,11 @@ internal sealed class VerdictApp : IDisposable
             catch (StoreException)
             {
                 return false;
+            }
+
+            if (ReferenceEquals(refusal, QuietRepeat))
+            {
+                return true;
             }
 
             if (refusal is not null)
@@ -1428,10 +1439,15 @@ internal sealed class VerdictApp : IDisposable
             return SignedVerdicts.OtherRound;
         }
 
-        // A verdict is final: the payload has no id or counter, so a relay could otherwise replay an older one.
-        if (stored.Record.Verdicts.Any(verdict => verdict.Decider == sender))
+        // A verdict is final: the payload has no id or counter, so a relay could otherwise replay an older one. An
+        // identical repeat (the decider pressed Send again, or a relay replayed the blob) changes nothing and is
+        // dropped quietly; another option is a changed verdict and counts.
+        Core.Verdict? held = stored.Record.Verdicts.FirstOrDefault(verdict => verdict.Decider == sender);
+        if (held is not null)
         {
-            return VerdictKnown;
+            return string.Equals(held.OptionId, SignedVerdicts.OptionIdOf(opened), StringComparison.Ordinal)
+                ? QuietRepeat
+                : VerdictKnown;
         }
 
         stored = ApplyDueDeadlineOrThrow(stored);
