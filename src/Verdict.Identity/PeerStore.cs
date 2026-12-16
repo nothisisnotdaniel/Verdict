@@ -29,6 +29,12 @@ public sealed class PeerStore
     {
         ArgumentNullException.ThrowIfNull(own);
         PeerBook book = new(own);
+        if (Directory.Exists(folder))
+        {
+            // As KeyStore does: a data folder that others can write lets them swap peers.json between checks.
+            KeyStore.PrepareFolder(folder);
+        }
+
         string path = Path.Combine(folder, FileName);
         if (!File.Exists(path) && !Directory.Exists(path) && new FileInfo(path).LinkTarget is null)
         {

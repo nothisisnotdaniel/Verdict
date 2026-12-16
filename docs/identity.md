@@ -84,7 +84,7 @@ returns the peer or null.
 }
 ```
 
-`Save` writes `peers.json.new` owner-only (`0600` on Unix, from creation) and moves it over `peers.json`. `Load(own)`
+`Load` first narrows an existing data folder to `0700` (as `KeyStore` does). `Save` writes `peers.json.new` owner-only (`0600` on Unix, from creation) and moves it over `peers.json`. `Load(own)`
 gives an empty book when there is no file, reads each card through `PeerCard.Parse` and `PeerBook.Add`, and refuses
 an empty file or one over 1 MiB, any other shape, version or a bad card with `IdentityException`. The peer book is
 the trust anchor (only its keys can sign a message `Open` accepts), so `Load` refuses `peers.json` the same way as a

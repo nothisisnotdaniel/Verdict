@@ -152,6 +152,17 @@ public sealed class PeerBookTests : IDisposable
 
     [UnixFact]
     [UnsupportedOSPlatform("windows")]
+    public void LoadNarrowsTheDataFolderTo0700()
+    {
+        File.SetUnixFileMode(temp.Path, (UnixFileMode)0b111_101_101);
+
+        new PeerStore(temp.Path).Load(Own);
+
+        Assert.Equal((UnixFileMode)0b111_000_000, File.GetUnixFileMode(temp.Path));
+    }
+
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
     public void PeersJsonThatIsALinkIsRefused()
     {
         string other = Path.Combine(temp.Path, "other");
