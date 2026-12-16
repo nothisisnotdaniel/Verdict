@@ -113,6 +113,32 @@ public sealed class AvailabilityTests
         Assert.Equal(101, host.Store.TotalBytes);
     }
 
+    // AC-1: the in-memory share follows a delete and a purge.
+    [Fact]
+    public async Task DeleteAndPurgeFreeTheClientsShare()
+    {
+        using TempFolder folder = new();
+        using RelayHost host = new(folder, Relays.Clock(), Settings(("ClientMaxBytes", 100)));
+        Wait.Until(() => host.Store.PurgeCount == 1, "the purge at start");
+        await Relays.ListAsync(host, Relays.Ann, 1);
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(host, Relays.Ann.Mailbox, 60, Client1)).Status);
+        Assert.Equal(HttpStatusCode.Created, (await PostAsync(host, Relays.Ann.Mailbox, 40, Client1)).Status);
+        (HttpStatusCode full, _) = await PostAsync(host, Relays.Ann.Mailbox, 1, Client1);
+
+        string first = host.Store.List(Relays.Ann.Mailbox, DateTimeOffset.MinValue, 1)[0].Id;
+        Assert.True(host.Store.Delete(Relays.Ann.Mailbox, first));
+        (HttpStatusCode afterDelete, _) = await PostAsync(host, Relays.Ann.Mailbox, 60, Client1);
+        (HttpStatusCode fullAgain, _) = await PostAsync(host, Relays.Ann.Mailbox, 1, Client1);
+        host.Store.Purge(Relays.Start.AddSeconds(1), Relays.Start.AddSeconds(1), Relays.Start);
+        (HttpStatusCode afterPurge, _) = await PostAsync(host, Relays.Ann.Mailbox, 100, Client1);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, full);
+        Assert.Equal(HttpStatusCode.Created, afterDelete);
+        Assert.Equal(HttpStatusCode.TooManyRequests, fullAgain);
+        Assert.Equal(HttpStatusCode.Created, afterPurge);
+        Assert.Equal(1, Relays.CountMessages(host.DatabaseFile));
+    }
+
     // AC-2
     [Fact]
     public async Task Ipv6ClientsInOneSlash64ShareOneShare()

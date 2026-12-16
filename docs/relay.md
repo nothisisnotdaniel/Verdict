@@ -90,7 +90,8 @@ allowed: it then never binds before `MaxTotalBytes` does.
   messages of unclaimed mailboxes after `UnclaimedRetentionDays` (7), so a message posted to a mailbox that has not
   been polled yet lives only that long.
 - **Client share.** The messages of one client may hold at most `ClientMaxBytes`, expired ones included until the
-  purge; a post over it gets `429` `client full`. A client is the address the rate limit counts (with
+  purge; a post over it gets `429` `client full`. The relay keeps these counts in memory (rebuilt from `relay.db` at
+  start and after each purge), so a post never scans the client's rows. A client is the address the rate limit counts (with
   `TrustForwardedFor`, the forwarded one); an IPv6 address counts by its /64 prefix, an IPv4 address by itself.
   `relay.db` stores no address: each message keeps HMAC-SHA256 of the address (or /64) under a key of 32 random
   bytes made at start and held only in memory (never logged), so the file and its backups cannot be traced back to
@@ -101,6 +102,8 @@ allowed: it then never binds before `MaxTotalBytes` does.
   and needs 4 or more client addresses (or /64s) to get there; the rest stays free for mailboxes that real
   instances poll. An attacker with many addresses can still make its own keys, claim their mailboxes with signed
   `GET`s and fill the claimed room up to `MaxTotalBytes`; posts then get `507` until messages are fetched or expire.
+  Claiming its own junk mailboxes also moves their bytes out of the unclaimed pool, so such an attacker can fill the
+  pool again; only its client share bounds how much each address adds.
   These limits narrow that hole, they do not close it. Set `MaxTotalBytes` well below the free disk space.
 - `TrustForwardedFor`: turn it on when a proxy on the same machine forwards to the relay (`tailscale serve`, Caddy):
   both connect from loopback, so without it every client counts as one. The relay then uses the last address of

@@ -17,6 +17,8 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
     private int backupCount;
     private long totalBytes;
     private long unclaimedBytes;
+    // Bytes per sender (rows with a sender only), kept under the lock so a post never scans the sender's rows.
+    private Dictionary<string, long> senderBytes;
 
     public SqliteMailboxStore(IOptions<RelayOptions> options)
     {
@@ -61,6 +63,7 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         Execute("CREATE INDEX IF NOT EXISTS messages_sender ON messages (sender);");
         totalBytes = SumSizes();
         unclaimedBytes = SumUnclaimedSizes();
+        senderBytes = SumSenderSizes();
     }
 
     public int PurgeCount => Volatile.Read(ref purgeCount);
@@ -155,6 +158,10 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
             command.Parameters.AddWithValue("$sender", (object?)sender ?? DBNull.Value);
             command.ExecuteNonQuery();
             Interlocked.Add(ref totalBytes, blob.Length);
+            if (sender is not null)
+            {
+                senderBytes[sender] = SenderBytesLocked(sender) + blob.Length;
+            }
             if (!claimed)
             {
                 Interlocked.Add(ref unclaimedBytes, blob.Length);
@@ -197,19 +204,40 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         lock (gate)
         {
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM messages WHERE mailbox = $mailbox AND id = $id RETURNING size;";
+            command.CommandText =
+                "DELETE FROM messages WHERE mailbox = $mailbox AND id = $id RETURNING size, sender;";
             command.Parameters.AddWithValue("$mailbox", mailbox);
             command.Parameters.AddWithValue("$id", id);
-            object? size = command.ExecuteScalar();
-            if (size is null)
+            long size;
+            string? sender;
+            using (SqliteDataReader reader = command.ExecuteReader())
             {
-                return false;
+                if (!reader.Read())
+                {
+                    return false;
+                }
+
+                size = reader.GetInt64(0);
+                sender = reader.IsDBNull(1) ? null : reader.GetString(1);
             }
 
-            Interlocked.Add(ref totalBytes, -(long)size);
+            Interlocked.Add(ref totalBytes, -size);
             if (!IsClaimedLocked(mailbox))
             {
-                Interlocked.Add(ref unclaimedBytes, -(long)size);
+                Interlocked.Add(ref unclaimedBytes, -size);
+            }
+
+            if (sender is not null)
+            {
+                long left = SenderBytesLocked(sender) - size;
+                if (left > 0)
+                {
+                    senderBytes[sender] = left;
+                }
+                else
+                {
+                    senderBytes.Remove(sender);
+                }
             }
 
             return true;
@@ -250,6 +278,7 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
             int deletedNonces = nonces.ExecuteNonQuery();
             Interlocked.Exchange(ref totalBytes, SumSizes());
             Interlocked.Exchange(ref unclaimedBytes, SumUnclaimedSizes());
+            senderBytes = SumSenderSizes();
 
             Interlocked.Increment(ref purgeCount);
             return new PurgeResult(deletedMessages, deletedNonces);
@@ -345,10 +374,22 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
 
     private long SenderBytesLocked(string sender)
     {
+        return senderBytes.GetValueOrDefault(sender);
+    }
+
+    /// <summary>The bytes of each sender in <c>relay.db</c> (rows without a sender count for no one).</summary>
+    private Dictionary<string, long> SumSenderSizes()
+    {
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT COALESCE(SUM(size), 0) FROM messages WHERE sender = $sender;";
-        command.Parameters.AddWithValue("$sender", sender);
-        return (long)command.ExecuteScalar()!;
+        command.CommandText = "SELECT sender, SUM(size) FROM messages WHERE sender IS NOT NULL GROUP BY sender;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        Dictionary<string, long> sums = new(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            sums[reader.GetString(0)] = reader.GetInt64(1);
+        }
+
+        return sums;
     }
 
     private long MailboxBytesLocked(string mailbox)
