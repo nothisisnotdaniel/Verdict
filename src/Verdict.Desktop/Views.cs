@@ -78,6 +78,10 @@ internal sealed class ParticipantView
     /// <summary>For a decider: "Waiting", "Answered" (participant view) or the chosen option's title (asker view,
     /// peer text); null for a consulted person.</summary>
     public required string? Answer { get; init; }
+
+    /// <summary>True for a decider whose verdict the asker holds (asker view) or whom the asker's latest update
+    /// lists as answered (participant view); false for a consulted person.</summary>
+    public required bool HasAnswered { get; init; }
 }
 
 /// <summary>A request as the pages show it.</summary>
@@ -162,6 +166,29 @@ internal sealed class RequestView
 
     /// <summary>True when this instance asked the request and it is decided: the asker may reopen it.</summary>
     public required bool CanReopen { get; init; }
+
+    /// <summary>When the request was decided, or null while it is not.</summary>
+    public required DateTimeOffset? DecidedAt { get; init; }
+
+    /// <summary>True when the asker decided it after escalation.</summary>
+    public required bool DecidedByAsker { get; init; }
+
+    /// <summary>Who decided, where this instance holds the verdicts (the asker): the deciders whose current verdict
+    /// names the decided option, or the asker when it decided as asker. Empty for a participant (the update does
+    /// not carry the verdicts) and while the request is not decided.</summary>
+    public required IReadOnlyList<DecidedByView> DecidedBy { get; init; }
+}
+
+/// <summary>One person who decided a request, as the asker sees it. Name and reason are peer text.</summary>
+internal sealed class DecidedByView
+{
+    public required string Name { get; init; }
+
+    /// <summary>True when the person is a peer marked Verified (never this instance).</summary>
+    public required bool Verified { get; init; }
+
+    /// <summary>The reason given with the verdict, or null (none given, or the asker decided).</summary>
+    public required string? Reason { get; init; }
 }
 
 /// <summary>One decided round of a reopened request.</summary>

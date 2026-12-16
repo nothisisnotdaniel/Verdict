@@ -62,20 +62,20 @@ public sealed class VerifiedMarkTests : IDisposable
         // Bob's Inbox: the asker Alice is verified at Bob.
         IRenderedComponent<RequestList> inbox = pages.Render<RequestList>(bob, p => p.Add(x => x.Mine, false));
         inbox.WaitForAssertion(() => Assert.Single(inbox.FindAll("li.request")), Wait.Limit);
-        Assert.Equal("from Alice", inbox.Find(".asker").TextContent);
+        Assert.Equal("Alice", inbox.Find(".asker").TextContent);
         AssertMark(Assert.Single(inbox.FindAll("li.request .verified")));
 
         // Bob's Request page: asker marked; participants Bob (me), Carol (Unverified) and Dave ("Unknown peer") not;
         // comment author Alice marked, Carol and Bob (me) not.
         IRenderedComponent<RequestPage> atBob = pages.Render<RequestPage>(bob, p => p.Add(x => x.Key, bobKey));
         atBob.WaitForAssertion(() => Assert.Equal(3, atBob.FindAll(".comment").Count), Wait.Limit);
-        atBob.WaitForAssertion(() => Assert.Equal(3, atBob.FindAll("tr.participant").Count), Wait.Limit);
+        atBob.WaitForAssertion(() => Assert.Equal(3, atBob.FindAll("li.participant-chip").Count), Wait.Limit);
         AssertMark(Assert.Single(atBob.FindAll("p.asker .verified")));
         Assert.Equal("Asked by Alice", atBob.Find("p.asker").TextContent.Replace("✓", "", StringComparison.Ordinal));
         Assert.Equal(
             ["Bob (me)", "Carol", "Unknown peer"],
-            atBob.FindAll("tr.participant td.name").Select(cell => cell.TextContent));
-        Assert.Empty(atBob.FindAll("tr.participant .verified"));
+            atBob.FindAll("li.participant-chip .chip-name").Select(cell => cell.TextContent));
+        Assert.Empty(atBob.FindAll("li.participant-chip .verified"));
         Assert.Equal(["Alice:1", "Carol:0", "Bob:0"], Authors(atBob));
 
         // Bob's Peers page: Alice marked, Carol not.
@@ -93,9 +93,9 @@ public sealed class VerifiedMarkTests : IDisposable
         // Alice's Request page: the own instance is never marked; Bob's comment is.
         IRenderedComponent<RequestPage> atAlice = pages.Render<RequestPage>(alice, p => p.Add(x => x.Key, key!));
         atAlice.WaitForAssertion(() => Assert.Equal(3, atAlice.FindAll(".comment").Count), Wait.Limit);
-        atAlice.WaitForAssertion(() => Assert.Equal(3, atAlice.FindAll("tr.participant").Count), Wait.Limit);
+        atAlice.WaitForAssertion(() => Assert.Equal(3, atAlice.FindAll("li.participant-chip").Count), Wait.Limit);
         Assert.Empty(atAlice.FindAll("p.asker .verified"));
-        Assert.Equal(["Bob:1", "Carol:0", "Dave:0"], Rows(atAlice));
+        Assert.Equal(["Bob:1", "Carol:0", "Dave:0"], Chips(atAlice));
         Assert.Equal(["Alice:0", "Carol:0", "Bob:1"], Authors(atAlice));
     }
 
@@ -114,6 +114,14 @@ public sealed class VerifiedMarkTests : IDisposable
         return cut.FindAll("tr.participant")
             .Select(row => row.QuerySelector("td.name .line")!.TextContent + ":"
                 + row.QuerySelectorAll(".verified").Length)
+            .ToArray();
+    }
+
+    private static string[] Chips(IRenderedComponent<RequestPage> cut)
+    {
+        return cut.FindAll("li.participant-chip")
+            .Select(chip => chip.QuerySelector(".chip-name")!.TextContent + ":"
+                + chip.QuerySelectorAll(".verified").Length)
             .ToArray();
     }
 

@@ -58,6 +58,11 @@ Actions return null or a fixed text (never peer text):
   `request` message per participant other than this instance (every participant must be a peer), stores the request
   and enqueues the blobs. A sealed message over 65536 bytes refuses the whole request: "The request is too large to
   send.".
+- `CheckDraft(draft)` (job 723): the text `Send` would refuse the draft with, or null. It runs the same checks as
+  `Send` up to sealing (an unknown draft, the model's `Open` checks, the superseded request, every participant a peer:
+  "Every participant must be a peer or this instance.") on a throw-away model with the id "check": it draws no
+  random id, writes no file and enqueues nothing. "Too large" is known only when `Send` seals, so it stays a `Send`
+  refusal. The Ask page calls it on every render to disable Send.
 - `Comment(key, text)` and `GiveVerdict(key, option, reason)`: the model checks them on a copy first. The asker
   applies them at once and sends an update; any other participant sends a `comment` or signed `verdict` message to
   the asker (and keeps its own verdict choice to show). The asker is the authority: participants see comments and
@@ -139,52 +144,100 @@ that reopens a request is not checked against the open caps (only against the by
 
 ## Pages
 
-A left navigation switches between Inbox, Sent, Drafts, Ask, Peers and Settings (the current one has
-`aria-current="page"`); a request opens from Inbox or Sent, and its Back button returns there. Errors have
-`role="alert"`, notes ("Saved.", "Copied.", why the verdict is disabled) `role="status"`; form fields without a
-visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
+A left sidebar (`Sidebar.razor`) holds the brand "Verdict" with an "E2EE" tag (`title="End-to-end encrypted"`), six
+nav buttons Inbox, Sent, Drafts, Ask, Peers and Settings (each with an inline SVG icon, `aria-hidden="true"`; the
+current one has `aria-current="page"`) and a footer. A nav button shows a count badge (`span.nav-badge`) only above
+0: Inbox = open Inbox requests where this instance is a decider without a sent verdict; Sent = open Sent requests;
+Drafts = drafts; Peers = peers. The sidebar is a `LiveComponent`, so badges follow `Changed` without a reload. The
+footer shows an avatar with the first letter of the own name (uppercase, "?" without a name), the name (one line,
+cut by CSS, full text in `title`) or "No name set", and below it the relay state (see "Relay state"). A request
+opens from Inbox or Sent, and its Back button returns there. Errors have `role="alert"`, notes ("Saved.",
+"Copied.", why the verdict is disabled, why Send is disabled) `role="status"`; form fields without a visible label
+have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ...).
 
-- **Inbox / Sent**: requests, newest first (an empty Inbox without a relay URL points to Settings), with status ("Decided: <option>" once decided, "Escalated" while an escalated request is open) and "Reminder"
-  while the reminder note shows. Sent adds per
-  participant a row: role (Decider or Consulted), delivery state of the request message (not yet delivered,
-  delivered, failed), comment count, and for a decider "Waiting" or the option title.
-- **Request**: question, asker, rule, deadline, context, options with pros and cons (the recommendation marked),
-  the participant rows (participants other than the asker see only "Answered" or "Waiting", no delivery state),
-  comments and the comment box. A decider gets the verdict control (option and optional reason); once the verdict
-  is sent, or while the rule does not allow a verdict yet (consult then owner, before every consulted person
-  commented and before the deadline), it is disabled and shows why. A decider without a verdict on an open request
-  sees "Reminder: your verdict is due by <deadline>." once it took a reminder (the asker as decider: from the
-  reminder time). An escalated request says "The deadline passed; you decide." to the asker, with an option list
-  and a "Decide as asker" button, and "The deadline passed; the asker decides." to everyone else. From round 2 the
-  page shows "Round N" above the status. Earlier rounds
-  show as "Round N: <option title>, <date>". The asker of a `Decided` request gets "Reopen" with an optional new
-  deadline (local time); a refusal shows next to it (`role="alert"`). Others never see it.
+- **Inbox / Sent**: one row per request, newest first: the question, a details line and one status pill
+  (`span.status-pill status-<kind>`, text and colour, see "Look"). Inbox pill: Decided → "Decided: <option>",
+  Undecided → "Undecided", open and escalated → "Escalated", open with the reminder note → "Reminder", open and this
+  instance a decider without a sent verdict → "Open", any other open request → "Waiting". Sent pill: Decided,
+  Undecided and Escalated as above, else "Open". Inbox details: asker (with the verified mark) · rule · "due
+  <deadline>" when one is set; Sent details: rule · "N of M deciders answered" (always this plural wording). Sent
+  adds per participant a row: role (Decider or Consulted), delivery state of the request message (not yet
+  delivered, delivered, failed), comment count, and for a decider "Waiting" or the option title. Empty lists show an
+  empty state: Inbox "No requests yet. You are all caught up." (without a relay URL it adds the hint pointing to
+  Settings), Sent "You have not asked anything yet.".
+- **Request**: a header with the question and the status pill (the Sent pill), then a meta line: asker, rule chip,
+  "Round N" (from round 2), deadline; context below. A Decided request shows a banner: "Decided: <option>", the
+  decided time, and "Decided by <names>": on the asker the deciders whose current verdict names the decided option
+  (with the verified mark), or the asker's own name when it decided as asker, each such verdict's reason quoted
+  below; on a participant "Decided by the asker" when the asker decided after escalation, else no "by" part and no
+  reasons. The asker's Reopen (optional new deadline, local time; a refusal shows next to it, `role="alert"`) sits
+  in the banner; others never see it. Earlier rounds show as "Round N: <option title>, <date>". Options are cards:
+  title, each pro as "+" and each con as "−" (the marker has `aria-label` "Pro"/"Con"), "Recommended" on the
+  recommended one. A decider of an open request, and the asker of an escalated one, choose by clicking a card: every
+  card holds a native radio (`name="verdict-choice"`, `aria-label` "Choose <title>") in one `role="radiogroup"`, so
+  the keyboard reaches them; the chosen card gets class `selected` and a check, and "Your verdict: <title>" names
+  it. The page has no `<select>`. The verdict panel has the optional reason and "Give verdict"; once the verdict is
+  sent, or while the rule does not allow one yet (consult then owner, before every consulted person commented and
+  before the deadline), the radios and the controls are disabled and the panel shows why (`role="status"`). A sent
+  verdict that the asker has not taken yet has "Send again". A decider without a verdict on an open request sees
+  "Reminder: your verdict is due by <deadline>." once it took a reminder (the asker as decider: from the reminder
+  time). An escalated request says "The deadline passed; you decide." to the asker, with "Decide as asker" for the
+  chosen card, and "The deadline passed; the asker decides." to everyone else. Participants show as chips (initial,
+  name with the verified mark, role, and for a decider "Answered" or "Waiting"; for a consulted person "N comments",
+  "1 comment", to the asker only) under "N of M deciders answered" and a native `<progress>` (value N, max M; no
+  width style, the CSP forbids inline styles). Comments and the comment box follow.
 - **Drafts**: drafts pushed from Context, newest first: the question, "From Context: <note>", Open (the Ask page
   filled from the draft, showing "From Context: <note> (?d <key>)"; Send opens that draft) and Discard. Inbox and
-  Sent list no drafts. The Request page of a request with a source shows the same "From Context" line.
-- **Ask**: question, context, two or more options (title, pros and cons one per line, add and remove), the
-  recommendation, deciders and consulted people from the peers and "me", the rule, an optional deadline (local time
-  of the clock's time zone) and what happens at it, "Supersedes" (none, or a decided request this instance
-  asked, shown as "<question> (round N: <decided option>)"),
-  with the note "Deciders who have not answered get one reminder
-  a day before the deadline (or halfway there, if sooner)." A refusal shows next to Send and the form stays filled in.
-- **Peers**: the own card with a Copy button (`verdict.js` writes the clipboard; the only script besides Blazor's),
-  "Your fingerprint" (also before a name is set), a box to paste a peer's card, and the peer list: each peer's
-  name, its fingerprint (`<code class="fingerprint">`, monospace) and its status as text, "Verified" or
-  "Unverified". An Unverified peer has Verify, which opens the compare step inline under that peer (one at a time):
-  "Your fingerprint" and "<name>'s fingerprint" side by side, with "They match: mark verified" (marks the peer
-  Verified and saves) and "Cancel" (changes and saves nothing). A Verified peer has "Remove verification". The user
-  compares the two fingerprints with the peer out of band (in person or on a call); the flag is advisory and changes
-  no inbound rule.
+  Sent list no drafts. The Request page of a request with a source shows the same "From Context" line. No drafts:
+  an empty state.
+- **Ask**: four numbered sections. 1 Question: question and context. 2 Options: two or more options (title, pros
+  and cons one per line, add and remove) and the recommendation. 3 People: "me" and every peer, each with a
+  segmented control (`role="radiogroup"`, `aria-label` "Role for <name>") Decides / Consulted / — (none); choosing
+  one replaces the person's earlier role. 4 Rules: a segmented control of the four rules with a one-line
+  explanation of the chosen one (as [model.md](model.md) defines them), an optional deadline (local time of the
+  clock's time zone) and what happens at it, "Supersedes" (none, or a decided request this instance asked, shown as
+  "<question> (round N: <decided option>)"), with the note "Deciders who have not answered get one reminder a day
+  before the deadline (or halfway there, if sooner)." Beside the form a "Decider preview" shows the question,
+  "Asked by <own name, or "me"> · <rule>" and the options with "+" pros, "−" cons and the Recommended badge; it
+  follows every field (below the form in a window narrower than 900px). Send is disabled while the page's check returns a text, shown next to it (`role="status"`):
+  "The deadline is not a time." for a deadline field that does not parse, else `CheckDraft`. A refusal from `Send`
+  itself (too large) shows with `role="alert"` and the form stays filled in.
+- **Peers**: card sections. "Your card": the own card with a Copy button (`verdict.js` writes the clipboard; the
+  only script besides Blazor's) and "Your fingerprint" (also before a name is set). "Add a peer": a box to paste a
+  peer's card. "Your peers": each peer's name, its fingerprint (`<code class="fingerprint">`, monospace) and its
+  status as text, "Verified" or "Unverified", or an empty state without peers. An Unverified peer has Verify, which
+  opens the compare step inline under that peer (one at a time): "Your fingerprint" and "<name>'s fingerprint" side
+  by side, with "They match: mark verified" (marks the peer Verified and saves) and "Cancel" (changes and saves
+  nothing). A Verified peer has "Remove verification". The user compares the two fingerprints with the peer out of
+  band (in person or on a call); the flag is advisory and changes no inbound rule.
 - **Verified mark**: `VerifiedMark` puts `<span class="verified" title="Verified peer" aria-label="Verified peer">✓`
-  after a Verified peer's name on the Peers list, the Inbox asker ("from …"), the Request page asker ("Asked by …"),
-  the participant rows (Request page and Sent) and comment authors; outside the ellipsis-cut name, so a long name
-  cannot hide it. Unverified peers, the own instance and "Unknown peer" never carry it.
-- **Sidebar footer**: the relay state below the navigation (see "Relay state").
-- **Settings**: name, relay URL with the one-line relay state below it (see "Relay state"), the refused-message
-  count and last reason, the refused pushed questions
-  (count since start and last fixed reason), and "Updates": on/off, channel, interval, its own Save, the version and
-  the last update outcome ([update.md](update.md)).
+  after a Verified peer's name on the Peers list, the Inbox asker, the Request page asker ("Asked by …"), the
+  participant chips (Request page) and rows (Sent), the "Decided by" names and comment authors; outside the
+  ellipsis-cut name, so a long name cannot hide it. Unverified peers, the own instance and "Unknown peer" never
+  carry it.
+- **Settings**: card sections. Profile (name) and Relay (relay URL with the one-line relay state below it, see
+  "Relay state"), saved by one Save below them; Refused messages (count and last reason); Refused pushed questions
+  (count since start and last fixed reason); Updates: on/off, channel, interval, its own Save, the version and the
+  last update outcome ([update.md](update.md)).
+
+## Look
+
+The look follows the approved mockup `docs/design/mockup.html` (job 723); its demo controls (theme toggle, variant
+switch, "Simulate rule lock", DEMO labels) are not part of the app.
+
+- **Tokens**: every colour is a CSS custom property in `:root` of `wwwroot/app.css` (light theme), and every one is
+  redefined in `@media (prefers-color-scheme: dark)`; the app follows the system theme, with no toggle. No rule
+  outside the token declarations names a colour (no `#hex`, `rgb(`, `hsl(` or named colour); alpha colours are
+  8-digit hex tokens. Fonts are system stacks (`--font-sans`, `--font-mono`); spacing and radii are tokens too.
+- **Contrast**: each status pill (fg on bg) and the body text (`--text-primary` on `--bg-window`) reach at least
+  4.5:1 in both themes; dark pill backgrounds are opaque (the mockup's translucent ones blended over the surface).
+- **Pills**: kinds open (blue), waiting (amber), decided (green), undecided (grey), escalated (red), reminder
+  (violet); the text always names the state, the colour only repeats it.
+- **CSP**: `index.html` (with its CSP) and `verdict.js` are unchanged. `app.css` loads nothing (no `url(`,
+  `@import` or `@font-face`); no Razor source has a `style=` attribute, `<img`, `<link`, a URL with a host or
+  `MarkupString`; icons are inline SVG (`Icon.razor`, no `xmlns`). The answered bar is a native `<progress>`.
+  Option cards and segmented controls hide the native radio visually but keep it focusable; the focus ring shows on
+  the card or segment (`:focus-within`, `:has(input:focus-visible)`).
 
 ## Relay state
 
@@ -210,9 +263,10 @@ Saving another relay URL sets `Checking` and clears `LastContact`; saving a blan
 again keeps the state. Every change raises `Changed`, so the sidebar and Settings render it without a reload.
 
 Only the fixed texts above and the host of the own relay URL (through `SafeText.OneLine`, Razor-encoded) are shown,
-never an exception, a status code, a relay answer or peer text. The coloured dot (`RelayStatus.razor`, colours of
-the mockup: green, red, amber; grey while connecting) is `aria-hidden="true"`; the text alone carries the state. The
-sidebar block has no `role="status"` so screen readers are not interrupted on every poll; the Settings line has
+never an exception, a status code, a relay answer or peer text. The coloured dot (`RelayStatus.razor`, tokens
+`--conn-connected`, `--conn-offline`, `--conn-missing`, `--conn-checking`: green, red, amber, grey) is
+`aria-hidden="true"`; the text alone carries the state. The sidebar block has no `role="status"` so screen readers
+are not interrupted on every poll; the Settings line has
 `role="status"`.
 
 ## Peer text
