@@ -228,6 +228,25 @@ public sealed class ClaimPruneTests
     }
 
     [Fact]
+    public void StoreOpenedOnAnOlderDatabaseAddsTheClaimTimeIndex()
+    {
+        using TempFolder folder = new();
+        using (SqliteMailboxStore first = new(Options.Create(new RelayOptions { DataFolder = folder.Path })))
+        {
+            first.Claim(Relays.Ann.Mailbox, Relays.Start);
+        }
+
+        string file = Path.Combine(folder.Path, SqliteMailboxStore.FileName);
+        Relays.Execute(file, "DROP INDEX claimed_time;");
+        Assert.Equal(0, Relays.CountIndexes(file, "claimed_time"));
+
+        using SqliteMailboxStore reopened = new(Options.Create(new RelayOptions { DataFolder = folder.Path }));
+
+        Assert.Equal(1, Relays.CountIndexes(file, "claimed_time"));
+        Assert.Equal(Relays.Start, Relays.ClaimedAt(file, Relays.Ann.Mailbox));
+    }
+
+    [Fact]
     public void RelayDocsNoLongerSayClaimsAreNeverPruned()
     {
         string docs = Regex.Replace(File.ReadAllText(RelayDocs()), @"\s+", " ");

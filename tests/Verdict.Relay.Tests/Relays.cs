@@ -95,6 +95,31 @@ internal static class Relays
         return value is long milliseconds ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds) : null;
     }
 
+    public static long CountIndexes(string file, string name)
+    {
+        using SqliteConnection connection = Open(file);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = $name;";
+        command.Parameters.AddWithValue("$name", name);
+        return (long)command.ExecuteScalar()!;
+    }
+
+    /// <summary>Runs one statement on the SQLite file with a writable connection (to set up an older schema).</summary>
+    public static void Execute(string file, string sql)
+    {
+        SqliteConnectionStringBuilder builder = new()
+        {
+            DataSource = file,
+            Mode = SqliteOpenMode.ReadWrite,
+            Pooling = false,
+        };
+        using SqliteConnection connection = new(builder.ToString());
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>The blob column of one message, read straight from the SQLite file.</summary>
     public static byte[] StoredBlob(string file, string id)
     {

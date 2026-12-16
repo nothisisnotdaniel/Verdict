@@ -61,6 +61,8 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         }
 
         Execute("CREATE INDEX IF NOT EXISTS messages_sender ON messages (sender);");
+        // The purge prunes claims by time; IF NOT EXISTS adds the index to a relay.db from before it, no migration.
+        Execute("CREATE INDEX IF NOT EXISTS claimed_time ON claimed (claimed_at);");
         totalBytes = SumSizes();
         unclaimedBytes = SumUnclaimedSizes();
         senderBytes = SumSenderSizes();
