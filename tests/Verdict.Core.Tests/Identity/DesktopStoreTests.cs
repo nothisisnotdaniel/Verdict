@@ -1,0 +1,223 @@
+using System.Runtime.Versioning;
+using System.Text;
+using System.Text.RegularExpressions;
+using Verdict.Core.Identity;
+using Verdict.Core.Relay;
+using Verdict.Identity;
+
+namespace Verdict.Core.Tests.Identity;
+
+/// <summary>AC-10: settings.json, requests.json and outbox.json are written owner-only (0600) and refused, with a
+/// fixed message and the file left as it was, when they are a link, not a regular file, owned by another user,
+/// open to group or others, or of the wrong shape or version.</summary>
+public sealed class DesktopStoreTests : IDisposable
+{
+    private const UnixFileMode OwnerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    private static readonly Regex Version = new("\"version\":\\s*1", RegexOptions.None, TimeSpan.FromSeconds(1));
+
+    private readonly TempFolder temp = new();
+
+    public static TheoryData<string> Stores => new() { SettingsStore.FileName, RequestStore.FileName, FileOutboxStore.FileName };
+
+    public void Dispose()
+    {
+        temp.Dispose();
+    }
+
+    [Theory]
+    [MemberData(nameof(Stores))]
+    public void Write_ThenLoad_SameContent(string file)
+    {
+        Write(file);
+
+        Load(file, null);
+
+        switch (file)
+        {
+            case SettingsStore.FileName:
+                VerdictSettings settings = new SettingsStore(temp.Path).Load();
+                Assert.Equal(("Alice", "https://relay.example/"), (settings.Name, settings.RelayUrl));
+                break;
+            case RequestStore.FileName:
+                StoredRequest stored = Assert.Single(new RequestStore(temp.Path).Load());
+                Assert.Equal("request-1", stored.Record.Id);
+                Assert.Equal(4, stored.Revision);
+                Assert.Equal("c1", Assert.Single(stored.CommentIds).CommentId);
+                break;
+            default:
+                OutboxItem item = Assert.Single(new FileOutboxStore(temp.Path).Items);
+                Assert.Equal("item-1", item.Id);
+                Assert.Equal(OutboxState.NotYetDelivered, item.State);
+                Assert.Equal([1, 2, 3], item.Blob);
+                break;
+        }
+    }
+
+    [UnixTheory]
+    [MemberData(nameof(Stores))]
+    [UnsupportedOSPlatform("windows")]
+    public void Write_OwnerOnly(string file)
+    {
+        Write(file);
+
+        Assert.Equal(OwnerReadWrite, File.GetUnixFileMode(Path.Combine(temp.Path, file)));
+    }
+
+    [Theory]
+    [MemberData(nameof(Stores))]
+    public void Missing_IsEmpty(string file)
+    {
+        Load(file, null);
+
+        Assert.Empty(Directory.GetFiles(temp.Path));
+    }
+
+    [Theory]
+    [MemberData(nameof(Stores))]
+    public void BadShapeOrVersion_RefusedLeftUnchanged(string file)
+    {
+        Write(file);
+        string path = Path.Combine(temp.Path, file);
+        string good = File.ReadAllText(path);
+        foreach (string bad in new[]
+        {
+            Version.Replace(good, "\"version\":2", 1),
+            Version.Replace(good, "\"version\":1,\"extra\":true", 1),
+            Version.Replace(good, "\"version\":\"1\"", 1),
+            "[]",
+            "{",
+        })
+        {
+            File.WriteAllText(path, bad);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(path, OwnerReadWrite);
+            }
+
+            IdentityException error = Assert.Throws<IdentityException>(() => Load(file, null));
+
+            Assert.Equal(What(file) + " is not valid.", error.Message);
+            Assert.Equal(bad, File.ReadAllText(path));
+        }
+    }
+
+    [UnixTheory]
+    [MemberData(nameof(Stores))]
+    [UnsupportedOSPlatform("windows")]
+    public void Link_Refused(string file)
+    {
+        string target = Path.Combine(temp.Path, "target.json");
+        File.WriteAllText(target, "{}");
+        File.SetUnixFileMode(target, OwnerReadWrite);
+        File.CreateSymbolicLink(Path.Combine(temp.Path, file), target);
+
+        IdentityException error = Assert.Throws<IdentityException>(() => Load(file, null));
+
+        Assert.Equal(What(file) + " is a link.", error.Message);
+        Assert.Equal("{}", File.ReadAllText(target));
+    }
+
+    [UnixTheory]
+    [MemberData(nameof(Stores))]
+    [UnsupportedOSPlatform("windows")]
+    public void Fifo_Refused(string file)
+    {
+        SpecialFiles.MakeFifo(Path.Combine(temp.Path, file));
+
+        IdentityException error = Assert.Throws<IdentityException>(() => Load(file, null));
+
+        Assert.Equal(What(file) + " is not a regular file.", error.Message);
+    }
+
+    [UnixTheory]
+    [MemberData(nameof(Stores))]
+    [UnsupportedOSPlatform("windows")]
+    public void WideMode_RefusedLeftUnchanged(string file)
+    {
+        Write(file);
+        string path = Path.Combine(temp.Path, file);
+        File.SetUnixFileMode(path, OwnerReadWrite | UnixFileMode.GroupRead);
+        byte[] before = File.ReadAllBytes(path);
+
+        IdentityException error = Assert.Throws<IdentityException>(() => Load(file, null));
+
+        Assert.Equal(What(file) + " grants access to group or others.", error.Message);
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal(OwnerReadWrite | UnixFileMode.GroupRead, File.GetUnixFileMode(path));
+    }
+
+    [UnixTheory]
+    [MemberData(nameof(Stores))]
+    [UnsupportedOSPlatform("windows")]
+    public void OtherOwner_Refused(string file)
+    {
+        Write(file);
+
+        // The test cannot chown the file away, so it asks for another owner instead; the folder check comes first.
+        IdentityException error = Assert.Throws<IdentityException>(
+            () => Load(file, NativeFile.EffectiveUser()!.Value + 1));
+
+        Assert.Equal("The data folder is owned by another user.", error.Message);
+    }
+
+    private static string What(string file)
+    {
+        return file switch
+        {
+            SettingsStore.FileName => "The settings file",
+            RequestStore.FileName => "The request file",
+            _ => "The outbox file",
+        };
+    }
+
+    private void Write(string file)
+    {
+        FakeTimeProvider clock = new(Requests.Start);
+        switch (file)
+        {
+            case SettingsStore.FileName:
+                new SettingsStore(temp.Path).Save(new VerdictSettings("Alice", "https://relay.example/"));
+                break;
+            case RequestStore.FileName:
+                DecisionRequest request = Requests.Open(clock, DecisionRule.SingleOwner, [Requests.Ann], [Requests.Eve]);
+                request.AddComment(Requests.Eve, "Fine.");
+                new RequestStore(temp.Path).Save(
+                [
+                    new StoredRequest
+                    {
+                        Record = request.ToRecord(),
+                        At = Requests.Start,
+                        Revision = 4,
+                        CommentIds = [new CommentKey(Requests.Eve, "c1")],
+                        Answered = [],
+                        OwnVerdict = null,
+                        Deliveries = [new Delivery(Requests.Ann, "item-1")],
+                    },
+                ]);
+                break;
+            default:
+                new FileOutboxStore(temp.Path).Add(new OutboxItem("item-1", Instances.Bytes(1), [1, 2, 3], Requests.Start));
+                break;
+        }
+
+        Assert.Equal('{', Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(temp.Path, file)))[0]);
+    }
+
+    private void Load(string file, uint? owner)
+    {
+        uint? who = owner ?? NativeFile.EffectiveUser();
+        switch (file)
+        {
+            case SettingsStore.FileName:
+                new SettingsStore(temp.Path, who, NativePlatform.Current).Load();
+                break;
+            case RequestStore.FileName:
+                new RequestStore(temp.Path, who, NativePlatform.Current).Load();
+                break;
+            default:
+                _ = new FileOutboxStore(temp.Path, who, NativePlatform.Current);
+                break;
+        }
+    }
+}

@@ -8,6 +8,8 @@ namespace Verdict.Core;
 /// </summary>
 public sealed class DecisionRequest
 {
+    private const string InvalidRecord = "The request record is not valid.";
+
     private readonly TimeProvider time;
     private readonly List<Comment> comments = [];
     private readonly List<Verdict> verdicts = [];
@@ -244,6 +246,119 @@ public sealed class DecisionRequest
         }
     }
 
+    /// <summary>Everything this request holds, as plain data (copies of the lists).</summary>
+    public DecisionRecord ToRecord()
+    {
+        return new DecisionRecord
+        {
+            Id = Id,
+            Asker = Asker,
+            Status = Status,
+            Question = Question,
+            Context = Context,
+            Options = options.ToArray(),
+            Recommendation = Recommendation,
+            Deciders = deciders.ToArray(),
+            Consulted = consulted.ToArray(),
+            Rule = Rule,
+            Deadline = Deadline,
+            DeadlineOutcome = DeadlineOutcome,
+            Comments = comments.ToArray(),
+            Verdicts = verdicts.ToArray(),
+            DecidedOptionId = DecidedOption?.Id,
+            DecidedAt = DecidedAt,
+        };
+    }
+
+    /// <summary>
+    /// The request a record describes, in the record's status. A draft record may hold any draft; any other record
+    /// must pass every check of <see cref="Open"/> except the deadline (which may have passed since), its comments
+    /// must come from participants, its verdicts from deciders naming known options, and only a decided record names
+    /// a decided option (a known one). A refused record throws <see cref="DecisionException"/> with a fixed text.
+    /// </summary>
+    public static DecisionRequest FromRecord(DecisionRecord record, TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(time);
+        if (string.IsNullOrWhiteSpace(record.Id)
+            || record.Asker is null
+            || record.Question is null
+            || record.Context is null
+            || record.Options is null
+            || record.Deciders is null
+            || record.Consulted is null
+            || record.Comments is null
+            || record.Verdicts is null
+            || !Enum.IsDefined(record.Status)
+            || !Enum.IsDefined(record.Rule)
+            || !Enum.IsDefined(record.DeadlineOutcome))
+        {
+            throw new DecisionException(InvalidRecord);
+        }
+
+        DecisionRequest request = new(record.Id, record.Asker, time);
+        try
+        {
+            request.SetQuestion(record.Question);
+            request.SetContext(record.Context);
+            request.SetOptions(record.Options);
+            request.SetRecommendation(record.Recommendation);
+            request.SetDeciders(record.Deciders);
+            request.SetConsulted(record.Consulted);
+            request.SetRule(record.Rule);
+            request.SetDeadline(record.Deadline);
+            request.SetDeadlineOutcome(record.DeadlineOutcome);
+        }
+        catch (ArgumentException)
+        {
+            throw new DecisionException(InvalidRecord);
+        }
+
+        bool decided = record.Status == RequestStatus.Decided;
+        if (record.Status == RequestStatus.Draft)
+        {
+            if (record.Comments.Count > 0 || record.Verdicts.Count > 0
+                || record.DecidedOptionId is not null || record.DecidedAt is not null)
+            {
+                throw new DecisionException(InvalidRecord);
+            }
+
+            return request;
+        }
+
+        string? failure = request.FindOpenFailure(null);
+        if (failure is not null)
+        {
+            throw new DecisionException(failure);
+        }
+
+        if (record.Comments.Any(comment => comment is null || !request.IsParticipant(comment.Author))
+            || record.Verdicts.Any(verdict => verdict is null
+                || !request.deciders.Contains(verdict.Decider)
+                || request.FindOption(verdict.OptionId) is null)
+            || record.Verdicts.Select(verdict => verdict.Decider).Distinct().Count() != record.Verdicts.Count
+            || decided != (record.DecidedOptionId is not null)
+            || (record.DecidedOptionId is not null && request.FindOption(record.DecidedOptionId) is null)
+            || (!decided && record.DecidedAt is not null))
+        {
+            throw new DecisionException(InvalidRecord);
+        }
+
+        request.comments.AddRange(record.Comments);
+        request.verdicts.AddRange(record.Verdicts);
+        request.Status = record.Status;
+        request.DecidedOption = record.DecidedOptionId is null ? null : request.FindOption(record.DecidedOptionId);
+        request.DecidedAt = record.DecidedAt;
+        return request;
+    }
+
+    /// <summary>True when the consult round of a consult-then-owner request is done at <paramref name="now"/>
+    /// (every consulted person has commented, or the deadline has passed); always true for the other rules.</summary>
+    public bool ConsultDone(DateTimeOffset now)
+    {
+        return Rule != DecisionRule.ConsultThenOwner || ConsultRoundDone(now);
+    }
+
     private static ParticipantId[] CopyParticipants(IEnumerable<ParticipantId> participants, string name)
     {
         ArgumentNullException.ThrowIfNull(participants, name);
@@ -272,7 +387,7 @@ public sealed class DecisionRequest
         }
     }
 
-    private string? FindOpenFailure(DateTimeOffset now)
+    private string? FindOpenFailure(DateTimeOffset? now)
     {
         if (string.IsNullOrWhiteSpace(Question))
         {
@@ -328,7 +443,7 @@ public sealed class DecisionRequest
             return "Consult-then-owner needs at least one consulted person.";
         }
 
-        if (Deadline is { } deadline && deadline <= now)
+        if (now is { } at && Deadline is { } deadline && deadline <= at)
         {
             return "The deadline must be in the future.";
         }

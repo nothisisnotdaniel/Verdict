@@ -1,0 +1,135 @@
+@* One request: question, asker, context, options with pros and cons (the recommendation marked), comments, the
+   comment box, and the verdict control for a decider, disabled with its reason while the rule does not allow it yet
+   (docs/desktop.md). *@
+@inherits LiveComponent
+
+@if (view is null)
+{
+    <p class="empty">The request is not known.</p>
+}
+else
+{
+    <article class="request-detail">
+        <h1 class="question">@SafeText.Clean(view.Question)</h1>
+        <p class="asker line" title="@SafeText.OneLine(view.AskerName)">Asked by @SafeText.OneLine(view.AskerName)</p>
+        <p class="status">@StatusText</p>
+        <p class="rule">@Shown.Rule(view.Rule)</p>
+        @if (view.Deadline is { } due)
+        {
+            <p class="deadline">Deadline @Shown.Time(due, App.Time)</p>
+        }
+        <p class="context">@SafeText.Clean(view.Context)</p>
+        <ul class="options">
+            @foreach (OptionView option in view.Options)
+            {
+                <li class="option" data-id="@option.Id">
+                    <h2 class="title">@SafeText.Clean(option.Title)@if (option.Recommended) { <span class="recommended">Recommended</span> }</h2>
+                    <ul class="pros">
+                        @foreach (string pro in option.Pros)
+                        {
+                            <li>@SafeText.Clean(pro)</li>
+                        }
+                    </ul>
+                    <ul class="cons">
+                        @foreach (string con in option.Cons)
+                        {
+                            <li>@SafeText.Clean(con)</li>
+                        }
+                    </ul>
+                </li>
+            }
+        </ul>
+        <ParticipantTable Key="@Key" />
+        <section class="comments">
+            <h2>Comments</h2>
+            @foreach (CommentView comment in view.Comments)
+            {
+                <div class="comment">
+                    <span class="author line" title="@SafeText.OneLine(comment.AuthorName)">@SafeText.OneLine(comment.AuthorName)</span>
+                    <span class="at">@Shown.Time(comment.At, App.Time)</span>
+                    <p class="text">@SafeText.Clean(comment.Text)</p>
+                </div>
+            }
+            @if (view.CanComment)
+            {
+                <textarea class="comment-text" @bind="commentText"></textarea>
+                <button class="send-comment" @onclick="SendComment">Comment</button>
+            }
+            @if (commentMessage is not null)
+            {
+                <p class="error comment-error">@commentMessage</p>
+            }
+        </section>
+        @if (view.IsDecider && view.Status == RequestStatus.Open)
+        {
+            <section class="verdict">
+                <h2>Your verdict</h2>
+                @if (view.OwnVerdictTitle is not null)
+                {
+                    <p class="own-verdict line" title="@SafeText.OneLine(view.OwnVerdictTitle)">You chose @SafeText.OneLine(view.OwnVerdictTitle)</p>
+                }
+                <select class="verdict-option" @bind="choice" disabled="@(view.VerdictBlocked is not null)">
+                    <option value="">Choose an option</option>
+                    @foreach (OptionView option in view.Options)
+                    {
+                        <option value="@option.Id">@SafeText.OneLine(option.Title)</option>
+                    }
+                </select>
+                <input class="verdict-reason" placeholder="Reason (optional)" @bind="reason"
+                       disabled="@(view.VerdictBlocked is not null)" />
+                <button class="give-verdict" disabled="@(view.VerdictBlocked is not null)" @onclick="Decide">Give verdict</button>
+                @if (view.VerdictBlocked is not null)
+                {
+                    <p class="blocked">@view.VerdictBlocked</p>
+                }
+                @if (verdictMessage is not null)
+                {
+                    <p class="error verdict-error">@verdictMessage</p>
+                }
+            </section>
+        }
+    </article>
+}
+
+@code {
+    private RequestView? view;
+    private string commentText = "";
+    private string? commentMessage;
+    private string choice = "";
+    private string reason = "";
+    private string? verdictMessage;
+
+    [Parameter]
+    public string Key { get; set; } = "";
+
+    private string StatusText => view?.DecidedTitle is { } title
+        ? "Decided: " + SafeText.OneLine(title)
+        : Shown.Status(view?.Status ?? RequestStatus.Open);
+
+    protected override void Refresh()
+    {
+        view = App.Find(Key);
+    }
+
+    private void SendComment()
+    {
+        commentMessage = App.Comment(Key, commentText);
+        if (commentMessage is null)
+        {
+            commentText = "";
+        }
+
+        Refresh();
+    }
+
+    private void Decide()
+    {
+        verdictMessage = choice.Length == 0 ? "Choose an option." : App.GiveVerdict(Key, choice, reason);
+        if (verdictMessage is null)
+        {
+            reason = "";
+        }
+
+        Refresh();
+    }
+}

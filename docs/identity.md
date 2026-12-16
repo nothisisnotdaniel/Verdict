@@ -19,7 +19,8 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
 - `src/Verdict.Identity/` (BouncyCastle.Cryptography 2.6.2, the relay's version): `BouncyCurve25519`,
   `InstanceKeys` (implements `IIdentityKeys` and the relay client's `IRelaySigner`), `KeyStore`, `PeerStore`, and
   internally `OwnerOnlyFile` (file and folder checks) and `NativeFile` (the native open and `fstat`).
-  Desktop references it with #5; Context can reference it too.
+  It also holds the desktop's `SettingsStore`, `RequestStore` and `FileOutboxStore` (internally `JsonFile`), checked
+  and written like `peers.json` ([desktop.md](desktop.md)). Desktop references it; Context can reference it too.
 
 ## Keys on disk
 
@@ -96,7 +97,8 @@ white space and refuses (in this order) a card over 512 characters, a part count
 a part that is not canonical base64url, a wrong check, a key that is not 32 bytes, a name over 100 UTF-8 bytes,
 a name that is not valid UTF-8 and a blank name.
 
-The name is untrusted peer text: stored as given (1 to 100 UTF-8 bytes) and cleaned where #5 shows it.
+The name is untrusted peer text: stored as given (1 to 100 UTF-8 bytes) and cleaned where the desktop app shows it
+(`SafeText`, [desktop.md](desktop.md)).
 
 ## Peer book and peers.json
 
@@ -180,9 +182,9 @@ payload that is not exactly these three properties (no duplicates, strings, `rea
 `GiveVerdict` (for example "Only a decider can give a verdict."). Nothing changes when it throws.
 
 The distinct `Open` messages ("addressed to another instance", "unknown key", "mismatched key") tell whoever reads
-them whether a signing key is in the peer book. Anyone who knows the sealing key can make such a blob, so when #5
-handles refusals it logs these texts locally and never sends them back to the sender (or merges them into one
-outward message).
+them whether a signing key is in the peer book. Anyone who knows the sealing key can make such a blob, so the desktop
+app only counts these texts locally (Settings shows the last one) and never sends anything back to the sender.
 
-Message ordering and replay across messages (beyond the relay's request nonces), and the request and comment
-payloads, come with #5.
+`SignedVerdicts.RequestIdOf` and `ChoiceOf` read a verdict's request id and choice before it is applied. The request,
+comment and update payloads, and the replay rules across messages (known request ids, comment ids, update
+revisions), are in [messages.md](messages.md) and [desktop.md](desktop.md).

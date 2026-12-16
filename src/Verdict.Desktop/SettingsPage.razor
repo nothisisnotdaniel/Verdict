@@ -1,0 +1,49 @@
+@* The own name and the relay URL, and the count of dropped inbound blobs with the last fixed reason
+   (docs/desktop.md). *@
+@inherits LiveComponent
+
+<h1>Settings</h1>
+<label>Name <input class="name" @bind="name" /></label>
+<label>Relay URL <input class="relay" placeholder="https://" @bind="relayUrl" /></label>
+<button class="save" @onclick="Save">Save</button>
+@if (message is not null)
+{
+    <p class="@(saved ? "note" : "error")">@message</p>
+}
+<section class="refused">
+    <h2>Refused messages</h2>
+    <p class="refused-count">@refusedCount.ToString(CultureInfo.InvariantCulture)</p>
+    @if (lastRefusal is not null)
+    {
+        <p class="last-refusal">@lastRefusal</p>
+    }
+</section>
+
+@code {
+    private string name = "";
+    private string relayUrl = "";
+    private string? message;
+    private bool saved;
+    private int refusedCount;
+    private string? lastRefusal;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        name = App.OwnName;
+        relayUrl = App.RelayUrl ?? "";
+    }
+
+    protected override void Refresh()
+    {
+        refusedCount = App.RefusedCount;
+        lastRefusal = App.LastRefusal;
+    }
+
+    private void Save()
+    {
+        string? error = App.SaveSettings(name, relayUrl);
+        saved = error is null;
+        message = error ?? "Saved.";
+    }
+}
