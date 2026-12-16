@@ -1,0 +1,1076 @@
+using System.Buffers.Text;
+using System.Text;
+using Verdict.Core;
+using Verdict.Core.Identity;
+using Verdict.Core.Messages;
+using Verdict.Core.Relay;
+using Verdict.Identity;
+
+namespace Verdict.Desktop;
+
+/// <summary>What a <see cref="VerdictApp"/> runs on: the data folder, the clock, random bytes, relay nonces, the
+/// curve and the HTTP client for the relay. Tests pass fakes and the in-memory relay's client.</summary>
+internal sealed class VerdictAppOptions
+{
+    public required string Folder { get; init; }
+
+    public required TimeProvider Time { get; init; }
+
+    public required IRandomSource Random { get; init; }
+
+    public required INonceSource Nonces { get; init; }
+
+    public required ICurve25519 Curve { get; init; }
+
+    public required HttpClient Http { get; init; }
+
+    public TimeSpan PollInterval { get; init; } = RelayPoller.DefaultInterval;
+}
+
+/// <summary>
+/// The desktop app's service (docs/desktop.md): keys, settings, peers, requests and the outbox of one data folder;
+/// the actions the pages call (settings, add peer, send, comment, verdict); and the inbound side the relay poller
+/// feeds (<see cref="Receive"/>). The asker's instance is the authority: participants send comments and verdicts to
+/// the asker, the asker applies them and sends every participant a signed update with a higher revision
+/// (docs/messages.md). Every action returns null or a fixed refusal text; peer text never appears in one.
+/// Thread-safe: one lock guards the state.
+/// </summary>
+internal sealed class VerdictApp : IDisposable
+{
+    public const string TooLarge = "The request is too large to send.";
+    public const string NameBlank = "The name is blank.";
+    public const string NameTooLong = "The name is longer than 100 bytes.";
+    public const string RelayRefused = "The relay URL must use https://, or http:// to this computer.";
+    public const string SaveFailed = "The change could not be saved.";
+    public const string ConsultPending =
+        "The owner can decide only after every consulted person has commented or the deadline has passed.";
+    public const string VerdictGiven = "Your verdict is already given.";
+    public const string VerdictSent = "Your verdict is sent; the asker has not taken it yet.";
+    public const string VerdictKnown = "The decider has already given a verdict.";
+
+    /// <summary>The name used for the own key in the peer book until the user sets one.</summary>
+    private const string UnsetName = "Verdict";
+
+    private readonly Lock gate = new();
+    private readonly TimeProvider time;
+    private readonly IRandomSource random;
+    private readonly INonceSource nonces;
+    private readonly HttpClient http;
+    private readonly TimeSpan pollInterval;
+    private readonly Envelope envelope;
+    private readonly InstanceKeys keys;
+    private readonly ParticipantId own;
+    private readonly SettingsStore settingsStore;
+    private readonly PeerStore peerStore;
+    private readonly RequestStore requestStore;
+    private readonly FileOutboxStore outbox;
+    private VerdictSettings settings;
+    private PeerBook book;
+    private List<StoredRequest> requests;
+    private RelayPoller? poller;
+    private string? pollerUrl;
+    private CancellationTokenSource? running;
+    private bool started;
+    private int refusedCount;
+    private string? lastRefusal;
+
+    /// <summary>Opens the data folder: creates the keys on first start and loads settings, peers, requests and the
+    /// outbox. Throws <see cref="IdentityException"/> (a fixed text) when a file is refused.</summary>
+    public VerdictApp(VerdictAppOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        time = options.Time;
+        random = options.Random;
+        nonces = options.Nonces;
+        http = options.Http;
+        pollInterval = options.PollInterval;
+        envelope = new Envelope(options.Curve);
+        keys = new KeyStore(options.Curve, options.Random).LoadOrCreate(options.Folder);
+        own = ParticipantId.FromSigningKey(keys.SigningKey);
+        settingsStore = new SettingsStore(options.Folder);
+        peerStore = new PeerStore(options.Folder);
+        requestStore = new RequestStore(options.Folder);
+        settings = settingsStore.Load();
+        book = peerStore.Load(OwnIdentity(settings.Name));
+        requests = requestStore.Load().ToList();
+        foreach (StoredRequest stored in requests)
+        {
+            try
+            {
+                DecisionRequest.FromRecord(stored.Record, time);
+            }
+            catch (DecisionException)
+            {
+                throw new IdentityException("The request file is not valid.");
+            }
+        }
+
+        outbox = new FileOutboxStore(options.Folder);
+    }
+
+    /// <summary>Raised after any change of state (on any thread).</summary>
+    public event Action? Changed;
+
+    /// <summary>The clock (the pages show times in its local time zone).</summary>
+    public TimeProvider Time => time;
+
+    /// <summary>The own participant id (the base64url signing key).</summary>
+    public string OwnId => own.Value;
+
+    public string OwnName
+    {
+        get
+        {
+            lock (gate)
+            {
+                return settings.Name;
+            }
+        }
+    }
+
+    public string? RelayUrl
+    {
+        get
+        {
+            lock (gate)
+            {
+                return settings.RelayUrl;
+            }
+        }
+    }
+
+    /// <summary>The own peer card, or null until a name is set.</summary>
+    public string? OwnCard
+    {
+        get
+        {
+            lock (gate)
+            {
+                return string.IsNullOrWhiteSpace(settings.Name) ? null : PeerCard.Format(keys.Identity(settings.Name));
+            }
+        }
+    }
+
+    public IReadOnlyList<PeerView> Peers
+    {
+        get
+        {
+            lock (gate)
+            {
+                return book.Peers
+                    .Select(peer => new PeerView
+                    {
+                        Id = ParticipantId.FromSigningKey(peer.SigningKey).Value,
+                        Name = peer.Name,
+                    })
+                    .ToList();
+            }
+        }
+    }
+
+    /// <summary>Inbound blobs dropped since start (unopenable, refused or replayed).</summary>
+    public int RefusedCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                return refusedCount;
+            }
+        }
+    }
+
+    /// <summary>The fixed reason of the last dropped blob, or null.</summary>
+    public string? LastRefusal
+    {
+        get
+        {
+            lock (gate)
+            {
+                return lastRefusal;
+            }
+        }
+    }
+
+    /// <summary>Requests sent to this instance, newest first.</summary>
+    public IReadOnlyList<RequestView> Inbox => Views(mine: false);
+
+    /// <summary>Requests this instance asked, newest first.</summary>
+    public IReadOnlyList<RequestView> Sent => Views(mine: true);
+
+    /// <summary>The outbox items not yet delivered.</summary>
+    public int Undelivered => outbox.Items.Count(item => item.State == OutboxState.NotYetDelivered);
+
+    public RequestView? Find(string key)
+    {
+        lock (gate)
+        {
+            StoredRequest? stored = FindByKey(key);
+            return stored is null ? null : View(stored);
+        }
+    }
+
+    /// <summary>Saves the name and relay URL (blank: none). Refuses a blank name, a name over 100 bytes and a relay
+    /// URL that is not https://, or http:// to a loopback host; then (re)starts polling.</summary>
+    public string? SaveSettings(string name, string relayUrl)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(relayUrl);
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return NameBlank;
+        }
+
+        if (Encoding.UTF8.GetByteCount(name) > PublicIdentity.MaxNameBytes)
+        {
+            return NameTooLong;
+        }
+
+        string? url = null;
+        if (relayUrl.Trim().Length > 0)
+        {
+            if (!TryRelayUrl(relayUrl.Trim(), out Uri? uri))
+            {
+                return RelayRefused;
+            }
+
+            url = uri.AbsoluteUri;
+        }
+
+        bool restart;
+        lock (gate)
+        {
+            VerdictSettings next = new(name, url);
+            try
+            {
+                settingsStore.Save(next);
+            }
+            catch (Exception error) when (IsStoreError(error))
+            {
+                return SaveFailed;
+            }
+
+            restart = started && !string.Equals(settings.RelayUrl, url, StringComparison.Ordinal);
+            settings = next;
+        }
+
+        if (restart)
+        {
+            StopLoop();
+            Start();
+        }
+
+        RaiseChanged();
+        return null;
+    }
+
+    /// <summary>Adds the peer of a pasted card; a card <see cref="PeerCard.Parse"/> or <see cref="PeerBook.Add"/>
+    /// refuses gives that fixed message and changes nothing.</summary>
+    public string? AddPeer(string card)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+        lock (gate)
+        {
+            PublicIdentity peer;
+            try
+            {
+                peer = PeerCard.Parse(card);
+                book.Add(peer);
+            }
+            catch (IdentityException error)
+            {
+                return error.Message;
+            }
+
+            try
+            {
+                peerStore.Save(book);
+            }
+            catch (Exception error) when (IsStoreError(error))
+            {
+                book = peerStore.Load(OwnIdentity(settings.Name));
+                return SaveFailed;
+            }
+        }
+
+        RaiseChanged();
+        return null;
+    }
+
+    /// <summary>Opens a request from the Ask form, stores it and enqueues one sealed request message per
+    /// participant other than this instance. Returns the request's key, or the refusal (the model's
+    /// <see cref="DecisionException"/> text, <see cref="TooLarge"/>, …) with nothing stored or enqueued.</summary>
+    public (string? Key, string? Error) Send(AskDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        lock (gate)
+        {
+            DateTimeOffset now = time.GetUtcNow();
+            DecisionRequest request = new(NewId(), own, time);
+            try
+            {
+                request.SetQuestion(draft.Question);
+                request.SetContext(draft.Context);
+                request.SetOptions(draft.Options.Select((option, index) => new DecisionOption(
+                    OptionId(index), option.Title, Lines(option.Pros), Lines(option.Cons))));
+                request.SetRecommendation(
+                    draft.Recommended is { } index && index >= 0 && index < draft.Options.Count
+                        ? OptionId(index)
+                        : null);
+                request.SetDeciders(draft.Deciders.Select(id => new ParticipantId(id)));
+                request.SetConsulted(draft.Consulted.Select(id => new ParticipantId(id)));
+                request.SetRule(draft.Rule);
+                request.SetDeadline(draft.Deadline);
+                request.SetDeadlineOutcome(draft.Outcome);
+                request.Open(now);
+            }
+            catch (DecisionException error)
+            {
+                return (null, error.Message);
+            }
+
+            List<ParticipantId> others = Others(request);
+            if (others.Any(participant => PeerOf(participant) is null))
+            {
+                return (null, "Every participant must be a peer or this instance.");
+            }
+
+            byte[] payload = RequestMessages.Payload(request);
+            List<OutboxItem> items = [];
+            List<Delivery> deliveries = [];
+            foreach (ParticipantId participant in others)
+            {
+                OutboxItem? item = Seal(participant, RequestMessages.Kind, payload, now);
+                if (item is null)
+                {
+                    return (null, TooLarge);
+                }
+
+                items.Add(item);
+                deliveries.Add(new Delivery(participant, item.Id));
+            }
+
+            StoredRequest stored = new()
+            {
+                Record = request.ToRecord(),
+                At = now,
+                Revision = 0,
+                CommentIds = [],
+                Answered = [],
+                OwnVerdict = null,
+                Deliveries = deliveries,
+            };
+            string? failed = Commit([.. requests, stored], items);
+            if (failed is not null)
+            {
+                return (null, failed);
+            }
+
+            RaiseChangedLater();
+            return (KeyOf(stored), null);
+        }
+    }
+
+    /// <summary>Comments on a request: the asker adds it at once and sends an update; a participant sends it to the
+    /// asker (it shows once the asker's update arrives).</summary>
+    public string? Comment(string key, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        lock (gate)
+        {
+            StoredRequest? stored = FindByKey(key);
+            if (stored is null)
+            {
+                return "The request is not known.";
+            }
+
+            DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+            try
+            {
+                request.AddComment(own, text);
+            }
+            catch (DecisionException error)
+            {
+                return error.Message;
+            }
+
+            string? failed;
+            if (request.Asker == own)
+            {
+                failed = CommitChange(stored, request, null);
+            }
+            else
+            {
+                byte[] payload = CommentMessages.Payload(request.Id, NewId(), text);
+                OutboxItem? item = Seal(request.Asker, CommentMessages.Kind, payload, time.GetUtcNow());
+                failed = item is null ? "The comment is too large to send." : Commit(requests, [item]);
+            }
+
+            if (failed is null)
+            {
+                RaiseChangedLater();
+            }
+
+            return failed;
+        }
+    }
+
+    /// <summary>Gives this instance's verdict: the asker applies it at once and sends an update; a decider who is
+    /// not the asker sends a signed verdict to the asker. The model's refusals come back as their text.</summary>
+    public string? GiveVerdict(string key, string optionId, string? reason)
+    {
+        ArgumentNullException.ThrowIfNull(optionId);
+        string? why = string.IsNullOrWhiteSpace(reason) ? null : reason;
+        lock (gate)
+        {
+            StoredRequest? stored = FindByKey(key);
+            if (stored is null)
+            {
+                return "The request is not known.";
+            }
+
+            DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+            string? ownChoice = OwnChoice(stored, request);
+            if (ownChoice is not null
+                && (Taken(stored, request) || !string.Equals(ownChoice, optionId, StringComparison.Ordinal)))
+            {
+                // A verdict is final; a decider may only send the same one again while the asker has not taken it.
+                return VerdictGiven;
+            }
+
+            try
+            {
+                request.GiveVerdict(own, optionId, why);
+            }
+            catch (DecisionException error)
+            {
+                return error.Message;
+            }
+
+            string? failed;
+            if (request.Asker == own)
+            {
+                failed = CommitChange(stored, request, null);
+            }
+            else
+            {
+                byte[] payload = SignedVerdicts.Payload(request.Id, optionId, why);
+                OutboxItem? item = Seal(request.Asker, SignedVerdicts.Kind, payload, time.GetUtcNow());
+                if (item is null)
+                {
+                    return "The verdict is too large to send.";
+                }
+
+                StoredRequest next = With(stored, stored.Record, stored.Revision, stored.Answered, optionId);
+                failed = Commit(Replace(stored, next), [item]);
+            }
+
+            if (failed is null)
+            {
+                RaiseChangedLater();
+            }
+
+            return failed;
+        }
+    }
+
+    /// <summary>Takes one fetched blob (<see cref="MessageInbox"/>). Every blob that does not open, is refused or
+    /// replays a known one is dropped: it changes nothing, is never answered, counts in <see cref="RefusedCount"/>
+    /// and returns true, so the poller deletes it. False only when a change could not be saved (it stays on the
+    /// relay).</summary>
+    public bool Receive(RelayMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        lock (gate)
+        {
+            string? refusal;
+            try
+            {
+                OpenedMessage opened = envelope.Open(keys, book, message.Blob);
+                ParticipantId sender = ParticipantId.FromSigningKey(opened.Sender.SigningKey);
+                refusal = opened.Kind switch
+                {
+                    RequestMessages.Kind => ReceiveRequest(sender, opened.Payload),
+                    UpdateMessages.Kind => ReceiveUpdate(sender, opened.Payload),
+                    CommentMessages.Kind => ReceiveComment(sender, opened.Payload),
+                    SignedVerdicts.Kind => ReceiveVerdict(sender, opened),
+                    _ => "The message kind is not known.",
+                };
+            }
+            catch (IdentityException error)
+            {
+                refusal = error.Message;
+            }
+            catch (DecisionException error)
+            {
+                refusal = error.Message;
+            }
+            catch (StoreException)
+            {
+                return false;
+            }
+
+            if (refusal is not null)
+            {
+                refusedCount++;
+                lastRefusal = refusal;
+            }
+        }
+
+        RaiseChanged();
+        return true;
+    }
+
+    /// <summary>One poll of the relay (fetch, take, delete, send due outbox items); nothing without a relay
+    /// URL.</summary>
+    public async Task PollOnceAsync(CancellationToken cancel)
+    {
+        RelayPoller? current;
+        lock (gate)
+        {
+            current = CurrentPoller();
+        }
+
+        if (current is not null)
+        {
+            await current.PollOnceAsync(cancel);
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>Starts <see cref="RelayPoller.RunAsync"/> in the background once settings name a relay URL (now, or
+    /// when <see cref="SaveSettings"/> sets one later); a later relay URL change restarts it.</summary>
+    public void Start()
+    {
+        lock (gate)
+        {
+            started = true;
+            if (running is not null)
+            {
+                return;
+            }
+
+            RelayPoller? current = CurrentPoller();
+            if (current is null)
+            {
+                return;
+            }
+
+            running = new CancellationTokenSource();
+            CancellationToken token = running.Token;
+            _ = Task.Run(() => current.RunAsync(token), CancellationToken.None);
+        }
+    }
+
+    /// <summary>Stops polling until the next <see cref="Start"/>.</summary>
+    public void Stop()
+    {
+        lock (gate)
+        {
+            started = false;
+        }
+
+        StopLoop();
+    }
+
+    private void StopLoop()
+    {
+        CancellationTokenSource? stopping;
+        lock (gate)
+        {
+            stopping = running;
+            running = null;
+        }
+
+        stopping?.Cancel();
+        stopping?.Dispose();
+    }
+
+    public void Dispose()
+    {
+        Stop();
+    }
+
+    private static bool TryRelayUrl(string text, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)
+    {
+        if (!Uri.TryCreate(text, UriKind.Absolute, out uri)
+            || uri.UserInfo.Length > 0
+            || uri.Host.Length == 0)
+        {
+            return false;
+        }
+
+        return uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback);
+    }
+
+    private static string OptionId(int index)
+    {
+        return "o" + (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static IEnumerable<string> Lines(string text)
+    {
+        return text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0);
+    }
+
+    private static bool IsStoreError(Exception error)
+    {
+        return error is IdentityException or IOException or UnauthorizedAccessException;
+    }
+
+    private static string KeyOf(StoredRequest stored)
+    {
+        return stored.Record.Asker.Value + "/" + stored.Record.Id;
+    }
+
+    private static StoredRequest With(
+        StoredRequest stored, RequestRecord record, long revision, IReadOnlyList<ParticipantId> answered,
+        string? ownVerdict, CommentKey? newKey = null)
+    {
+        return new StoredRequest
+        {
+            Record = record,
+            At = stored.At,
+            Revision = revision,
+            CommentIds = newKey is null ? stored.CommentIds : [.. stored.CommentIds, newKey],
+            Answered = answered,
+            OwnVerdict = ownVerdict,
+            Deliveries = stored.Deliveries,
+        };
+    }
+
+    private static List<ParticipantId> Others(DecisionRequest request)
+    {
+        return request.Deciders.Concat(request.Consulted)
+            .Where(participant => participant != request.Asker)
+            .Distinct()
+            .ToList();
+    }
+
+    private string? ReceiveRequest(ParticipantId sender, byte[] payload)
+    {
+        DecisionRequest request = RequestMessages.Read(sender, payload, time);
+        if (!request.Deciders.Contains(own) && !request.Consulted.Contains(own))
+        {
+            return "The request does not name this instance.";
+        }
+
+        if (requests.Any(stored => stored.Record.Asker == sender
+            && string.Equals(stored.Record.Id, request.Id, StringComparison.Ordinal)))
+        {
+            return "The request is already known.";
+        }
+
+        StoredRequest added = new()
+        {
+            Record = request.ToRecord(),
+            At = time.GetUtcNow(),
+            Revision = 0,
+            CommentIds = [],
+            Answered = [],
+            OwnVerdict = null,
+            Deliveries = [],
+        };
+        CommitOrThrow([.. requests, added], []);
+        return null;
+    }
+
+    private string? ReceiveUpdate(ParticipantId sender, byte[] payload)
+    {
+        UpdatePayload update = UpdateMessages.Read(payload);
+        StoredRequest? stored = Find(sender, update.RequestId);
+        if (stored is null)
+        {
+            return "The update is for an unknown request.";
+        }
+
+        if (update.Revision <= stored.Revision)
+        {
+            return "The update is not newer than the one held.";
+        }
+
+        DecisionRequest next = update.ApplyTo(DecisionRequest.FromRecord(stored.Record, time), time);
+        StoredRequest replaced = With(stored, next.ToRecord(), update.Revision, update.Answered, stored.OwnVerdict);
+        CommitOrThrow(Replace(stored, replaced), []);
+        return null;
+    }
+
+    private string? ReceiveComment(ParticipantId sender, byte[] payload)
+    {
+        CommentPayload comment = CommentMessages.Read(payload);
+        StoredRequest? stored = Find(own, comment.RequestId);
+        if (stored is null)
+        {
+            return "The comment is for a request this instance did not ask.";
+        }
+
+        if (stored.CommentIds.Any(key => key.Author == sender
+            && string.Equals(key.CommentId, comment.CommentId, StringComparison.Ordinal)))
+        {
+            return "The comment was already taken.";
+        }
+
+        DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+        request.AddComment(sender, comment.Text);
+        string? failed = CommitChange(stored, request, new CommentKey(sender, comment.CommentId));
+        if (failed == TooLarge)
+        {
+            return failed;
+        }
+
+        if (failed is not null)
+        {
+            throw new StoreException();
+        }
+
+        return null;
+    }
+
+    private string? ReceiveVerdict(ParticipantId sender, OpenedMessage opened)
+    {
+        StoredRequest? stored = Find(own, SignedVerdicts.RequestIdOf(opened));
+        if (stored is null)
+        {
+            return "The verdict is for a request this instance did not ask.";
+        }
+
+        // A verdict is final: the payload has no id or counter, so a relay could otherwise replay an older one.
+        if (stored.Record.Verdicts.Any(verdict => verdict.Decider == sender))
+        {
+            return VerdictKnown;
+        }
+
+        DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+        SignedVerdicts.Apply(request, opened);
+        string? failed = CommitChange(stored, request, null);
+        if (failed == TooLarge)
+        {
+            return failed;
+        }
+
+        if (failed is not null)
+        {
+            throw new StoreException();
+        }
+
+        return null;
+    }
+
+    /// <summary>The asker's change of one of its requests: the next revision, stored, plus an update to every
+    /// participant other than this instance.</summary>
+    private string? CommitChange(StoredRequest stored, DecisionRequest request, CommentKey? newKey)
+    {
+        long revision = stored.Revision + 1;
+        byte[] payload = UpdateMessages.Payload(request, revision);
+        DateTimeOffset now = time.GetUtcNow();
+        List<OutboxItem> items = [];
+        foreach (ParticipantId participant in Others(request))
+        {
+            OutboxItem? item = Seal(participant, UpdateMessages.Kind, payload, now);
+            if (item is null)
+            {
+                return TooLarge;
+            }
+
+            items.Add(item);
+        }
+
+        StoredRequest next = With(stored, request.ToRecord(), revision, stored.Answered, stored.OwnVerdict, newKey);
+        return Commit(Replace(stored, next), items);
+    }
+
+    /// <summary>Saves <paramref name="next"/> as the request list, then adds <paramref name="items"/> to the outbox;
+    /// when either fails nothing changes (the request file is written back) and it returns
+    /// <see cref="SaveFailed"/>.</summary>
+    private string? Commit(List<StoredRequest> next, IReadOnlyList<OutboxItem> items)
+    {
+        try
+        {
+            requestStore.Save(next);
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            return SaveFailed;
+        }
+
+        if (items.Count > 0)
+        {
+            try
+            {
+                outbox.AddRange(items);
+            }
+            catch (Exception error) when (IsStoreError(error))
+            {
+                try
+                {
+                    requestStore.Save(requests);
+                }
+                catch (Exception again) when (IsStoreError(again))
+                {
+                    // The in-memory list stays the authority; the next save writes it.
+                }
+
+                return SaveFailed;
+            }
+        }
+
+        requests = next;
+        return null;
+    }
+
+    private void CommitOrThrow(List<StoredRequest> next, IReadOnlyList<OutboxItem> items)
+    {
+        if (Commit(next, items) is not null)
+        {
+            throw new StoreException();
+        }
+    }
+
+    private OutboxItem? Seal(ParticipantId recipient, string kind, byte[] payload, DateTimeOffset now)
+    {
+        PublicIdentity? peer = PeerOf(recipient);
+        if (peer is null)
+        {
+            return null;
+        }
+
+        byte[] blob;
+        try
+        {
+            blob = envelope.Seal(keys, peer, kind, payload, random);
+        }
+        catch (IdentityException)
+        {
+            return null;
+        }
+
+        return new OutboxItem(NewId(), peer.SigningKey, blob, now);
+    }
+
+    private List<StoredRequest> Replace(StoredRequest old, StoredRequest next)
+    {
+        return requests.Select(stored => ReferenceEquals(stored, old) ? next : stored).ToList();
+    }
+
+    private StoredRequest? Find(ParticipantId asker, string id)
+    {
+        return requests.FirstOrDefault(stored => stored.Record.Asker == asker
+            && string.Equals(stored.Record.Id, id, StringComparison.Ordinal));
+    }
+
+    private StoredRequest? FindByKey(string key)
+    {
+        return requests.FirstOrDefault(stored => string.Equals(KeyOf(stored), key, StringComparison.Ordinal));
+    }
+
+    private PublicIdentity? PeerOf(ParticipantId participant)
+    {
+        return book.Peers.FirstOrDefault(peer => ParticipantId.FromSigningKey(peer.SigningKey) == participant);
+    }
+
+    private string NameOf(ParticipantId participant)
+    {
+        if (participant == own)
+        {
+            return string.IsNullOrWhiteSpace(settings.Name) ? "me" : settings.Name;
+        }
+
+        return PeerOf(participant)?.Name ?? "Unknown peer";
+    }
+
+    private PublicIdentity OwnIdentity(string name)
+    {
+        return keys.Identity(string.IsNullOrWhiteSpace(name) ? UnsetName : name);
+    }
+
+    private string NewId()
+    {
+        return Base64Url.EncodeToString(random.GetBytes(16));
+    }
+
+    private RelayPoller? CurrentPoller()
+    {
+        if (settings.RelayUrl is null)
+        {
+            return null;
+        }
+
+        if (poller is null || !string.Equals(pollerUrl, settings.RelayUrl, StringComparison.Ordinal))
+        {
+            RelayClient client = new(http, new Uri(settings.RelayUrl), keys, time, nonces);
+            RelayOutbox relayOutbox = new(client, new NotifyingOutbox(outbox, RaiseChanged), time);
+            poller = new RelayPoller(client, new MessageInbox(this), relayOutbox, time, pollInterval);
+            pollerUrl = settings.RelayUrl;
+        }
+
+        return poller;
+    }
+
+    private List<RequestView> Views(bool mine)
+    {
+        lock (gate)
+        {
+            return requests
+                .Where(stored => (stored.Record.Asker == own) == mine)
+                .OrderByDescending(stored => stored.At)
+                .Select(View)
+                .ToList();
+        }
+    }
+
+    /// <summary>The option this instance chose as decider, or null.</summary>
+    private string? OwnChoice(StoredRequest stored, DecisionRequest request)
+    {
+        return request.Asker == own
+            ? request.Verdicts.FirstOrDefault(verdict => verdict.Decider == own)?.OptionId
+            : stored.OwnVerdict;
+    }
+
+    /// <summary>True when the asker has this instance's verdict: its own record (asker) or the latest update's
+    /// answered list (any other decider).</summary>
+    private bool Taken(StoredRequest stored, DecisionRequest request)
+    {
+        return request.Asker == own
+            ? request.Verdicts.Any(verdict => verdict.Decider == own)
+            : stored.Answered.Contains(own);
+    }
+
+    private RequestView View(StoredRequest stored)
+    {
+        DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+        bool mine = request.Asker == own;
+        DateTimeOffset now = time.GetUtcNow();
+        bool isDecider = request.Deciders.Contains(own);
+        string? ownChoice = OwnChoice(stored, request);
+        bool taken = Taken(stored, request);
+        bool consultDone = request.ConsultDone(now);
+        string? blocked = null;
+        if (request.Status != RequestStatus.Open)
+        {
+            blocked = "The request is not open.";
+        }
+        else if (ownChoice is not null)
+        {
+            blocked = taken ? VerdictGiven : VerdictSent;
+        }
+        else if (!consultDone)
+        {
+            blocked = ConsultPending;
+        }
+
+        List<ParticipantView> participants = [];
+        foreach (ParticipantId decider in request.Deciders)
+        {
+            participants.Add(Participant(stored, request, decider, "Decider", mine));
+        }
+
+        foreach (ParticipantId person in request.Consulted)
+        {
+            participants.Add(Participant(stored, request, person, "Consulted", mine));
+        }
+
+        return new RequestView
+        {
+            Key = KeyOf(stored),
+            Id = request.Id,
+            IsMine = mine,
+            AskerName = NameOf(request.Asker),
+            Status = request.Status,
+            Question = request.Question,
+            Context = request.Context,
+            Rule = request.Rule,
+            Deadline = request.Deadline,
+            At = stored.At,
+            Revision = stored.Revision,
+            Options = request.Options
+                .Select(option => new OptionView
+                {
+                    Id = option.Id,
+                    Title = option.Title,
+                    Pros = option.Pros,
+                    Cons = option.Cons,
+                    Recommended = string.Equals(option.Id, request.Recommendation, StringComparison.Ordinal),
+                })
+                .ToList(),
+            Comments = request.Comments
+                .Select(comment => new CommentView
+                {
+                    AuthorName = NameOf(comment.Author),
+                    At = comment.At,
+                    Text = comment.Text,
+                })
+                .ToList(),
+            Participants = participants,
+            DecidedTitle = request.DecidedOption?.Title,
+            IsDecider = isDecider,
+            CanComment = request.Status == RequestStatus.Open,
+            VerdictBlocked = blocked,
+            OwnVerdictTitle = ownChoice is null ? null : TitleOf(request, ownChoice),
+            OwnVerdictId = ownChoice,
+            CanResend = ownChoice is not null && !taken && consultDone && request.Status == RequestStatus.Open,
+        };
+    }
+
+    private ParticipantView Participant(
+        StoredRequest stored, DecisionRequest request, ParticipantId participant, string role, bool mine)
+    {
+        DeliveryState delivery = DeliveryState.None;
+        if (mine && participant != own)
+        {
+            Delivery? sent = stored.Deliveries.FirstOrDefault(item => item.Participant == participant);
+            OutboxItem? item = sent is null ? null : outbox.Find(sent.OutboxId);
+            delivery = item?.State switch
+            {
+                OutboxState.Delivered => DeliveryState.Delivered,
+                OutboxState.Failed => DeliveryState.Failed,
+                _ => DeliveryState.NotYetDelivered,
+            };
+        }
+
+        string? answer = null;
+        if (role == "Decider")
+        {
+            if (mine)
+            {
+                Core.Verdict? verdict = request.Verdicts.FirstOrDefault(given => given.Decider == participant);
+                answer = verdict is null ? "Waiting" : TitleOf(request, verdict.OptionId);
+            }
+            else
+            {
+                answer = stored.Answered.Contains(participant) ? "Answered" : "Waiting";
+            }
+        }
+
+        return new ParticipantView
+        {
+            Id = participant.Value,
+            Name = NameOf(participant),
+            Role = role,
+            IsMe = participant == own,
+            Delivery = delivery,
+            CommentCount = request.Comments.Count(comment => comment.Author == participant),
+            Answer = answer,
+        };
+    }
+
+    private static string TitleOf(DecisionRequest request, string optionId)
+    {
+        return request.Options.FirstOrDefault(option => option.Id == optionId)?.Title ?? "";
+    }
+
+    private void RaiseChanged()
+    {
+        Changed?.Invoke();
+    }
+
+    /// <summary>Called inside the lock after a change: the handlers run on the thread pool, outside it.</summary>
+    private void RaiseChangedLater()
+    {
+        _ = Task.Run(RaiseChanged);
+    }
+
+    /// <summary>A change could not be saved: the blob stays on the relay.</summary>
+    private sealed class StoreException : Exception
+    {
+    }
+}

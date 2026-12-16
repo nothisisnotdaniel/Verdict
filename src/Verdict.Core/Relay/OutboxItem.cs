@@ -29,6 +29,35 @@ public sealed class OutboxItem
         State = OutboxState.NotYetDelivered;
     }
 
+    /// <summary>An item as a durable store kept it (the desktop's <c>outbox.json</c>): every field as it was saved.
+    /// </summary>
+    public static OutboxItem Restore(
+        string id,
+        byte[] recipientKey,
+        byte[] blob,
+        DateTimeOffset createdAt,
+        OutboxState state,
+        int attempts,
+        DateTimeOffset nextAttemptAt,
+        int? lastStatusCode,
+        string? messageId)
+    {
+        if (!Enum.IsDefined(state))
+        {
+            throw new ArgumentOutOfRangeException(nameof(state));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegative(attempts);
+        return new OutboxItem(id, recipientKey, blob, createdAt)
+        {
+            State = state,
+            Attempts = attempts,
+            NextAttemptAt = nextAttemptAt,
+            LastStatusCode = lastStatusCode,
+            MessageId = messageId,
+        };
+    }
+
     public string Id { get; }
 
     public byte[] RecipientKey { get; }

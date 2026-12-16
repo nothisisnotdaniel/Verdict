@@ -1,0 +1,138 @@
+@* The Ask form: question, context, two or more options with pros and cons, a recommendation, deciders and consulted
+   people from the peers and "me", the rule, an optional deadline and its outcome (docs/desktop.md). A refused send
+   shows the fixed message and keeps the form. *@
+@inherits LiveComponent
+
+<h1>Ask</h1>
+<label>Question <input class="question" @bind="draft.Question" /></label>
+<label>Context <textarea class="context" @bind="draft.Context"></textarea></label>
+<fieldset class="options">
+    <legend>Options</legend>
+    @for (int index = 0; index < draft.Options.Count; index++)
+    {
+        int at = index;
+        OptionDraft option = draft.Options[at];
+        <div class="option-draft">
+            <input class="option-title" placeholder="Title" aria-label="@($"Option {at + 1} title")" @bind="option.Title" />
+            <textarea class="option-pros" placeholder="Pros, one per line" aria-label="@($"Option {at + 1} pros")"
+                      @bind="option.Pros"></textarea>
+            <textarea class="option-cons" placeholder="Cons, one per line" aria-label="@($"Option {at + 1} cons")"
+                      @bind="option.Cons"></textarea>
+            <label><input type="radio" name="recommended" class="recommend" checked="@(draft.Recommended == at)"
+                          aria-label="@($"Recommend option {at + 1}")"
+                          @onchange="() => draft.Recommended = at" /> Recommended</label>
+            @if (draft.Options.Count > 2)
+            {
+                <button class="remove-option" @onclick="() => RemoveOption(at)">Remove</button>
+            }
+        </div>
+    }
+    <button class="add-option" @onclick="() => draft.Options.Add(new OptionDraft())">Add option</button>
+</fieldset>
+<fieldset class="people">
+    <legend>People</legend>
+    <table>
+        <thead><tr><th>Person</th><th>Decides</th><th>Consulted</th></tr></thead>
+        <tbody>
+            @foreach (PeerView person in people)
+            {
+                string id = person.Id;
+                <tr class="person" data-id="@id">
+                    <td class="line" title="@SafeText.OneLine(person.Name)">@SafeText.OneLine(person.Name)</td>
+                    <td><input type="checkbox" class="decider" checked="@draft.Deciders.Contains(id)"
+                               aria-label="@($"Decides: {SafeText.OneLine(person.Name)}")"
+                               @onchange="e => Toggle(draft.Deciders, id, e)" /></td>
+                    <td><input type="checkbox" class="consulted" checked="@draft.Consulted.Contains(id)"
+                               aria-label="@($"Consulted: {SafeText.OneLine(person.Name)}")"
+                               @onchange="e => Toggle(draft.Consulted, id, e)" /></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</fieldset>
+<label>Rule
+    <select class="rule" @bind="draft.Rule">
+        @foreach (DecisionRule rule in Enum.GetValues<DecisionRule>())
+        {
+            <option value="@rule">@Shown.Rule(rule)</option>
+        }
+    </select>
+</label>
+<label>Deadline <input type="datetime-local" class="deadline" value="@deadline"
+                         @onchange="e => deadline = e.Value?.ToString() ?? string.Empty" /></label>
+<label>At the deadline
+    <select class="outcome" @bind="draft.Outcome">
+        <option value="@DeadlineOutcome.CloseUndecided">Close undecided</option>
+        <option value="@DeadlineOutcome.Escalate">Escalate</option>
+    </select>
+</label>
+<button class="send" @onclick="Send">Send</button>
+@if (message is not null)
+{
+    <p class="error" role="alert">@message</p>
+}
+
+@code {
+    private AskDraft draft = new();
+    private List<PeerView> people = [];
+    private string deadline = "";
+    private string? message;
+
+    [Parameter]
+    public EventCallback<string> OnSent { get; set; }
+
+    protected override void Refresh()
+    {
+        people = [new PeerView { Id = App.OwnId, Name = "me" }, .. App.Peers];
+    }
+
+    private static void Toggle(List<string> list, string id, ChangeEventArgs change)
+    {
+        list.Remove(id);
+        if (change.Value is true)
+        {
+            list.Add(id);
+        }
+    }
+
+    private void RemoveOption(int at)
+    {
+        draft.Options.RemoveAt(at);
+        if (draft.Recommended == at)
+        {
+            draft.Recommended = null;
+        }
+        else if (draft.Recommended > at)
+        {
+            draft.Recommended--;
+        }
+    }
+
+    private async Task Send()
+    {
+        if (deadline.Trim().Length > 0)
+        {
+            DateTimeOffset? at = Shown.LocalInput(deadline, App.Time);
+            if (at is null)
+            {
+                message = "The deadline is not a time.";
+                return;
+            }
+
+            draft.Deadline = at;
+        }
+        else
+        {
+            draft.Deadline = null;
+        }
+
+        (string? key, string? error) = App.Send(draft);
+        message = error;
+        if (key is not null)
+        {
+            draft = new AskDraft();
+            deadline = "";
+            await OnSent.InvokeAsync(key);
+        }
+    }
+}

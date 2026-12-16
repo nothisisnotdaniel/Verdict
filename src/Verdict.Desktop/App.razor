@@ -1,0 +1,81 @@
+@* The window: a left navigation and one page at a time (docs/desktop.md). *@
+@if (Start.App is null)
+{
+    <main class="start-error"><p class="error" role="alert">@Start.Error</p></main>
+}
+else
+{
+    <div class="shell">
+        <nav class="nav">
+            <button class="@NavClass(Page.Inbox)" aria-current="@Current(Page.Inbox)" @onclick="() => Show(Page.Inbox)">Inbox</button>
+            <button class="@NavClass(Page.Sent)" aria-current="@Current(Page.Sent)" @onclick="() => Show(Page.Sent)">Sent</button>
+            <button class="@NavClass(Page.Ask)" aria-current="@Current(Page.Ask)" @onclick="() => Show(Page.Ask)">Ask</button>
+            <button class="@NavClass(Page.Peers)" aria-current="@Current(Page.Peers)" @onclick="() => Show(Page.Peers)">Peers</button>
+            <button class="@NavClass(Page.Settings)" aria-current="@Current(Page.Settings)" @onclick="() => Show(Page.Settings)">Settings</button>
+        </nav>
+        <main class="page">
+            @switch (page)
+            {
+                case Page.Inbox:
+                    <RequestList Mine="false" OnOpen="Open" />
+                    break;
+                case Page.Sent:
+                    <RequestList Mine="true" OnOpen="Open" />
+                    break;
+                case Page.Ask:
+                    <AskPage OnSent="Open" />
+                    break;
+                case Page.Request:
+                    <RequestPage Key="@openKey" OnBack="() => Show(back)" />
+                    break;
+                case Page.Peers:
+                    <PeersPage />
+                    break;
+                default:
+                    <SettingsPage />
+                    break;
+            }
+        </main>
+    </div>
+}
+
+@code {
+    private enum Page
+    {
+        Inbox,
+        Sent,
+        Ask,
+        Request,
+        Peers,
+        Settings,
+    }
+
+    private Page page = Page.Inbox;
+    private string openKey = "";
+    private Page back = Page.Inbox;
+
+    [Inject]
+    internal StartResult Start { get; set; } = null!;
+
+    private string NavClass(Page target)
+    {
+        return target == page ? "active" : "";
+    }
+
+    private string? Current(Page target)
+    {
+        return target == page ? "page" : null;
+    }
+
+    private void Show(Page target)
+    {
+        page = target;
+    }
+
+    private void Open(string key)
+    {
+        openKey = key;
+        back = page == Page.Sent || page == Page.Ask ? Page.Sent : Page.Inbox;
+        page = Page.Request;
+    }
+}

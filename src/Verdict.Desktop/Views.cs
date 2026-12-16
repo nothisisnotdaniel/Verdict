@@ -1,0 +1,159 @@
+using Verdict.Core;
+
+namespace Verdict.Desktop;
+
+/// <summary>A peer as the Peers page lists it. <see cref="Name"/> is peer text (shown through
+/// <see cref="SafeText.OneLine"/>).</summary>
+internal sealed class PeerView
+{
+    public required string Id { get; init; }
+
+    public required string Name { get; init; }
+}
+
+/// <summary>One option of a shown request. Title, pros and cons are peer text.</summary>
+internal sealed class OptionView
+{
+    public required string Id { get; init; }
+
+    public required string Title { get; init; }
+
+    public required IReadOnlyList<string> Pros { get; init; }
+
+    public required IReadOnlyList<string> Cons { get; init; }
+
+    public required bool Recommended { get; init; }
+}
+
+/// <summary>One comment of a shown request. Author name and text are peer text.</summary>
+internal sealed class CommentView
+{
+    public required string AuthorName { get; init; }
+
+    public required DateTimeOffset At { get; init; }
+
+    public required string Text { get; init; }
+}
+
+/// <summary>Where the request message to one participant stands.</summary>
+internal enum DeliveryState
+{
+    /// <summary>The asker itself: nothing to deliver.</summary>
+    None,
+    NotYetDelivered,
+    Delivered,
+    Failed,
+}
+
+/// <summary>One participant of a shown request: name (peer text), role, delivery of the request (asker only),
+/// comment count and, for a decider, the answer: for the asker "Waiting" or the option title of the current
+/// verdict; for a participant only "Answered" or "Waiting".</summary>
+internal sealed class ParticipantView
+{
+    public required string Id { get; init; }
+
+    public required string Name { get; init; }
+
+    /// <summary>"Decider" or "Consulted".</summary>
+    public required string Role { get; init; }
+
+    public required bool IsMe { get; init; }
+
+    public required DeliveryState Delivery { get; init; }
+
+    public required int CommentCount { get; init; }
+
+    /// <summary>For a decider: "Waiting", "Answered" (participant view) or the chosen option's title (asker view,
+    /// peer text); null for a consulted person.</summary>
+    public required string? Answer { get; init; }
+}
+
+/// <summary>A request as the pages show it.</summary>
+internal sealed class RequestView
+{
+    /// <summary>Unique per instance: the asker's id and the request id.</summary>
+    public required string Key { get; init; }
+
+    public required string Id { get; init; }
+
+    public required bool IsMine { get; init; }
+
+    public required string AskerName { get; init; }
+
+    public required RequestStatus Status { get; init; }
+
+    public required string Question { get; init; }
+
+    public required string Context { get; init; }
+
+    public required DecisionRule Rule { get; init; }
+
+    public required DateTimeOffset? Deadline { get; init; }
+
+    public required DateTimeOffset At { get; init; }
+
+    public required long Revision { get; init; }
+
+    public required IReadOnlyList<OptionView> Options { get; init; }
+
+    public required IReadOnlyList<CommentView> Comments { get; init; }
+
+    public required IReadOnlyList<ParticipantView> Participants { get; init; }
+
+    /// <summary>The decided option's title (peer text), or null.</summary>
+    public required string? DecidedTitle { get; init; }
+
+    /// <summary>True when this instance is a decider of the request.</summary>
+    public required bool IsDecider { get; init; }
+
+    /// <summary>True when this instance may comment now (open and a participant).</summary>
+    public required bool CanComment { get; init; }
+
+    /// <summary>Why the verdict control is disabled, or null when a verdict can be given now.</summary>
+    public required string? VerdictBlocked { get; init; }
+
+    /// <summary>The title of the option this instance chose, or null.</summary>
+    public required string? OwnVerdictTitle { get; init; }
+
+    /// <summary>The id of the option this instance chose, or null.</summary>
+    public required string? OwnVerdictId { get; init; }
+
+    /// <summary>True when this instance sent its verdict, the asker's latest update does not list it as answered
+    /// and the rule allows a verdict now: it may send the same verdict again (for example after the asker dropped
+    /// it because its clock had not yet passed the deadline).</summary>
+    public required bool CanResend { get; init; }
+}
+
+/// <summary>What the Ask page sends: the form's fields as typed.</summary>
+internal sealed class AskDraft
+{
+    public string Question { get; set; } = "";
+
+    public string Context { get; set; } = "";
+
+    public List<OptionDraft> Options { get; } = [new OptionDraft(), new OptionDraft()];
+
+    /// <summary>The index of the recommended option, or null.</summary>
+    public int? Recommended { get; set; }
+
+    /// <summary>Participant ids (peers' ids or the own id), in the order chosen.</summary>
+    public List<string> Deciders { get; } = [];
+
+    public List<string> Consulted { get; } = [];
+
+    public DecisionRule Rule { get; set; } = DecisionRule.SingleOwner;
+
+    public DateTimeOffset? Deadline { get; set; }
+
+    public DeadlineOutcome Outcome { get; set; } = DeadlineOutcome.CloseUndecided;
+}
+
+/// <summary>One option on the Ask page; pros and cons one per line.</summary>
+internal sealed class OptionDraft
+{
+    public string Title { get; set; } = "";
+
+    public string Pros { get; set; } = "";
+
+    public string Cons { get; set; } = "";
+}

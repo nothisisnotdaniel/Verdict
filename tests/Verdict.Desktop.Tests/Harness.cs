@@ -1,0 +1,226 @@
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Verdict.Core.Identity;
+using Verdict.Core.Relay;
+using Verdict.Core.Tests.Identity;
+using Verdict.Core.Tests.Relay;
+using Verdict.Identity;
+
+namespace Verdict.Desktop.Tests;
+
+/// <summary>The one bounded wait of the page tests: a <c>WaitForAssertion</c> gives up after it.</summary>
+internal static class Wait
+{
+    public static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
+}
+
+/// <summary>A random source that records the 16-byte draws (the ids <see cref="VerdictApp"/> makes).</summary>
+internal sealed class RecordingRandomSource : IRandomSource
+{
+    private readonly FixedRandomSource inner;
+    private readonly List<byte[]> draws = [];
+    private readonly Lock gate = new();
+
+    public RecordingRandomSource(byte seed)
+    {
+        inner = new FixedRandomSource(seed);
+    }
+
+    public IReadOnlyList<byte[]> Draws16
+    {
+        get
+        {
+            lock (gate)
+            {
+                return draws.Where(draw => draw.Length == 16).ToList();
+            }
+        }
+    }
+
+    public byte[] GetBytes(int count)
+    {
+        lock (gate)
+        {
+            byte[] bytes = inner.GetBytes(count);
+            draws.Add(bytes.ToArray());
+            return bytes;
+        }
+    }
+}
+
+/// <summary>Nonces for the test's own relay clients: a running number from 2^30 up, so they never meet the
+/// instances' nonces (from 1 up) in one mailbox.</summary>
+internal sealed class HighNonceSource : INonceSource
+{
+    private int next = 1 << 30;
+
+    public byte[] Next()
+    {
+        byte[] nonce = new byte[16];
+        BitConverter.GetBytes(Interlocked.Increment(ref next)).CopyTo(nonce, 0);
+        return nonce;
+    }
+}
+
+/// <summary>One real relay in <c>WebApplicationFactory</c> on its own data folder and the fake clock, and the
+/// Verdict instances that use it (each with its own data folder, fixed random seed and nonces).</summary>
+internal sealed class Network : IDisposable
+{
+    public static readonly DateTimeOffset Start = new(2026, 3, 2, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly TempFolder root = new();
+    private readonly WebApplicationFactory<global::Verdict.Relay.Program> relay;
+    private readonly List<HttpClient> clients = [];
+    private readonly List<VerdictApp> apps = [];
+    private readonly HighNonceSource testNonces = new();
+
+    public Network()
+    {
+        Clock = new FakeTimeProvider(Start);
+        Clock.SetLocalTimeZone(TimeZoneInfo.Utc);
+        string relayFolder = Path.Combine(root.Path, "relay");
+        Directory.CreateDirectory(relayFolder);
+        relay = new WebApplicationFactory<global::Verdict.Relay.Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Relay:DataFolder", relayFolder);
+            builder.UseSetting("Relay:RequestsPerMinute", "100000");
+            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));
+        });
+    }
+
+    public FakeTimeProvider Clock { get; }
+
+    public Uri RelayUrl => relay.Server.BaseAddress;
+
+    public string FolderOf(string name)
+    {
+        return Path.Combine(root.Path, name);
+    }
+
+    /// <summary>A new instance on the data folder <paramref name="name"/> (created on first use), named
+    /// <paramref name="name"/> with the relay URL set.</summary>
+    public VerdictApp Open(string name, byte seed, IRandomSource? random = null, TimeProvider? time = null)
+    {
+        HttpClient http = relay.CreateClient();
+        clients.Add(http);
+        VerdictApp app = new(new VerdictAppOptions
+        {
+            Folder = FolderOf(name),
+            Time = time ?? Clock,
+            Random = random ?? new FixedRandomSource(seed),
+            Nonces = new FakeNonceSource(),
+            Curve = Instances.Curve,
+            Http = http,
+        });
+        apps.Add(app);
+        Assert.Null(app.SaveSettings(name, RelayUrl.AbsoluteUri));
+        return app;
+    }
+
+    /// <summary>A relay client signing as <paramref name="keys"/> (to post forged blobs straight to the relay).</summary>
+    public RelayClient ClientFor(InstanceKeys keys)
+    {
+        HttpClient http = relay.CreateClient();
+        clients.Add(http);
+        return new RelayClient(http, RelayUrl, keys, Clock, testNonces);
+    }
+
+    /// <summary>Every instance knows every other one.</summary>
+    public static void Introduce(params VerdictApp[] instances)
+    {
+        foreach (VerdictApp app in instances)
+        {
+            foreach (VerdictApp other in instances.Where(other => !ReferenceEquals(other, app)))
+            {
+                Assert.Null(app.AddPeer(other.OwnCard!));
+            }
+        }
+    }
+
+    /// <summary>Polls each instance once, in order.</summary>
+    public static async Task PollAsync(params VerdictApp[] instances)
+    {
+        foreach (VerdictApp app in instances)
+        {
+            await app.PollOnceAsync(CancellationToken.None);
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (VerdictApp app in apps)
+        {
+            app.Dispose();
+        }
+
+        foreach (HttpClient client in clients)
+        {
+            client.Dispose();
+        }
+
+        relay.Dispose();
+        root.Dispose();
+    }
+}
+
+/// <summary>Three instances: A asks, B decides, C is consulted (consult, then owner), all on one relay.</summary>
+internal sealed class Trio : IDisposable
+{
+    public Trio()
+    {
+        Net = new Network();
+        A = Net.Open("Alice", 1);
+        B = Net.Open("Bob", 2);
+        C = Net.Open("Carol", 3);
+        Network.Introduce(A, B, C);
+    }
+
+    public Network Net { get; }
+
+    public VerdictApp A { get; }
+
+    public VerdictApp B { get; }
+
+    public VerdictApp C { get; }
+
+    /// <summary>The Ask form of A: B decides, C is consulted, consult then owner, option 2 recommended.</summary>
+    public AskDraft Draft()
+    {
+        AskDraft draft = new()
+        {
+            Question = "Which database?",
+            Context = "We outgrow files.\nPick one.",
+            Rule = Verdict.Core.DecisionRule.ConsultThenOwner,
+            Recommended = 1,
+        };
+        draft.Options[0].Title = "SQLite";
+        draft.Options[0].Pros = "small\nno server";
+        draft.Options[0].Cons = "one writer";
+        draft.Options[1].Title = "Postgres";
+        draft.Options[1].Pros = "many writers";
+        draft.Options[1].Cons = "a server to run";
+        draft.Deciders.Add(B.OwnId);
+        draft.Consulted.Add(C.OwnId);
+        return draft;
+    }
+
+    /// <summary>A sends the draft and the request reaches B and C.</summary>
+    public async Task<string> AskAsync()
+    {
+        (string? key, string? error) = A.Send(Draft());
+        Assert.Null(error);
+        await Network.PollAsync(A, B, C);
+        return key!;
+    }
+
+    public static string KeyAt(VerdictApp app)
+    {
+        return Assert.Single(app.Inbox.Concat(app.Sent)).Key;
+    }
+
+    public void Dispose()
+    {
+        Net.Dispose();
+    }
+}

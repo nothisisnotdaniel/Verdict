@@ -53,7 +53,7 @@ artifact store); it cannot catch a compromised build job, which reports its own 
 Each archive holds one top folder named like the archive (tarballs keep the relay's exec bit; the build checks it).
 Everything is built with `-p:Version=<v>`; the relay with
 `-p:PublishProfileFullPath=$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml` (single-file, self-contained, see
-[relay.md](relay.md)). The desktop app is still the #5 placeholder and ships as its publish output.
+[relay.md](relay.md)). The desktop app (Photino.Blazor, [desktop.md](desktop.md)) ships as its publish output.
 `PublishProfileTests` loads every `deploy/**/*.pubxml` as XML, so a malformed profile (for example `--` inside an
 XML comment, MSB4024) fails the test suite rather than the release build.
 

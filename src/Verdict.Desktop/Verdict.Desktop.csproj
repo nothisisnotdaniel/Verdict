@@ -1,14 +1,31 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
 
-  <!-- Placeholder entry point; Photino.Blazor arrives with backlog item #5. -->
+  <!-- The desktop app (docs/desktop.md): Photino.Blazor, like Context. -->
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
+    <OutputType>WinExe</OutputType>
     <RootNamespace>Verdict.Desktop</RootNamespace>
+    <!-- The RIDs release.yml publishes, so a locked restore has their runtime packages in packages.lock.json. -->
     <RuntimeIdentifiers>osx-arm64;win-x64</RuntimeIdentifiers>
   </PropertyGroup>
 
+  <!-- Photino.Blazor: the webview host Context uses and audits (spec 704). -->
+  <ItemGroup>
+    <PackageReference Include="Photino.Blazor" Version="4.0.13" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Verdict.Core\Verdict.Core.csproj" />
+    <ProjectReference Include="..\Verdict.Identity\Verdict.Identity.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Update="wwwroot\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Verdict.Desktop.Tests" />
   </ItemGroup>
 
 </Project>
