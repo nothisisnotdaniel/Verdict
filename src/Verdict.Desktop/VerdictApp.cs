@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Text;
 using Verdict.Core;
 using Verdict.Core.Identity;
+using Verdict.Core.Intake;
 using Verdict.Core.Messages;
 using Verdict.Core.Relay;
 using Verdict.Identity;
@@ -28,6 +29,9 @@ internal sealed class VerdictAppOptions
 
     /// <summary>How often the deadline loop runs <see cref="VerdictApp.CheckDeadlines"/>.</summary>
     public TimeSpan DeadlineInterval { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>How often the intake loop runs <see cref="VerdictApp.TakeIntake"/>.</summary>
+    public TimeSpan IntakeInterval { get; init; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>
@@ -36,8 +40,9 @@ internal sealed class VerdictAppOptions
 /// feeds (<see cref="Receive"/>). The asker's instance is the authority: participants send comments and verdicts to
 /// the asker, the asker applies them and sends every participant a signed update with a higher revision
 /// (docs/messages.md). The asker's instance also keeps the deadlines (<see cref="CheckDeadlines"/>): one reminder to
-/// the deciders who have not answered, then the outcome at the deadline. Every action returns null or a fixed refusal
-/// text; peer text never appears in one. Thread-safe: one lock guards the state.
+/// the deciders who have not answered, then the outcome at the deadline. Questions pushed from Context into
+/// <c>intake/</c> become drafts (<see cref="TakeIntake"/>, docs/intake.md). Every action returns null or a fixed
+/// refusal text; peer text never appears in one. Thread-safe: one lock guards the state.
 /// </summary>
 internal sealed class VerdictApp : IDisposable
 {
@@ -55,6 +60,7 @@ internal sealed class VerdictApp : IDisposable
     public const string ReminderNotDecider = "The reminder is for a request this instance does not decide.";
     public const string ReminderNotOpen = "The reminder is for a request that is not open.";
     public const string ReminderTaken = "The reminder was already taken.";
+    public const string DraftUnknown = "The draft is not known.";
 
     /// <summary>The name used for the own key in the peer book until the user sets one.</summary>
     private const string UnsetName = "Verdict";
@@ -69,6 +75,7 @@ internal sealed class VerdictApp : IDisposable
     private readonly HttpClient http;
     private readonly TimeSpan pollInterval;
     private readonly TimeSpan deadlineInterval;
+    private readonly TimeSpan intakeInterval;
     private readonly Envelope envelope;
     private readonly InstanceKeys keys;
     private readonly ParticipantId own;
@@ -76,17 +83,21 @@ internal sealed class VerdictApp : IDisposable
     private readonly PeerStore peerStore;
     private readonly RequestStore requestStore;
     private readonly FileOutboxStore outbox;
+    private readonly IntakeFolder intake;
     private VerdictSettings settings;
     private PeerBook book;
     private List<StoredRequest> requests;
     private RelayPoller? poller;
     private string? pollerUrl;
     private CancellationTokenSource? running;
-    private CancellationTokenSource? deadlines;
+    private CancellationTokenSource? loops;
     private Task? deadlineLoop;
+    private Task? intakeLoop;
     private bool started;
     private int refusedCount;
     private string? lastRefusal;
+    private int intakeRefusedCount;
+    private string? lastIntakeRefusal;
 
     /// <summary>Opens the data folder: creates the keys on first start and loads settings, peers, requests and the
     /// outbox. Throws <see cref="IdentityException"/> (a fixed text) when a file is refused.</summary>
@@ -99,6 +110,7 @@ internal sealed class VerdictApp : IDisposable
         http = options.Http;
         pollInterval = options.PollInterval;
         deadlineInterval = options.DeadlineInterval;
+        intakeInterval = options.IntakeInterval;
         envelope = new Envelope(options.Curve);
         keys = new KeyStore(options.Curve, options.Random).LoadOrCreate(options.Folder);
         own = ParticipantId.FromSigningKey(keys.SigningKey);
@@ -121,6 +133,7 @@ internal sealed class VerdictApp : IDisposable
         }
 
         outbox = new FileOutboxStore(options.Folder);
+        intake = new IntakeFolder(options.Folder);
     }
 
     /// <summary>Raised after any change of state (on any thread).</summary>
@@ -207,11 +220,39 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>Requests sent to this instance, newest first.</summary>
-    public IReadOnlyList<RequestView> Inbox => Views(mine: false);
+    /// <summary>Intake files refused since start (content, file or folder checks); a kept file or a refused
+    /// folder counts once while it stays as it is.</summary>
+    public int IntakeRefusedCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                return intakeRefusedCount;
+            }
+        }
+    }
 
-    /// <summary>Requests this instance asked, newest first.</summary>
-    public IReadOnlyList<RequestView> Sent => Views(mine: true);
+    /// <summary>The fixed reason of the last intake refusal, or null.</summary>
+    public string? LastIntakeRefusal
+    {
+        get
+        {
+            lock (gate)
+            {
+                return lastIntakeRefusal;
+            }
+        }
+    }
+
+    /// <summary>Requests sent to this instance, newest first.</summary>
+    public IReadOnlyList<RequestView> Inbox => Views(mine: false, drafts: false);
+
+    /// <summary>Requests this instance asked (drafts not included), newest first.</summary>
+    public IReadOnlyList<RequestView> Sent => Views(mine: true, drafts: false);
+
+    /// <summary>Drafts (questions pushed from Context, not sent yet), newest first.</summary>
+    public IReadOnlyList<RequestView> Drafts => Views(mine: true, drafts: true);
 
     /// <summary>The outbox items not yet delivered.</summary>
     public int Undelivered => outbox.Items.Count(item => item.State == OutboxState.NotYetDelivered);
@@ -313,17 +354,30 @@ internal sealed class VerdictApp : IDisposable
     }
 
     /// <summary>Opens a request from the Ask form, stores it and enqueues one sealed request message per
-    /// participant other than this instance. Returns the request's key, or the refusal (the model's
-    /// <see cref="DecisionException"/> text, <see cref="TooLarge"/>, …) with nothing stored or enqueued.</summary>
+    /// participant other than this instance. With <see cref="AskDraft.DraftKey"/> it opens that stored draft (same
+    /// id and Context source) in place of a new request. Returns the request's key, or the refusal (the model's
+    /// <see cref="DecisionException"/> text, <see cref="TooLarge"/>, <see cref="DraftUnknown"/>, …) with nothing
+    /// stored or enqueued and the draft unchanged.</summary>
     public (string? Key, string? Error) Send(AskDraft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
         lock (gate)
         {
             DateTimeOffset now = time.GetUtcNow();
-            DecisionRequest request = new(NewId(), own, time);
+            StoredRequest? stored = null;
+            if (draft.DraftKey is not null)
+            {
+                stored = FindDraft(draft.DraftKey);
+                if (stored is null)
+                {
+                    return (null, DraftUnknown);
+                }
+            }
+
+            DecisionRequest request = new(stored?.Record.Id ?? NewId(), own, time);
             try
             {
+                request.SetContextSource(stored?.Record.ContextSource);
                 request.SetQuestion(draft.Question);
                 request.SetContext(draft.Context);
                 request.SetOptions(draft.Options.Select((option, index) => new DecisionOption(
@@ -365,7 +419,7 @@ internal sealed class VerdictApp : IDisposable
                 deliveries.Add(new Delivery(participant, item.Id));
             }
 
-            StoredRequest stored = new()
+            StoredRequest opened = new()
             {
                 Record = request.ToRecord(),
                 At = now,
@@ -376,15 +430,92 @@ internal sealed class VerdictApp : IDisposable
                 Deliveries = deliveries,
                 Reminded = null,
             };
-            string? failed = Commit([.. requests, stored], items);
+            string? failed = Commit(stored is null ? [.. requests, opened] : Replace(stored, opened), items);
             if (failed is not null)
             {
                 return (null, failed);
             }
 
             RaiseChangedLater();
-            return (KeyOf(stored), null);
+            return (KeyOf(opened), null);
         }
+    }
+
+    /// <summary>Removes a stored draft; <see cref="DraftUnknown"/> when <paramref name="key"/> names none.</summary>
+    public string? DiscardDraft(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        lock (gate)
+        {
+            StoredRequest? stored = FindDraft(key);
+            if (stored is null)
+            {
+                return DraftUnknown;
+            }
+
+            string? failed = Commit(requests.Where(entry => !ReferenceEquals(entry, stored)).ToList(), []);
+            if (failed is not null)
+            {
+                return failed;
+            }
+
+            RaiseChangedLater();
+            return null;
+        }
+    }
+
+    /// <summary>One scan of <c>intake/</c> (the intake loop calls it; tests call it directly): each question taken
+    /// becomes a <see cref="RequestStatus.Draft"/> request asked by this instance (a new id, options <c>o1</c>, …,
+    /// the Context source), stored before its file is deleted; nothing is sent. Refusals raise
+    /// <see cref="IntakeRefusedCount"/>. Returns the number of drafts made; 0 when the save failed (the files stay
+    /// for the next scan).</summary>
+    public int TakeIntake()
+    {
+        int made = 0;
+        bool changed;
+        lock (gate)
+        {
+            IntakeScan scan = intake.Scan();
+            changed = scan.Refusals.Count > 0;
+            if (scan.Refusals.Count > 0)
+            {
+                intakeRefusedCount += scan.Refusals.Count;
+                lastIntakeRefusal = scan.Refusals[^1];
+            }
+
+            if (scan.Taken.Count > 0)
+            {
+                DateTimeOffset now = time.GetUtcNow();
+                List<StoredRequest> next = [.. requests];
+                foreach (IntakeFile file in scan.Taken)
+                {
+                    next.Add(DraftOf(file.Question, now));
+                }
+
+                if (Commit(next, []) is null)
+                {
+                    foreach (IntakeFile file in scan.Taken)
+                    {
+                        if (!intake.Delete(file.Name))
+                        {
+                            // Remembered by the folder, so the next scan does not make the draft again.
+                            intakeRefusedCount++;
+                            lastIntakeRefusal = IntakeFolder.NotDeleted;
+                        }
+                    }
+
+                    made = scan.Taken.Count;
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            RaiseChanged();
+        }
+
+        return made;
     }
 
     /// <summary>Comments on a request: the asker adds it at once and sends an update; a participant sends it to the
@@ -652,21 +783,26 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>Starts the deadline loop (<see cref="CheckDeadlines"/> now and every deadline interval, with or
-    /// without a relay) and <see cref="RelayPoller.RunAsync"/> in the background once settings name a relay URL (now,
-    /// or when <see cref="SaveSettings"/> sets one later); a later relay URL change restarts the poller.</summary>
+    /// <summary>Starts the deadline loop (<see cref="CheckDeadlines"/> now and every deadline interval) and the
+    /// intake loop (<see cref="TakeIntake"/> now and every intake interval), both with or without a relay, and
+    /// <see cref="RelayPoller.RunAsync"/> in the background once settings name a relay URL (now, or when
+    /// <see cref="SaveSettings"/> sets one later); a later relay URL change restarts the poller.</summary>
     public void Start()
     {
         lock (gate)
         {
             started = true;
-            if (deadlines is null)
+            if (loops is null)
             {
-                deadlines = new CancellationTokenSource();
-                CancellationToken stop = deadlines.Token;
-                // The first wait starts here, before Start returns, so a clock moved right after Start reaches it.
-                Task first = Task.Delay(deadlineInterval, time, stop);
-                deadlineLoop = Task.Run(() => RunDeadlinesAsync(first, stop), CancellationToken.None);
+                loops = new CancellationTokenSource();
+                CancellationToken stop = loops.Token;
+                // The first waits start here, before Start returns, so a clock moved right after Start reaches them.
+                Task firstDeadline = Task.Delay(deadlineInterval, time, stop);
+                Task firstIntake = Task.Delay(intakeInterval, time, stop);
+                deadlineLoop = Task.Run(
+                    () => RunLoopAsync(firstDeadline, deadlineInterval, CheckDeadlines, stop), CancellationToken.None);
+                intakeLoop = Task.Run(
+                    () => RunLoopAsync(firstIntake, intakeInterval, () => TakeIntake(), stop), CancellationToken.None);
             }
 
             if (running is not null)
@@ -686,24 +822,25 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>Stops polling and the deadline loop until the next <see cref="Start"/>.</summary>
+    /// <summary>Stops polling, the deadline loop and the intake loop until the next <see cref="Start"/>.</summary>
     public void Stop()
     {
         CancellationTokenSource? stopping;
-        Task? loop;
+        Task[] stopped;
         lock (gate)
         {
             started = false;
-            stopping = deadlines;
-            loop = deadlineLoop;
-            deadlines = null;
+            stopping = loops;
+            stopped = new[] { deadlineLoop, intakeLoop }.OfType<Task>().ToArray();
+            loops = null;
             deadlineLoop = null;
+            intakeLoop = null;
         }
 
         StopLoop();
         stopping?.Cancel();
         // A check still running after the limit finishes on its own; it holds no file open.
-        loop?.Wait(StopLimit);
+        Task.WaitAll(stopped, StopLimit);
 
         stopping?.Dispose();
     }
@@ -758,16 +895,18 @@ internal sealed class VerdictApp : IDisposable
         return stored.Record.Asker.Value + "/" + stored.Record.Id;
     }
 
-    private async Task RunDeadlinesAsync(Task first, CancellationToken stop)
+    /// <summary>A background loop: <paramref name="check"/> now, after <paramref name="first"/> and then every
+    /// <paramref name="interval"/> on the clock until <paramref name="stop"/>.</summary>
+    private async Task RunLoopAsync(Task first, TimeSpan interval, Action check, CancellationToken stop)
     {
         try
         {
-            CheckDeadlinesOnce();
+            CheckOnce(check);
             await first;
             while (true)
             {
-                CheckDeadlinesOnce();
-                await Task.Delay(deadlineInterval, time, stop);
+                CheckOnce(check);
+                await Task.Delay(interval, time, stop);
             }
         }
         catch (OperationCanceledException)
@@ -776,18 +915,40 @@ internal sealed class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>One check of the deadline loop: a failure (a save that fails, ...) does not end the loop; the next
-    /// check tries again, as the relay poller does.</summary>
-    private void CheckDeadlinesOnce()
+    /// <summary>One check of a loop: a failure (a save that fails, ...) does not end the loop; the next check tries
+    /// again, as the relay poller does.</summary>
+    private static void CheckOnce(Action check)
     {
         try
         {
-            CheckDeadlines();
+            check();
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             // Tried again at the next check.
         }
+    }
+
+    /// <summary>A draft asked by this instance from a pushed question: a new id, options o1, ... and the
+    /// source.</summary>
+    private StoredRequest DraftOf(PushedQuestion pushed, DateTimeOffset now)
+    {
+        DecisionRequest request = new(NewId(), own, time);
+        request.SetQuestion(pushed.Question);
+        request.SetOptions(pushed.Options.Select((option, index) => new DecisionOption(
+            OptionId(index), option.Title, option.Pros, option.Cons)));
+        request.SetContextSource(pushed.Source);
+        return new StoredRequest
+        {
+            Record = request.ToRecord(),
+            At = now,
+            Revision = 0,
+            CommentIds = [],
+            Answered = [],
+            OwnVerdict = null,
+            Deliveries = [],
+            Reminded = null,
+        };
     }
 
     private static StoredRequest With(
@@ -1148,6 +1309,15 @@ internal sealed class VerdictApp : IDisposable
         return requests.FirstOrDefault(stored => string.Equals(KeyOf(stored), key, StringComparison.Ordinal));
     }
 
+    /// <summary>The stored draft this instance holds under <paramref name="key"/>, or null.</summary>
+    private StoredRequest? FindDraft(string key)
+    {
+        StoredRequest? stored = FindByKey(key);
+        return stored is not null && stored.Record.Asker == own && stored.Record.Status == RequestStatus.Draft
+            ? stored
+            : null;
+    }
+
     private PublicIdentity? PeerOf(ParticipantId participant)
     {
         return book.Peers.FirstOrDefault(peer => ParticipantId.FromSigningKey(peer.SigningKey) == participant);
@@ -1191,12 +1361,13 @@ internal sealed class VerdictApp : IDisposable
         return poller;
     }
 
-    private List<RequestView> Views(bool mine)
+    private List<RequestView> Views(bool mine, bool drafts)
     {
         lock (gate)
         {
             return requests
-                .Where(stored => (stored.Record.Asker == own) == mine)
+                .Where(stored => (stored.Record.Asker == own) == mine
+                    && (stored.Record.Status == RequestStatus.Draft) == drafts)
                 .OrderByDescending(stored => stored.At)
                 .Select(View)
                 .ToList();
@@ -1297,6 +1468,8 @@ internal sealed class VerdictApp : IDisposable
             Escalated = open && request.EscalatedAt is not null,
             ReminderDue = open && isDecider && ownChoice is null && ReminderCame(stored, request, now),
             CanDecideAsAsker = open && mine && request.EscalatedAt is not null,
+            ContextNote = request.ContextSource?.Note,
+            ContextKey = request.ContextSource?.QuestionKey,
         };
     }
 

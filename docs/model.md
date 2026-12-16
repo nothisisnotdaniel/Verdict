@@ -30,6 +30,10 @@ gave one), `ContextSource` (null unless the question came from Context), once de
 `DecidedAt`, `EscalatedAt` (when an `Escalate` deadline passed, else null) and `DecidedByAsker` (true when the asker
 decided after escalation).
 
+`ToRecord()` gives a `RequestRecord` with every field, `ContextSource` included, and `FromRecord` carries it back,
+so a pushed draft keeps its source through a restart and the send ([intake.md](intake.md)); the source is never
+sent to peers.
+
 ## Draft edits
 
 While `Draft`: `SetQuestion`, `SetContext`, `SetOptions` (replaces all options; option ids must be unique, ordinal,

@@ -265,6 +265,66 @@ public sealed class PayloadTests
         }
     }
 
+    // Job 711: a record carries its Context source ("contextSource": {"note","question"} or null) through the
+    // bytes and FromRecord; a bad source is refused; the request payload to peers never holds it.
+    [Theory]
+    [InlineData(RequestStatus.Draft)]
+    [InlineData(RequestStatus.Open)]
+    public void Record_ContextSource_RoundTrips(RequestStatus status)
+    {
+        DecisionRequest request = new("r1", Requests.Asker, clock);
+        request.SetQuestion("Which database?");
+        request.SetContextSource(new ContextSource("Projects/Queue.md", "q-12"));
+        request.SetOptions([new DecisionOption("a", "SQLite", [], []), new DecisionOption("b", "Postgres", [], [])]);
+        request.SetDeciders([Requests.Ann]);
+        if (status == RequestStatus.Open)
+        {
+            request.Open(Requests.Start);
+        }
+
+        RequestRecord record = request.ToRecord();
+        string json = Encoding.UTF8.GetString(RequestRecords.ToBytes(record));
+        RequestRecord reread = RequestRecords.FromBytes(RequestRecords.ToBytes(record));
+        DecisionRequest back = DecisionRequest.FromRecord(reread, clock);
+
+        Assert.Contains("\"contextSource\":{\"note\":\"Projects/Queue.md\",\"question\":\"q-12\"}", json,
+            StringComparison.Ordinal);
+        Assert.Equal("Projects/Queue.md", back.ContextSource?.Note);
+        Assert.Equal("q-12", back.ContextSource?.QuestionKey);
+        Assert.Equal(RequestRecords.ToBytes(record), RequestRecords.ToBytes(back.ToRecord()));
+        if (status == RequestStatus.Open)
+        {
+            string payload = Encoding.UTF8.GetString(RequestMessages.Payload(back));
+            Assert.DoesNotContain("contextSource", payload, StringComparison.Ordinal);
+            Assert.DoesNotContain("Projects/Queue.md", payload, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Record_WithoutSource_WritesNull_AndBadSourceRefused()
+    {
+        RequestRecord record = Requests.InStatus(clock, RequestStatus.Open).ToRecord();
+        string json = Encoding.UTF8.GetString(RequestRecords.ToBytes(record));
+        Assert.Contains("\"contextSource\":null", json, StringComparison.Ordinal);
+        Assert.Null(RequestRecords.FromBytes(Encoding.UTF8.GetBytes(json)).ContextSource);
+
+        foreach (string broken in new[]
+        {
+            "\"contextSource\":{\"note\":\"a.md\"}",
+            "\"contextSource\":{\"note\":\"a.md\",\"question\":\"q 1\"}",
+            "\"contextSource\":{\"note\":\"\",\"question\":\"q1\"}",
+            "\"contextSource\":{\"note\":\"a.md\",\"question\":\"q1\",\"x\":1}",
+            "\"contextSource\":\"a.md\"",
+        })
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(ReplaceFirst(json, "\"contextSource\":null", broken));
+            Refused(RequestRecords.Error, () => RequestRecords.FromBytes(bytes));
+        }
+
+        byte[] withoutSource = Encoding.UTF8.GetBytes(ReplaceFirst(json, ",\"contextSource\":null", ""));
+        Refused(RequestRecords.Error, () => RequestRecords.FromBytes(withoutSource));
+    }
+
     private DecisionRequest Escalating()
     {
         return Requests.Open(

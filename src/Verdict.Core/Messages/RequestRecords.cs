@@ -7,7 +7,8 @@ namespace Verdict.Core.Messages;
 /// the desktop keeps each request this way in <c>requests.json</c>. The reader refuses unknown, missing or duplicate
 /// properties, wrong types and unknown enum names with <see cref="IdentityException"/> ("The request record is not
 /// valid."); <see cref="DecisionRequest.FromRecord"/> then checks the content. <see cref="ReadVersion1"/> reads a
-/// record as <c>requests.json</c> version 1 wrote it (without <c>escalatedAt</c> and <c>decidedByAsker</c>).</summary>
+/// record as <c>requests.json</c> version 1 wrote it (without <c>escalatedAt</c>, <c>decidedByAsker</c> and
+/// <c>contextSource</c>), <see cref="ReadVersion2"/> as version 2 wrote it (without <c>contextSource</c>).</summary>
 public static class RequestRecords
 {
     public const string Error = "The request record is not valid.";
@@ -16,9 +17,12 @@ public static class RequestRecords
     [
         "id", "asker", "status", "question", "context", "options", "recommendation", "deciders", "consulted", "rule",
         "deadline", "outcome", "comments", "verdicts", "decidedOption", "decidedAt", "escalatedAt", "decidedByAsker",
+        "contextSource",
     ];
 
-    private static readonly string[] Version1Names = Names[..^2];
+    private static readonly string[] Version2Names = Names[..^1];
+
+    private static readonly string[] Version1Names = Names[..^3];
 
     public static void Write(Utf8JsonWriter writer, RequestRecord record)
     {
@@ -54,6 +58,18 @@ public static class RequestRecords
         StrictJson.WriteTime(writer, "decidedAt", record.DecidedAt);
         StrictJson.WriteTime(writer, "escalatedAt", record.EscalatedAt);
         writer.WriteBoolean("decidedByAsker", record.DecidedByAsker);
+        if (record.ContextSource is null)
+        {
+            writer.WriteNull("contextSource");
+        }
+        else
+        {
+            writer.WriteStartObject("contextSource");
+            writer.WriteString("note", record.ContextSource.Note);
+            writer.WriteString("question", record.ContextSource.QuestionKey);
+            writer.WriteEndObject();
+        }
+
         writer.WriteEndObject();
     }
 
@@ -72,19 +88,34 @@ public static class RequestRecords
     /// <summary>Reads one record object (shape and types only).</summary>
     public static RequestRecord Read(JsonElement element)
     {
-        return Read(element, version1: false);
+        return Read(element, 3);
     }
 
-    /// <summary>Reads one record object without <c>escalatedAt</c> and <c>decidedByAsker</c> (as
-    /// <c>requests.json</c> version 1 wrote it): not escalated, not decided by the asker.</summary>
+    /// <summary>Reads one record object without <c>escalatedAt</c>, <c>decidedByAsker</c> and
+    /// <c>contextSource</c> (as <c>requests.json</c> version 1 wrote it): not escalated, not decided by the asker,
+    /// no source.</summary>
     public static RequestRecord ReadVersion1(JsonElement element)
     {
-        return Read(element, version1: true);
+        return Read(element, 1);
     }
 
-    private static RequestRecord Read(JsonElement element, bool version1)
+    /// <summary>Reads one record object without <c>contextSource</c> (as <c>requests.json</c> version 2 wrote it):
+    /// no source.</summary>
+    public static RequestRecord ReadVersion2(JsonElement element)
     {
-        StrictJson json = StrictJson.Object(element, Error, version1 ? Version1Names : Names);
+        return Read(element, 2);
+    }
+
+    private static RequestRecord Read(JsonElement element, int version)
+    {
+        bool version1 = version == 1;
+        string[] names = version switch
+        {
+            1 => Version1Names,
+            2 => Version2Names,
+            _ => Names,
+        };
+        StrictJson json = StrictJson.Object(element, Error, names);
         List<Verdict> verdicts = [];
         foreach (JsonElement item in json.Array("verdicts"))
         {
@@ -116,7 +147,26 @@ public static class RequestRecords
             DecidedAt = json.TimeOrNull("decidedAt"),
             EscalatedAt = version1 ? null : json.TimeOrNull("escalatedAt"),
             DecidedByAsker = !version1 && json.Bool("decidedByAsker"),
+            ContextSource = version < 3 ? null : ReadSource(json.Value("contextSource")),
         };
+    }
+
+    private static ContextSource? ReadSource(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        StrictJson source = StrictJson.Object(element, Error, "note", "question");
+        try
+        {
+            return new ContextSource(source.String("note"), source.String("question"));
+        }
+        catch (ArgumentException)
+        {
+            throw new IdentityException(Error);
+        }
     }
 
     /// <summary>Reads a record from UTF-8 JSON bytes (shape and types only).</summary>

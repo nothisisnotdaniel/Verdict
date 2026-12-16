@@ -1,5 +1,5 @@
-@* The own name and the relay URL, and the count of dropped inbound blobs with the last fixed reason
-   (docs/desktop.md). *@
+@* The own name and the relay URL, the count of dropped inbound blobs with the last fixed reason, and the count of
+   refused intake files with the last fixed reason (docs/desktop.md, docs/intake.md). *@
 @inherits LiveComponent
 
 <h1>Settings</h1>
@@ -18,6 +18,14 @@
         <p class="last-refusal">@lastRefusal</p>
     }
 </section>
+<section class="intake-refused">
+    <h2>Refused pushed questions</h2>
+    <p class="intake-refused-count">@intakeRefusedCount.ToString(CultureInfo.InvariantCulture)</p>
+    @if (lastIntakeRefusal is not null)
+    {
+        <p class="last-intake-refusal">@lastIntakeRefusal</p>
+    }
+</section>
 
 @code {
     private string name = "";
@@ -26,6 +34,8 @@
     private bool saved;
     private int refusedCount;
     private string? lastRefusal;
+    private int intakeRefusedCount;
+    private string? lastIntakeRefusal;
 
     protected override void OnInitialized()
     {
@@ -38,6 +48,8 @@
     {
         refusedCount = App.RefusedCount;
         lastRefusal = App.LastRefusal;
+        intakeRefusedCount = App.IntakeRefusedCount;
+        lastIntakeRefusal = App.LastIntakeRefusal;
     }
 
     private void Save()

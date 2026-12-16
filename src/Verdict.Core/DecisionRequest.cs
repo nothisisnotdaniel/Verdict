@@ -332,6 +332,7 @@ public sealed class DecisionRequest
             DecidedAt = DecidedAt,
             EscalatedAt = EscalatedAt,
             DecidedByAsker = DecidedByAsker,
+            ContextSource = ContextSource,
         };
     }
 
@@ -375,6 +376,7 @@ public sealed class DecisionRequest
             request.SetRule(record.Rule);
             request.SetDeadline(record.Deadline);
             request.SetDeadlineOutcome(record.DeadlineOutcome);
+            request.SetContextSource(record.ContextSource);
         }
         catch (ArgumentException)
         {
