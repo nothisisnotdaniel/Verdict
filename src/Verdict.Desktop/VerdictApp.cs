@@ -639,6 +639,7 @@ internal sealed class VerdictApp : IDisposable
                 OwnVerdict = null,
                 Deliveries = deliveries,
                 Reminded = null,
+                Reopened = null,
             };
             string? failed = Commit(stored is null ? [.. requests, opened] : Replace(stored, opened), items);
             if (failed is not null)
@@ -908,17 +909,18 @@ internal sealed class VerdictApp : IDisposable
             }
 
             DecisionRequest request;
+            DateTimeOffset now = time.GetUtcNow();
             try
             {
                 request = DecisionRequest.FromRecord(stored.Record, time);
-                request.Reopen(time.GetUtcNow(), deadline);
+                request.Reopen(now, deadline);
             }
             catch (DecisionException error)
             {
                 return error.Message;
             }
 
-            string? failed = CommitChange(stored, request, null);
+            string? failed = CommitChange(stored, request, null, now);
             if (failed is null)
             {
                 RaiseChangedLater();
@@ -1207,14 +1209,16 @@ internal sealed class VerdictApp : IDisposable
             OwnVerdict = null,
             Deliveries = [],
             Reminded = null,
+            Reopened = null,
         };
     }
 
     /// <summary>The stored request with a new record; a record of a later round drops the earlier round's reminder
-    /// (<see cref="StoredRequest.Reminded"/>).</summary>
+    /// (<see cref="StoredRequest.Reminded"/>) and takes <paramref name="reopened"/> as its reopen time
+    /// (<see cref="StoredRequest.Reopened"/>; null on a participant's copy).</summary>
     private static StoredRequest With(
         StoredRequest stored, RequestRecord record, long revision, IReadOnlyList<ParticipantId> answered,
-        string? ownVerdict, CommentKey? newKey = null)
+        string? ownVerdict, CommentKey? newKey = null, DateTimeOffset? reopened = null)
     {
         return new StoredRequest
         {
@@ -1226,6 +1230,7 @@ internal sealed class VerdictApp : IDisposable
             OwnVerdict = ownVerdict,
             Deliveries = stored.Deliveries,
             Reminded = record.Round > stored.Record.Round ? null : stored.Reminded,
+            Reopened = record.Round > stored.Record.Round ? reopened : stored.Reopened,
         };
     }
 
@@ -1241,6 +1246,7 @@ internal sealed class VerdictApp : IDisposable
             OwnVerdict = stored.OwnVerdict,
             Deliveries = stored.Deliveries,
             Reminded = reminded,
+            Reopened = stored.Reopened,
         };
     }
 
@@ -1289,6 +1295,7 @@ internal sealed class VerdictApp : IDisposable
             OwnVerdict = null,
             Deliveries = [],
             Reminded = null,
+            Reopened = null,
         };
         CommitOrThrow([.. requests, added], [], inboundStoreBytes);
         return null;
@@ -1335,7 +1342,8 @@ internal sealed class VerdictApp : IDisposable
 
         DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
         request.AddComment(sender, comment.Text);
-        string? failed = CommitChange(stored, request, new CommentKey(sender, comment.CommentId), inboundStoreBytes);
+        string? failed = CommitChange(
+            stored, request, new CommentKey(sender, comment.CommentId), maxBytes: inboundStoreBytes);
         if (failed == TooLarge)
         {
             return failed;
@@ -1372,7 +1380,7 @@ internal sealed class VerdictApp : IDisposable
 
         DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
         SignedVerdicts.Apply(request, opened);
-        string? failed = CommitChange(stored, request, null, inboundStoreBytes);
+        string? failed = CommitChange(stored, request, null, maxBytes: inboundStoreBytes);
         if (failed == TooLarge)
         {
             return failed;
@@ -1492,7 +1500,11 @@ internal sealed class VerdictApp : IDisposable
     /// participant other than this instance. A received change passes the inbound byte budget as
     /// <paramref name="maxBytes"/> (see <see cref="Commit"/>).</summary>
     private string? CommitChange(
-        StoredRequest stored, DecisionRequest request, CommentKey? newKey, long? maxBytes = null)
+        StoredRequest stored,
+        DecisionRequest request,
+        CommentKey? newKey,
+        DateTimeOffset? reopened = null,
+        long? maxBytes = null)
     {
         long revision = stored.Revision + 1;
         byte[] payload = UpdateMessages.Payload(request, revision);
@@ -1509,7 +1521,8 @@ internal sealed class VerdictApp : IDisposable
             items.Add(item);
         }
 
-        StoredRequest next = With(stored, request.ToRecord(), revision, stored.Answered, stored.OwnVerdict, newKey);
+        StoredRequest next = With(
+            stored, request.ToRecord(), revision, stored.Answered, stored.OwnVerdict, newKey, reopened);
         return Commit(Replace(stored, next), items, maxBytes);
     }
 
@@ -1824,10 +1837,16 @@ internal sealed class VerdictApp : IDisposable
         return request.Deadline is { } deadline && now >= DeadlineSchedule.ReminderAt(RoundStart(stored), deadline);
     }
 
-    /// <summary>When the current round began: the request's send time, or the decision of the last past round (a
-    /// reopened request's new round starts from there).</summary>
+    /// <summary>When the current round began: the stored reopen time (<see cref="StoredRequest.Reopened"/>), else
+    /// the request's send time, or the decision of the last past round (a request reopened in a file saved before
+    /// version 5 has no reopen time, so its new round starts from there).</summary>
     private static DateTimeOffset RoundStart(StoredRequest stored)
     {
+        if (stored.Reopened is DateTimeOffset reopened)
+        {
+            return reopened;
+        }
+
         IReadOnlyList<DecisionRound> past = stored.Record.PastRounds;
         return past.Count == 0 || past[^1].DecidedAt < stored.At ? stored.At : past[^1].DecidedAt;
     }
