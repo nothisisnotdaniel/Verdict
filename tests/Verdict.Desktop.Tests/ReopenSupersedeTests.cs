@@ -61,6 +61,30 @@ public sealed class ReopenSupersedeTests : IDisposable
         Assert.Equal(0, trio.A.RefusedCount + trio.B.RefusedCount + trio.C.RefusedCount);
     }
 
+    // Job 722 AC-5: reopening clears the decider's verdict, so the reminder for the new round is taken again.
+    [Fact]
+    public async Task Reopen_ReminderForNewRound_Taken()
+    {
+        string key = await DecidedAsync(hours: 72);
+        trio.Net.Clock.Advance(TimeSpan.FromHours(1));
+        DateTimeOffset reopenedAt = trio.Net.Clock.GetUtcNow();
+        DateTimeOffset deadline = reopenedAt.AddDays(3);
+        Assert.Null(trio.A.Reopen(key, deadline));
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        Assert.Null(Stored("Bob").OwnVerdict);
+        Assert.Null(Stored("Bob").Reminded);
+        int refusedBefore = trio.B.RefusedCount;
+
+        trio.Net.Clock.Advance(DeadlineSchedule.ReminderAt(reopenedAt, deadline) - reopenedAt);
+        trio.A.CheckDeadlines();
+        Assert.NotNull(Stored("Alice").Reminded);
+        await Network.PollAsync(trio.A, trio.B);
+
+        Assert.Equal(trio.Net.Clock.GetUtcNow(), Stored("Bob").Reminded);
+        Assert.Equal(refusedBefore, trio.B.RefusedCount);
+        Assert.True(trio.B.Find(key)!.ReminderDue);
+    }
+
     // AC-13: only the asker reopens, only a decided request.
     [Fact]
     public async Task Reopen_Refusals()
