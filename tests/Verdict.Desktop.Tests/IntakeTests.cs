@@ -247,6 +247,30 @@ public sealed class IntakeTests : IDisposable
         Assert.Equal(1, solo.App.IntakeRefusedCount);
     }
 
+    // Review nit (security 1): a taken file that cannot be deleted (here a 0500 folder) is counted once and makes
+    // no second draft on the next scan.
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void UndeletableFile_CountedOnce_NoSecondDraft()
+    {
+        string path = solo.Drop("a1.json", Pushed("Read-only folder?"));
+        File.SetUnixFileMode(solo.IntakePath, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            Assert.Equal(1, solo.App.TakeIntake());
+            Assert.Equal(0, solo.App.TakeIntake());
+
+            Assert.True(File.Exists(path));
+            Assert.Single(solo.App.Drafts);
+            Assert.Equal(1, solo.App.IntakeRefusedCount);
+            Assert.Equal(IntakeFolder.NotDeleted, solo.App.LastIntakeRefusal);
+        }
+        finally
+        {
+            File.SetUnixFileMode(solo.IntakePath, Solo.OwnerFolder);
+        }
+    }
+
     // AC-5: a missing intake folder is created owner-only.
     [Fact]
     public void MissingFolder_CreatedOwnerOnly()

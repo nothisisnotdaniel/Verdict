@@ -31,5 +31,5 @@ fieldset { border: 1px solid #e5e5ea; border-radius: 6px; margin: 12px 0; paddin
 .participants { border-collapse: collapse; margin: 8px 0; }
 .participants td, .participants th { padding: 4px 8px; text-align: left; }
 .error { color: #b3261e; }
-.blocked, .note, .hint { color: #6e6e73; }
+.blocked, .note, .hint, .from-context { color: #6e6e73; }
 .card { font-family: ui-monospace, monospace; }

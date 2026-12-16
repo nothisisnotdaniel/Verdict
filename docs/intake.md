@@ -50,6 +50,8 @@ Each pushed file becomes a new draft; Verdict never matches it against an existi
 - Each file is read with `OwnerOnlyFile.Read` (a regular file opened without following links, owned by the user, no
   group or other bits on Unix, at most 65536 bytes: "The pushed file is too large."). A file refused by those checks
   is left in place; a file whose content `Read` refuses is deleted. A taken file is deleted once its draft is saved.
+  A file that cannot be deleted (a 0500 folder, a file another program holds open) counts as a refusal ("The pushed
+  file could not be deleted.") and is remembered like a kept refusal below, so it makes no second draft.
 - At most 100 files are looked at per scan (`IntakeFolder.MaxFilesPerScan`); the rest wait for the next one.
 - Kept refusals are remembered in memory since start, never on disk: (name, length, last write time) per file left
   in place, and one flag for a refused folder. A remembered file is skipped without opening it, is not counted again

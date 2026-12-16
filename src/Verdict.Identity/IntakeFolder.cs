@@ -45,13 +45,15 @@ public sealed class IntakeScan
 /// <see cref="PushedQuestions.Read"/> refuses is deleted; a file those checks refuse (a link, not a regular file,
 /// another owner, group or other access, too large) is left in place and remembered in memory by name, length and
 /// write time: it is skipped without opening, is not counted again and takes no part in the limit until it changes
-/// or is gone. A refused folder is counted once until a scan finds it owner-only again. Thread-safe.
+/// or is gone; so is a file that could not be deleted (<see cref="Delete"/>). A refused folder is counted once until a scan finds it owner-only again. Thread-safe.
 /// </summary>
 public sealed class IntakeFolder
 {
     public const string NotOwnerOnly = "The intake folder is not owner-only.";
 
     public const string TooLarge = "The pushed file is too large.";
+
+    public const string NotDeleted = "The pushed file could not be deleted.";
 
     public const int MaxFilesPerScan = 100;
 
@@ -162,7 +164,8 @@ public sealed class IntakeFolder
     }
 
     /// <summary>Deletes the file <paramref name="name"/> (a name <see cref="PushedQuestions.IsFileName"/> accepts);
-    /// false when it could not be deleted.</summary>
+    /// false when it could not be deleted. A file that could not be deleted is remembered like a kept refusal, so it
+    /// is not taken or counted again while it is unchanged.</summary>
     public bool Delete(string name)
     {
         if (!PushedQuestions.IsFileName(name))
@@ -170,14 +173,19 @@ public sealed class IntakeFolder
             return false;
         }
 
-        try
+        string file = Path.Combine(path, name);
+        lock (gate)
         {
-            File.Delete(Path.Combine(path, name));
-            return true;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return false;
+            try
+            {
+                File.Delete(file);
+                return true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                kept[name] = StampOf(new FileInfo(file));
+                return false;
+            }
         }
     }
 

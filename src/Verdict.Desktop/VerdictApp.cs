@@ -496,7 +496,12 @@ internal sealed class VerdictApp : IDisposable
                 {
                     foreach (IntakeFile file in scan.Taken)
                     {
-                        intake.Delete(file.Name);
+                        if (!intake.Delete(file.Name))
+                        {
+                            // Remembered by the folder, so the next scan does not make the draft again.
+                            intakeRefusedCount++;
+                            lastIntakeRefusal = IntakeFolder.NotDeleted;
+                        }
                     }
 
                     made = scan.Taken.Count;
