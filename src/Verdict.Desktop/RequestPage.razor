@@ -7,60 +7,61 @@
 
 @if (view is null)
 {
-    <p class="empty">The request is not known.</p>
+    <p class="empty">@Texts.Get("RequestNotKnown")</p>
 }
 else
 {
     <article class="request-detail">
-        <button class="back btn btn-ghost" @onclick="() => OnBack.InvokeAsync()"><Icon Name="back" />Back</button>
+        <button class="back btn btn-ghost" @onclick="() => OnBack.InvokeAsync()"><Icon Name="back" />@Texts.Get("Back")</button>
         <header class="request-header">
             <div class="title-row">
                 <h1 class="question">@SafeText.Clean(view.Question)</h1>
-                <p class="status"><StatusPill Value="@Shown.SentPill(view)" /></p>
+                <p class="status"><StatusPill Value="@Shown.SentPill(view, Texts)" /></p>
             </div>
             <div class="meta-strip">
-                <p class="asker"><span class="line" title="@SafeText.OneLine(view.AskerName)">Proposed by @SafeText.OneLine(view.AskerName)</span><VerifiedMark Verified="@view.AskerVerified" /></p>
-                <p class="rule rule-chip">@Shown.Rule(view.Rule)</p>
+                <p class="asker"><span class="line" title="@SafeText.OneLine(view.AskerName)">@Texts.Format("ProposedBy", SafeText.OneLine(view.AskerName))</span><VerifiedMark Verified="@view.AskerVerified" /></p>
+                <p class="rule rule-chip">@Shown.Rule(view.Rule, Texts)</p>
                 @if (view.Round >= 2)
                 {
-                    <p class="round">Round @view.Round</p>
+                    <p class="round">@Texts.Format("Round", Texts.Number(view.Round))</p>
                 }
                 @if (view.Deadline is { } due)
                 {
-                    <p class="deadline">Deadline @Shown.Time(due, App.Time)</p>
+                    <p class="deadline">@Texts.Format("Deadline", Texts.Date(due, App.Time))</p>
                 }
             </div>
             @if (view.ContextNote is not null)
             {
-                string from = $"From Context: {SafeText.OneLine(view.ContextNote)} (?d {SafeText.OneLine(view.ContextKey ?? "")})";
+                string from = Texts.Format(
+                    "FromContextKey", SafeText.OneLine(view.ContextNote), SafeText.OneLine(view.ContextKey ?? ""));
                 <p class="from-context line" title="@from">@from</p>
             }
             <p class="context">@SafeText.Clean(view.Context)</p>
         </header>
         @if (view.Deadline is { } reminderDue && view.ReminderDue)
         {
-            <p class="reminder notice" role="status">Reminder: your verdict is due by @Shown.Time(reminderDue, App.Time).</p>
+            <p class="reminder notice" role="status">@Texts.Format("ReminderDue", Texts.Date(reminderDue, App.Time))</p>
         }
         @if (view.Escalated)
         {
-            <p class="escalated notice" role="status">@(view.IsMine
-                ? "The deadline passed; you decide."
-                : "The deadline passed; the proposer decides.")</p>
+            <p class="escalated notice" role="status">@Texts.Get(view.IsMine
+                ? "EscalatedYouDecide"
+                : "EscalatedProposerDecides")</p>
         }
         @if (view.Status == RequestStatus.Decided)
         {
-            <section class="decided-banner" aria-label="Decision">
+            <section class="decided-banner" aria-label="@Texts.Get("Decision")">
                 <div class="decided-head">
                     <span class="decided-icon"><Icon Name="check" /></span>
-                    <h2 class="decided-title">Decided: @SafeText.OneLine(view.DecidedTitle)</h2>
+                    <h2 class="decided-title">@Texts.Format("StatusDecidedOption", SafeText.OneLine(view.DecidedTitle))</h2>
                 </div>
                 @if (view.DecidedAt is { } decidedAt)
                 {
-                    <p class="decided-at">@Shown.Time(decidedAt, App.Time)</p>
+                    <p class="decided-at">@Texts.Date(decidedAt, App.Time)</p>
                 }
                 @if (view.DecidedBy.Count > 0)
                 {
-                    <p class="decided-by">Decided by @for (int index = 0; index < view.DecidedBy.Count; index++)
+                    <p class="decided-by">@(Texts.Get("DecidedBy") + " ")@for (int index = 0; index < view.DecidedBy.Count; index++)
                         {
                             DecidedByView person = view.DecidedBy[index];
                             @(index > 0 ? ", " : "")<span
@@ -78,18 +79,18 @@ else
                 }
                 else if (view.DecidedByAsker)
                 {
-                    <p class="decided-by">Decided by the proposer</p>
+                    <p class="decided-by">@Texts.Get("DecidedByProposer")</p>
                 }
                 @if (view.CanReopen)
                 {
                     <div class="reopen-section">
-                        <label>New deadline (optional, empty = none)
+                        <label>@Texts.Get("NewDeadline")
                             <input type="datetime-local" class="reopen-deadline" value="@reopenDeadline"
                                    @onchange="e => reopenDeadline = e.Value?.ToString() ?? string.Empty" /></label>
-                        <button class="reopen btn" @onclick="Reopen">Reopen</button>
+                        <button class="reopen btn" @onclick="Reopen">@Texts.Get("Reopen")</button>
                         @if (reopenMessage is not null)
                         {
-                            <p class="error reopen-error" role="alert">@reopenMessage</p>
+                            <p class="error reopen-error" role="alert">@Texts.Fixed(reopenMessage)</p>
                         }
                     </div>
                 }
@@ -104,7 +105,7 @@ else
                 }
             </ul>
         }
-        <div class="options" role="@(Selectable ? "radiogroup" : null)" aria-label="Options">
+        <div class="options" role="@(Selectable ? "radiogroup" : null)" aria-label="@Texts.Get("Options")">
             @foreach (OptionView option in view.Options)
             {
                 string id = option.Id;
@@ -117,7 +118,7 @@ else
                             @* The label covers the whole card, so a click anywhere on it chooses the option. *@
                             <label class="option-hit"><input type="radio" class="option-radio" name="verdict-choice"
                                    value="@id" checked="@selected" disabled="@(!CanChoose)"
-                                   aria-label="@($"Choose {SafeText.OneLine(option.Title)}")"
+                                   aria-label="@Texts.Format("ChooseOption", SafeText.OneLine(option.Title))"
                                    @onchange="() => choice = id" /></label>
                         }
                         <div class="option-head">
@@ -128,20 +129,20 @@ else
                             <h2 class="title">@SafeText.Clean(option.Title)</h2>
                             @if (option.Recommended)
                             {
-                                <span class="recommended">Recommended</span>
+                                <span class="recommended">@Texts.Get("Recommended")</span>
                             }
                         </div>
                         <ul class="pros">
                             @foreach (string pro in option.Pros)
                             {
-                                <li><span class="marker marker-pro" role="img" aria-label="Pro">+</span><span
+                                <li><span class="marker marker-pro" role="img" aria-label="@Texts.Get("Pro")">+</span><span
                                         class="text">@SafeText.Clean(pro)</span></li>
                             }
                         </ul>
                         <ul class="cons">
                             @foreach (string con in option.Cons)
                             {
-                                <li><span class="marker marker-con" role="img" aria-label="Con">−</span><span
+                                <li><span class="marker marker-con" role="img" aria-label="@Texts.Get("Con")">−</span><span
                                         class="text">@SafeText.Clean(con)</span></li>
                             }
                         </ul>
@@ -155,68 +156,69 @@ else
             <div class="chosen-live" aria-live="polite">
                 @if (ChosenTitle is { } chosen)
                 {
-                    <p class="chosen line" title="@($"Your verdict: {chosen}")">Your verdict: @chosen</p>
+                    string chosenLine = Texts.Format("YourVerdictIs", chosen);
+                    <p class="chosen line" title="@chosenLine">@chosenLine</p>
                 }
             </div>
         }
         @if (view.CanDecideAsAsker)
         {
             <section class="asker-decide panel">
-                <h2>Your decision</h2>
-                <p class="hint">Choose an option above, then decide.</p>
-                <button class="asker-decide-button btn btn-primary" @onclick="DecideAsAsker">Decide as proposer</button>
+                <h2>@Texts.Get("YourDecision")</h2>
+                <p class="hint">@Texts.Get("ChooseThenDecide")</p>
+                <button class="asker-decide-button btn btn-primary" @onclick="DecideAsAsker">@Texts.Get("DecideAsProposer")</button>
                 @if (askerMessage is not null)
                 {
-                    <p class="error asker-error" role="alert">@askerMessage</p>
+                    <p class="error asker-error" role="alert">@Texts.Fixed(askerMessage)</p>
                 }
             </section>
         }
         <ParticipantChips Key="@Key" />
         <section class="comments">
-            <h2>Comments</h2>
+            <h2>@Texts.Get("ColComments")</h2>
             @foreach (CommentView comment in view.Comments)
             {
                 <div class="comment">
                     <span class="author line" title="@SafeText.OneLine(comment.AuthorName)">@SafeText.OneLine(comment.AuthorName)</span><VerifiedMark Verified="@comment.AuthorVerified" />
-                    <span class="at">@Shown.Time(comment.At, App.Time)</span>
+                    <span class="at">@Texts.Date(comment.At, App.Time)</span>
                     <p class="text">@SafeText.Clean(comment.Text)</p>
                 </div>
             }
             @if (view.CanComment)
             {
-                <textarea class="comment-text" aria-label="Comment" placeholder="Add a comment" @bind="commentText"></textarea>
-                <button class="send-comment btn" @onclick="SendComment">Comment</button>
+                <textarea class="comment-text" aria-label="@Texts.Get("Comment")" placeholder="@Texts.Get("AddComment")" @bind="commentText"></textarea>
+                <button class="send-comment btn" @onclick="SendComment">@Texts.Get("Comment")</button>
             }
             @if (commentMessage is not null)
             {
-                <p class="error comment-error" role="alert">@commentMessage</p>
+                <p class="error comment-error" role="alert">@Texts.Fixed(commentMessage)</p>
             }
         </section>
         @if (view.IsDecider && view.Status == RequestStatus.Open)
         {
             <section class="verdict panel">
-                <h2>Your verdict</h2>
+                <h2>@Texts.Get("YourVerdict")</h2>
                 @if (view.OwnVerdictTitle is not null)
                 {
-                    <p class="own-verdict line" title="@SafeText.OneLine(view.OwnVerdictTitle)">You chose @SafeText.OneLine(view.OwnVerdictTitle)</p>
+                    <p class="own-verdict line" title="@SafeText.OneLine(view.OwnVerdictTitle)">@Texts.Format("YouChose", SafeText.OneLine(view.OwnVerdictTitle))</p>
                 }
                 <div class="verdict-controls">
-                    <input class="verdict-reason" placeholder="Reason (optional)" aria-label="Reason (optional)" @bind="reason"
+                    <input class="verdict-reason" placeholder="@Texts.Get("ReasonOptional")" aria-label="@Texts.Get("ReasonOptional")" @bind="reason"
                            disabled="@(view.VerdictBlocked is not null)" />
-                    <button class="give-verdict btn btn-primary" disabled="@(view.VerdictBlocked is not null)" @onclick="Decide">Give verdict</button>
+                    <button class="give-verdict btn btn-primary" disabled="@(view.VerdictBlocked is not null)" @onclick="Decide">@Texts.Get("GiveVerdict")</button>
                 </div>
                 @if (view.VerdictBlocked is not null)
                 {
-                    <p class="blocked" role="status">@view.VerdictBlocked</p>
+                    <p class="blocked" role="status">@Texts.Fixed(view.VerdictBlocked)</p>
                 }
                 @if (view.CanResend)
                 {
-                    <button class="resend-verdict btn" aria-label="@($"Send again: {SafeText.OneLine(view.OwnVerdictTitle)}")"
-                            @onclick="Resend">Send again</button>
+                    <button class="resend-verdict btn" aria-label="@Texts.Format("SendAgainLabel", SafeText.OneLine(view.OwnVerdictTitle))"
+                            @onclick="Resend">@Texts.Get("SendAgain")</button>
                 }
                 @if (verdictMessage is not null)
                 {
-                    <p class="error verdict-error" role="alert">@verdictMessage</p>
+                    <p class="error verdict-error" role="alert">@Texts.Fixed(verdictMessage)</p>
                 }
             </section>
         }
@@ -280,8 +282,8 @@ else
 
     private string PastLine(PastRoundView past)
     {
-        return "Round " + past.Round.ToString(CultureInfo.InvariantCulture) + ": " + SafeText.OneLine(past.Title) + ", "
-            + Shown.Time(past.DecidedAt, App.Time);
+        return Texts.Format(
+            "PastRound", Texts.Number(past.Round), SafeText.OneLine(past.Title), Texts.Date(past.DecidedAt, App.Time));
     }
 
     private void Reopen()
@@ -292,7 +294,7 @@ else
             deadline = Shown.LocalInput(reopenDeadline, App.Time);
             if (deadline is null)
             {
-                reopenMessage = "The deadline is not a time.";
+                reopenMessage = Texts.Get("DeadlineNotTime");
                 return;
             }
         }
@@ -308,13 +310,13 @@ else
 
     private void DecideAsAsker()
     {
-        askerMessage = choice.Length == 0 ? "Choose an option." : App.DecideAsAsker(Key, choice);
+        askerMessage = choice.Length == 0 ? Texts.Get("ChooseAnOption") : App.DecideAsAsker(Key, choice);
         Refresh();
     }
 
     private void Decide()
     {
-        verdictMessage = choice.Length == 0 ? "Choose an option." : App.GiveVerdict(Key, choice, reason);
+        verdictMessage = choice.Length == 0 ? Texts.Get("ChooseAnOption") : App.GiveVerdict(Key, choice, reason);
         if (verdictMessage is null)
         {
             reason = "";

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Photino.Blazor;
 using Velopack;
@@ -67,14 +68,19 @@ internal static class Program
     }
 }
 
-/// <summary>What the start gave the window: the app, or the fixed message of a refused data file.</summary>
+/// <summary>What the start gave the window: the app, or the fixed message of a refused data file, shown in the
+/// language of the system culture (the Language setting is in the refused file).</summary>
 internal sealed class StartResult
 {
-    public StartResult(VerdictApp? app, string? error)
+    public StartResult(VerdictApp? app, string? error, CultureInfo? systemCulture = null)
     {
         App = app;
         Error = error;
+        Texts = new Texts(systemCulture ?? CultureInfo.CurrentUICulture);
     }
+
+    /// <summary>The texts of the start error.</summary>
+    public Texts Texts { get; }
 
     public VerdictApp? App { get; }
 

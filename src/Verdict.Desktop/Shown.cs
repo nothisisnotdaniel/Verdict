@@ -3,73 +3,74 @@ using Verdict.Core;
 
 namespace Verdict.Desktop;
 
-/// <summary>Fixed labels and local times the pages show.</summary>
+/// <summary>Fixed labels the pages show, in the language of the <see cref="Texts"/> passed in (docs/desktop.md,
+/// "Language"); dates come from <see cref="Texts.Date"/>.</summary>
 internal static class Shown
 {
-    public static string Time(DateTimeOffset at, TimeProvider time)
+    public static string Status(RequestStatus status, Texts texts)
     {
-        return TimeZoneInfo.ConvertTime(at, time.LocalTimeZone).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-    }
-
-    public static string Status(RequestStatus status)
-    {
-        return status switch
+        return texts.Get(status switch
         {
-            RequestStatus.Draft => "Draft",
-            RequestStatus.Open => "Open",
-            RequestStatus.Decided => "Decided",
-            RequestStatus.Undecided => "Undecided",
-            _ => "Withdrawn",
-        };
+            RequestStatus.Draft => "StatusDraft",
+            RequestStatus.Open => "StatusOpen",
+            RequestStatus.Decided => "StatusDecided",
+            RequestStatus.Undecided => "StatusUndecided",
+            _ => "StatusWithdrawn",
+        });
     }
 
     /// <summary>The status a list or page shows: "Decided: &lt;option&gt;" once decided, "Escalated" for an open
     /// escalated request, otherwise the status.</summary>
-    public static string Status(RequestView view)
+    public static string Status(RequestView view, Texts texts)
     {
+        ArgumentNullException.ThrowIfNull(view);
         if (view.DecidedTitle is { } title)
         {
-            return "Decided: " + SafeText.OneLine(title);
+            return texts.Format("StatusDecidedOption", SafeText.OneLine(title));
         }
 
-        return view.Escalated && view.Status == RequestStatus.Open ? "Escalated" : Status(view.Status);
+        return view.Escalated && view.Status == RequestStatus.Open
+            ? texts.Get("StatusEscalated")
+            : Status(view.Status, texts);
     }
 
     /// <summary>The pill of an Inbox row (docs/desktop.md, "Look"): Decided, Undecided, Escalated, Reminder (the
     /// reminder note came), Open (this instance decides and has sent no verdict), else Waiting.</summary>
-    public static Pill InboxPill(RequestView view)
+    public static Pill InboxPill(RequestView view, Texts texts)
     {
         ArgumentNullException.ThrowIfNull(view);
         if (view.Status != RequestStatus.Open)
         {
-            return Closed(view);
+            return Closed(view, texts);
         }
 
         if (view.Escalated)
         {
-            return new Pill(PillKind.Escalated, "Escalated");
+            return new Pill(PillKind.Escalated, texts.Get("StatusEscalated"));
         }
 
         if (view.ReminderDue)
         {
-            return new Pill(PillKind.Reminder, "Reminder");
+            return new Pill(PillKind.Reminder, texts.Get("StatusReminder"));
         }
 
         return view.IsDecider && view.OwnVerdictId is null
-            ? new Pill(PillKind.Open, "Open")
-            : new Pill(PillKind.Waiting, "Waiting");
+            ? new Pill(PillKind.Open, texts.Get("StatusOpen"))
+            : new Pill(PillKind.Waiting, texts.Get("Waiting"));
     }
 
     /// <summary>The pill of a Sent row and of the Request page: Decided, Undecided, Escalated, else Open.</summary>
-    public static Pill SentPill(RequestView view)
+    public static Pill SentPill(RequestView view, Texts texts)
     {
         ArgumentNullException.ThrowIfNull(view);
         if (view.Status != RequestStatus.Open)
         {
-            return Closed(view);
+            return Closed(view, texts);
         }
 
-        return view.Escalated ? new Pill(PillKind.Escalated, "Escalated") : new Pill(PillKind.Open, "Open");
+        return view.Escalated
+            ? new Pill(PillKind.Escalated, texts.Get("StatusEscalated"))
+            : new Pill(PillKind.Open, texts.Get("StatusOpen"));
     }
 
     /// <summary>The CSS class of a pill: <c>status-pill status-&lt;kind&gt;</c>.</summary>
@@ -78,37 +79,73 @@ internal static class Shown
         return "status-pill status-" + kind.ToString().ToLowerInvariant();
     }
 
-    /// <summary>One line on what a rule means (docs/model.md, "Decision rules").</summary>
+    /// <summary>One line on what a rule means (docs/model.md, "Decision rules"), in English.</summary>
     public static string RuleExplanation(DecisionRule rule)
     {
-        return rule switch
-        {
-            DecisionRule.SingleOwner => "The one decider decides at once with their verdict.",
-            DecisionRule.AllAgree => "Decided once every decider has chosen the same option.",
-            DecisionRule.Majority => "Decided once one option has the verdicts of more than half of all deciders.",
-            _ => "The one decider decides once every consulted person has commented or the deadline has passed.",
-        };
+        return RuleExplanation(rule, Texts.English);
     }
 
-    /// <summary>"N of M deciders answered".</summary>
+    /// <summary>One line on what a rule means (docs/model.md, "Decision rules").</summary>
+    public static string RuleExplanation(DecisionRule rule, Texts texts)
+    {
+        return texts.Get(rule switch
+        {
+            DecisionRule.SingleOwner => "RuleExplainSingleOwner",
+            DecisionRule.AllAgree => "RuleExplainAllAgree",
+            DecisionRule.Majority => "RuleExplainMajority",
+            _ => "RuleExplainConsultThenOwner",
+        });
+    }
+
+    /// <summary>"N of M deciders answered", in English.</summary>
     public static string Answered(int answered, int deciders)
     {
-        return answered.ToString(CultureInfo.InvariantCulture) + " of "
-            + deciders.ToString(CultureInfo.InvariantCulture) + " deciders answered";
+        return Answered(answered, deciders, Texts.English);
+    }
+
+    /// <summary>"N of M deciders answered" (German: singular or plural verb by N).</summary>
+    public static string Answered(int answered, int deciders, Texts texts)
+    {
+        ArgumentNullException.ThrowIfNull(texts);
+        return texts.Format(
+            answered == 1 ? "AnsweredOne" : "AnsweredMany", texts.Number(answered), texts.Number(deciders));
     }
 
     /// <summary>"N of M deciders answered" for a request.</summary>
-    public static string Answered(RequestView view)
+    public static string Answered(RequestView view, Texts texts)
     {
         ArgumentNullException.ThrowIfNull(view);
         List<ParticipantView> deciders = view.Participants.Where(person => person.Role == "Decider").ToList();
-        return Answered(deciders.Count(person => person.HasAnswered), deciders.Count);
+        return Answered(deciders.Count(person => person.HasAnswered), deciders.Count, texts);
+    }
+
+    /// <summary>"1 comment", "N comments", in English.</summary>
+    public static string Comments(int count)
+    {
+        return Comments(count, Texts.English);
     }
 
     /// <summary>"1 comment", "N comments".</summary>
-    public static string Comments(int count)
+    public static string Comments(int count, Texts texts)
     {
-        return count == 1 ? "1 comment" : count.ToString(CultureInfo.InvariantCulture) + " comments";
+        ArgumentNullException.ThrowIfNull(texts);
+        return texts.Count(count, "CommentsOne", "CommentsMany");
+    }
+
+    /// <summary>A participant's name, cleaned, with " (me)" for this instance.</summary>
+    public static string PersonName(ParticipantView person, Texts texts)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        ArgumentNullException.ThrowIfNull(texts);
+        string name = SafeText.OneLine(person.Name);
+        return person.IsMe ? texts.Format("NameMe", name) : name;
+    }
+
+    /// <summary>"Decider" or "Consulted" for a participant's role (<see cref="ParticipantView.Role"/>).</summary>
+    public static string Role(string role, Texts texts)
+    {
+        ArgumentNullException.ThrowIfNull(texts);
+        return texts.Get(role == "Decider" ? "RoleDecider" : "RoleConsulted");
     }
 
     /// <summary>The first letter of a name (cleaned, upper case), or "?" for a blank one.</summary>
@@ -124,34 +161,34 @@ internal static class Shown
         return clean[..length].ToUpperInvariant();
     }
 
-    private static Pill Closed(RequestView view)
+    private static Pill Closed(RequestView view, Texts texts)
     {
         return view.Status switch
         {
-            RequestStatus.Decided => new Pill(PillKind.Decided, Status(view)),
-            RequestStatus.Undecided => new Pill(PillKind.Undecided, "Undecided"),
-            _ => new Pill(PillKind.Undecided, Status(view.Status)),
+            RequestStatus.Decided => new Pill(PillKind.Decided, Status(view, texts)),
+            RequestStatus.Undecided => new Pill(PillKind.Undecided, texts.Get("StatusUndecided")),
+            _ => new Pill(PillKind.Undecided, Status(view.Status, texts)),
         };
     }
 
-    public static string Rule(DecisionRule rule)
+    public static string Rule(DecisionRule rule, Texts texts)
     {
-        return rule switch
+        return texts.Get(rule switch
         {
-            DecisionRule.SingleOwner => "Single owner",
-            DecisionRule.AllAgree => "All agree",
-            DecisionRule.Majority => "Majority",
-            _ => "Consult, then owner",
-        };
+            DecisionRule.SingleOwner => "RuleSingleOwner",
+            DecisionRule.AllAgree => "RuleAllAgree",
+            DecisionRule.Majority => "RuleMajority",
+            _ => "RuleConsultThenOwner",
+        });
     }
 
-    public static string Delivery(DeliveryState state)
+    public static string Delivery(DeliveryState state, Texts texts)
     {
         return state switch
         {
-            DeliveryState.NotYetDelivered => "not yet delivered",
-            DeliveryState.Delivered => "delivered",
-            DeliveryState.Failed => "failed",
+            DeliveryState.NotYetDelivered => texts.Get("DeliveryNotYet"),
+            DeliveryState.Delivered => texts.Get("DeliveryDelivered"),
+            DeliveryState.Failed => texts.Get("DeliveryFailed"),
             _ => "",
         };
     }

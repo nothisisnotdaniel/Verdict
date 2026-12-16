@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="A comment needs text." xml:space="preserve">
+    <value>Ein Kommentar braucht Text.</value>
+  </data>
+  <data name="A peer cannot use this instance's own key." xml:space="preserve">
+    <value>Ein Kontakt kann nicht den eigenen Schlüssel dieser Instanz verwenden.</value>
+  </data>
+  <data name="A peer card part is not base64url." xml:space="preserve">
+    <value>Ein Teil der Kontaktkarte ist nicht base64url.</value>
+  </data>
+  <data name="A peer with this sealing key is already added." xml:space="preserve">
+    <value>Ein Kontakt mit diesem Verschlüsselungsschlüssel ist bereits hinzugefügt.</value>
+  </data>
+  <data name="A peer with this signing key is already added." xml:space="preserve">
+    <value>Ein Kontakt mit diesem Signaturschlüssel ist bereits hinzugefügt.</value>
+  </data>
+  <data name="A public key does not have 32 bytes." xml:space="preserve">
+    <value>Ein öffentlicher Schlüssel hat nicht 32 Bytes.</value>
+  </data>
+  <data name="A request cannot supersede itself." xml:space="preserve">
+    <value>Eine Anfrage kann sich nicht selbst ersetzen.</value>
+  </data>
+  <data name="A theme name must be 1 to 60 characters." xml:space="preserve">
+    <value>Ein Designname muss 1 bis 60 Zeichen lang sein.</value>
+  </data>
+  <data name="Every participant must be a peer or this instance." xml:space="preserve">
+    <value>Alle Beteiligten müssen Kontakte oder diese Instanz sein.</value>
+  </data>
+  <data name="Only a decided request can be reopened." xml:space="preserve">
+    <value>Nur eine entschiedene Anfrage kann wieder geöffnet werden.</value>
+  </data>
+  <data name="Only a decider can give a verdict." xml:space="preserve">
+    <value>Nur Entscheider können ein Votum abgeben.</value>
+  </data>
+  <data name="Only a draft or open request can be withdrawn." xml:space="preserve">
+    <value>Nur ein Entwurf oder eine offene Anfrage kann zurückgezogen werden.</value>
+  </data>
+  <data name="Only the asker can decide after escalation." xml:space="preserve">
+    <value>Nach einer Eskalation kann nur die fragende Person entscheiden.</value>
+  </data>
+  <data name="Only the asker, a decider or a consulted person can comment." xml:space="preserve">
+    <value>Nur die fragende Person, Entscheider oder konsultierte Personen können kommentieren.</value>
+  </data>
+  <data name="Only the proposer can reopen a request." xml:space="preserve">
+    <value>Nur die vorschlagende Person kann eine Anfrage wieder öffnen.</value>
+  </data>
+  <data name="Option ids must be unique." xml:space="preserve">
+    <value>Options-IDs müssen eindeutig sein.</value>
+  </data>
+  <data name="That theme no longer exists." xml:space="preserve">
+    <value>Dieses Design gibt es nicht mehr.</value>
+  </data>
+  <data name="The change could not be saved." xml:space="preserve">
+    <value>Die Änderung konnte nicht gespeichert werden.</value>
+  </data>
+  <data name="The data folder could not be opened." xml:space="preserve">
+    <value>Der Datenordner konnte nicht geöffnet werden.</value>
+  </data>
+  <data name="The data folder is a link." xml:space="preserve">
+    <value>Der Datenordner ist ein Link.</value>
+  </data>
+  <data name="The data folder is not a folder." xml:space="preserve">
+    <value>Der Datenordner ist kein Ordner.</value>
+  </data>
+  <data name="The data folder is owned by another user." xml:space="preserve">
+    <value>Der Datenordner gehört einem anderen Benutzer.</value>
+  </data>
+  <data name="The deadline must be in the future." xml:space="preserve">
+    <value>Die Frist muss in der Zukunft liegen.</value>
+  </data>
+  <data name="The decider has already given a verdict." xml:space="preserve">
+    <value>Der Entscheider hat bereits ein Votum abgegeben.</value>
+  </data>
+  <data name="The draft is not known." xml:space="preserve">
+    <value>Der Entwurf ist nicht bekannt.</value>
+  </data>
+  <data name="The kind is not 1 to 32 characters of a-z, 0-9 and '-'." xml:space="preserve">
+    <value>Die Art besteht nicht aus 1 bis 32 Zeichen aus a-z, 0-9 und '-'.</value>
+  </data>
+  <data name="The language is not known." xml:space="preserve">
+    <value>Die Sprache ist nicht bekannt.</value>
+  </data>
+  <data name="The message could not be opened." xml:space="preserve">
+    <value>Die Nachricht konnte nicht geöffnet werden.</value>
+  </data>
+  <data name="The message has an unknown version." xml:space="preserve">
+    <value>Die Nachricht hat eine unbekannte Version.</value>
+  </data>
+  <data name="The message is addressed to another instance." xml:space="preserve">
+    <value>Die Nachricht ist an eine andere Instanz adressiert.</value>
+  </data>
+  <data name="The message is malformed." xml:space="preserve">
+    <value>Die Nachricht ist fehlerhaft.</value>
+  </data>
+  <data name="The message is not a verdict." xml:space="preserve">
+    <value>Die Nachricht ist keine Verdict-Nachricht.</value>
+  </data>
+  <data name="The message is shorter than its header." xml:space="preserve">
+    <value>Die Nachricht ist kürzer als ihr Kopf.</value>
+  </data>
+  <data name="The message is signed by an unknown key." xml:space="preserve">
+    <value>Die Nachricht ist mit einem unbekannten Schlüssel signiert.</value>
+  </data>
+  <data name="The message is too large." xml:space="preserve">
+    <value>Die Nachricht ist zu groß.</value>
+  </data>
+  <data name="The message signature does not match the sender's key." xml:space="preserve">
+    <value>Die Signatur der Nachricht passt nicht zum Schlüssel des Absenders.</value>
+  </data>
+  <data name="The name is blank." xml:space="preserve">
+    <value>Der Name ist leer.</value>
+  </data>
+  <data name="The name is longer than 100 bytes." xml:space="preserve">
+    <value>Der Name ist länger als 100 Bytes.</value>
+  </data>
+  <data name="The name is not valid UTF-8." xml:space="preserve">
+    <value>Der Name ist kein gültiges UTF-8.</value>
+  </data>
+  <data name="The owner can decide only after every consulted person has commented or the deadline has passed." xml:space="preserve">
+    <value>Die entscheidende Person kann erst entscheiden, wenn alle konsultierten Personen kommentiert haben oder die Frist abgelaufen ist.</value>
+  </data>
+  <data name="The payload is too large." xml:space="preserve">
+    <value>Die Nutzdaten sind zu groß.</value>
+  </data>
+  <data name="The peer card check does not match." xml:space="preserve">
+    <value>Die Prüfsumme der Kontaktkarte stimmt nicht.</value>
+  </data>
+  <data name="The peer card does not have five parts." xml:space="preserve">
+    <value>Die Kontaktkarte hat nicht fünf Teile.</value>
+  </data>
+  <data name="The peer card does not start with verdict-peer-v1." xml:space="preserve">
+    <value>Die Kontaktkarte beginnt nicht mit verdict-peer-v1.</value>
+  </data>
+  <data name="The peer card is too long." xml:space="preserve">
+    <value>Die Kontaktkarte ist zu lang.</value>
+  </data>
+  <data name="The peer is not known." xml:space="preserve">
+    <value>Der Kontakt ist nicht bekannt.</value>
+  </data>
+  <data name="The proposer has too many open requests here." xml:space="preserve">
+    <value>Die vorschlagende Person hat hier zu viele offene Anfragen.</value>
+  </data>
+  <data name="The relay URL must use https://, or http:// to this computer." xml:space="preserve">
+    <value>Die Relay-URL muss https:// verwenden, oder http:// zu diesem Computer.</value>
+  </data>
+  <data name="The relay answer does not match its schema." xml:space="preserve">
+    <value>Die Antwort des Relays entspricht nicht ihrem Schema.</value>
+  </data>
+  <data name="The relay answer is not valid JSON." xml:space="preserve">
+    <value>Die Antwort des Relays ist kein gültiges JSON.</value>
+  </data>
+  <data name="The relay answer is too large." xml:space="preserve">
+    <value>Die Antwort des Relays ist zu groß.</value>
+  </data>
+  <data name="The relay could not be reached." xml:space="preserve">
+    <value>Das Relay war nicht erreichbar.</value>
+  </data>
+  <data name="The relay did not answer in time." xml:space="preserve">
+    <value>Das Relay hat nicht rechtzeitig geantwortet.</value>
+  </data>
+  <data name="The relay refused the delete." xml:space="preserve">
+    <value>Das Relay hat das Löschen abgelehnt.</value>
+  </data>
+  <data name="The relay refused the fetch." xml:space="preserve">
+    <value>Das Relay hat den Abruf abgelehnt.</value>
+  </data>
+  <data name="The reminder is for a request that is not open." xml:space="preserve">
+    <value>Die Erinnerung gilt einer Anfrage, die nicht offen ist.</value>
+  </data>
+  <data name="The reminder is for a request this instance already gave a verdict on." xml:space="preserve">
+    <value>Die Erinnerung gilt einer Anfrage, zu der diese Instanz bereits ein Votum abgegeben hat.</value>
+  </data>
+  <data name="The reminder is for a request this instance does not decide." xml:space="preserve">
+    <value>Die Erinnerung gilt einer Anfrage, über die diese Instanz nicht entscheidet.</value>
+  </data>
+  <data name="The reminder is for an unknown request." xml:space="preserve">
+    <value>Die Erinnerung gilt einer unbekannten Anfrage.</value>
+  </data>
+  <data name="The reminder was already taken." xml:space="preserve">
+    <value>Die Erinnerung wurde bereits übernommen.</value>
+  </data>
+  <data name="The request can be changed only while it is a draft." xml:space="preserve">
+    <value>Die Anfrage kann nur geändert werden, solange sie ein Entwurf ist.</value>
+  </data>
+  <data name="The request file has no room for received messages." xml:space="preserve">
+    <value>Die Anfragedatei hat keinen Platz für empfangene Nachrichten.</value>
+  </data>
+  <data name="The request file is not valid." xml:space="preserve">
+    <value>Die Anfragedatei ist ungültig.</value>
+  </data>
+  <data name="The request is not escalated." xml:space="preserve">
+    <value>Die Anfrage ist nicht eskaliert.</value>
+  </data>
+  <data name="The request is not open." xml:space="preserve">
+    <value>Die Anfrage ist nicht offen.</value>
+  </data>
+  <data name="The request is too large to send." xml:space="preserve">
+    <value>Die Anfrage ist zu groß zum Senden.</value>
+  </data>
+  <data name="The shared secret is all zero." xml:space="preserve">
+    <value>Das gemeinsame Geheimnis besteht nur aus Nullen.</value>
+  </data>
+  <data name="The superseded decision has changed; choose it again." xml:space="preserve">
+    <value>Die ersetzte Entscheidung hat sich geändert; wählen Sie sie erneut.</value>
+  </data>
+  <data name="The update interval must be between 1 hour and 7 days." xml:space="preserve">
+    <value>Das Update-Intervall muss zwischen 1 Stunde und 7 Tagen liegen.</value>
+  </data>
+  <data name="The update is for an older round." xml:space="preserve">
+    <value>Das Update gilt einer älteren Runde.</value>
+  </data>
+  <data name="The update is for another request." xml:space="preserve">
+    <value>Das Update gilt einer anderen Anfrage.</value>
+  </data>
+  <data name="The update names an answer from someone who is not a decider." xml:space="preserve">
+    <value>Das Update nennt eine Antwort von jemandem, der kein Entscheider ist.</value>
+  </data>
+  <data name="The verdict is for another request." xml:space="preserve">
+    <value>Das Votum gilt einer anderen Anfrage.</value>
+  </data>
+  <data name="The verdict names an unknown option." xml:space="preserve">
+    <value>Das Votum nennt eine unbekannte Option.</value>
+  </data>
+  <data name="This draft is gone: it was sent or discarded. The form below starts a new request, not linked to Context." xml:space="preserve">
+    <value>Dieser Entwurf ist weg: Er wurde gesendet oder verworfen. Das Formular unten beginnt eine neue Anfrage, nicht mit Context verknüpft.</value>
+  </data>
+  <data name="This draft was sent or discarded after you opened it. Sending now starts a new request, not linked to Context." xml:space="preserve">
+    <value>Dieser Entwurf wurde gesendet oder verworfen, nachdem Sie ihn geöffnet haben. Senden beginnt jetzt eine neue Anfrage, nicht mit Context verknüpft.</value>
+  </data>
+  <data name="Too many open requests are waiting here." xml:space="preserve">
+    <value>Hier warten zu viele offene Anfragen.</value>
+  </data>
+  <data name="Your verdict is already given." xml:space="preserve">
+    <value>Ihr Votum ist bereits abgegeben.</value>
+  </data>
+  <data name="Your verdict is sent; the proposer has not taken it yet." xml:space="preserve">
+    <value>Ihr Votum ist gesendet; die vorschlagende Person hat es noch nicht übernommen.</value>
+  </data>
+  <data name="The proposer has no room left here for more requests." xml:space="preserve">
+    <value>Die vorschlagende Person hat hier keinen Platz mehr für weitere Anfragen.</value>
+  </data>
+</root>

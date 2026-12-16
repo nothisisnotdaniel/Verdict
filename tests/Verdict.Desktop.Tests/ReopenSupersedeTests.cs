@@ -240,8 +240,8 @@ public sealed class ReopenSupersedeTests : IDisposable
         Assert.Empty(cut.FindAll("button.reopen"));
         Assert.Empty(cut.FindAll(".reopen-error"));
         Assert.Equal(
-            "Round 1: SQLite, " + Shown.Time(decidedAt, trio.Net.Clock),
-            cut.Find("li.past-round").TextContent);
+            "Round 1: SQLite, " + TestCulture.Date(decidedAt),
+            TestCulture.Plain(cut.Find("li.past-round").TextContent));
         Assert.Equal(new DateTimeOffset(2026, 3, 20, 12, 0, 0, TimeSpan.Zero), trio.A.Find(key)!.Deadline);
 
         await Network.PollAsync(trio.A, trio.B);

@@ -71,6 +71,22 @@ internal sealed class UpdateOutcome
         _ => "failed: " + (Error ?? "unknown error"),
     };
 
+    /// <summary><see cref="Text"/> in the language of <paramref name="texts"/>, for Settings; the log keeps the
+    /// English <see cref="Text"/>. A failure's error (an exception's type and message) is shown as it is.</summary>
+    public string Label(Texts texts)
+    {
+        ArgumentNullException.ThrowIfNull(texts);
+        return Kind switch
+        {
+            UpdateResultKind.NotInstalled => texts.Get("UpdateNotInstalled"),
+            UpdateResultKind.NoNewer => texts.Get("UpdateNoNewer"),
+            UpdateResultKind.Downloaded => NewVersion is null
+                ? texts.Get("UpdateDownloadedNewer")
+                : texts.Format("UpdateDownloaded", SafeText.OneLine(NewVersion)),
+            _ => texts.Format("UpdateFailed", Error ?? texts.Get("UpdateUnknownError")),
+        };
+    }
+
     /// <summary>The failed outcome for <paramref name="error"/>: its short type name and its message, one line,
     /// cleaned and cut.</summary>
     public static UpdateOutcome Failure(DateTimeOffset utc, string version, Exception error)

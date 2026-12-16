@@ -373,7 +373,7 @@ public sealed class ThemeStoreTests : IDisposable
 
         Assert.Equal(version2, File.ReadAllText(copy));
         string written = File.ReadAllText(path);
-        Assert.Contains("\"version\": 3", written, StringComparison.Ordinal);
+        Assert.Contains("\"version\": 4", written, StringComparison.Ordinal);
         Assert.Contains("\"appearance\": {\n    \"theme\": \"custom:ocean\"\n  }", Normal(written),
             StringComparison.Ordinal);
         VerdictSettings again = store.Load();

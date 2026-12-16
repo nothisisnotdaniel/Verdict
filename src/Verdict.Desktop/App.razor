@@ -4,7 +4,7 @@
 @using Microsoft.JSInterop
 @if (Start.App is null)
 {
-    <main class="start-error"><p class="error" role="alert">@Start.Error</p></main>
+    <main class="start-error"><p class="error" role="alert">@Start.Texts.Fixed(Start.Error)</p></main>
 }
 else
 {

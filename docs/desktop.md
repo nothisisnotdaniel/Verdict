@@ -22,7 +22,7 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 |------|-------|---------|
 | `signing.key`, `sealing.key` | `KeyStore` | the instance keys |
 | `peers.json` | `PeerStore` | the peer book with each peer's Verified flag; version 2 (version 1, cards only, loads every peer Unverified, and the next save first keeps it as `peers.v1.json`, owner-only, never overwriting an existing copy) ([identity.md](identity.md)) |
-| `settings.json` | `SettingsStore` | `{"version":3,"name","relayUrl","updates":{"enabled","channel","intervalHours"},"appearance":{"theme"}}`; no file: no name, no relay, update defaults, theme `verdict`; version 2 (without `appearance`) loads with theme `verdict`, version 1 (also without `updates`) with the update defaults as well, and the next save first keeps the older file as `settings.v2.json` or `settings.v1.json`, owner-only, never overwriting an existing copy ([update.md](update.md), [themes.md](themes.md)) |
+| `settings.json` | `SettingsStore` | `{"version":4,"name","relayUrl","updates":{"enabled","channel","intervalHours"},"appearance":{"theme"},"language"}`; `language` is `system`, `en` or `de` (any other value refuses the file as not valid); no file: no name, no relay, update defaults, theme `verdict`, language `system`; version 3 (without `language`) loads with language `system`, version 2 (also without `appearance`) with theme `verdict`, version 1 (also without `updates`) with the update defaults as well, and the next save first keeps the older file as `settings.v3.json`, `settings.v2.json` or `settings.v1.json`, byte for byte, owner-only, never overwriting an existing copy ([update.md](update.md), [themes.md](themes.md), [Language](#language)) |
 | `themes/` | `ThemeStore` | custom themes, one `<slug>.json` each, in Context's format ([themes.md](themes.md)) |
 | `update.log` | `UpdateLog` | one line per update check, the newest 100 ([update.md](update.md)) |
 | `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant `reminded` (when the reminder was sent or taken, else null) and `reopened` (asker only: when the asker reopened the request into its current round, else null; job 724); version 5 (version 4, without `reopened`, loads with no reopen time; version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 5, after it first keeps the older file as it is in `requests.v4.json`, `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy); at most 64 MiB, and a received change is saved only while the file stays within the inbound byte budget (`Save(requests, maxBytes)` refuses a larger file with `RequestFileFullException` before writing anything) |
@@ -258,6 +258,7 @@ switch, "Simulate rule lock", DEMO labels) are not part of the app.
   8-digit hex tokens. Fonts are system stacks (`--font-sans`, `--font-mono`); spacing and radii are tokens too.
 - **Contrast**: each status pill (fg on bg), every text token on every background and the other pairs in
   [themes.md](themes.md) reach their limit (4.5:1, 3:1 for borders) in both modes; dark pill backgrounds are opaque (the mockup's translucent ones blended over the surface).
+  The hovered primary button (`--text-on-accent` on `--accent-primary-hover`) is held to 4.5:1 too.
 - **Pills**: kinds open (blue), waiting (amber), decided (green), undecided (grey), escalated (red), reminder
   (violet); the text always names the state, the colour only repeats it.
 - **CSP**: `index.html` (with its CSP) is unchanged; `verdict.js` adds only `verdictTheme` (job 728). `app.css` loads nothing (no `url(`,
@@ -295,6 +296,36 @@ never an exception, a status code, a relay answer or peer text. The coloured dot
 `aria-hidden="true"`; the text alone carries the state. The sidebar block has no `role="status"` so screen readers
 are not interrupted on every poll; the Settings line has
 `role="status"`.
+
+## Language
+
+The UI shows English or German. Settings has a Language section after Appearance: a radiogroup System / English /
+Deutsch (the names `English` and `Deutsch` are never translated). A choice is saved at once
+(`VerdictApp.SetLanguage`, `language` in `settings.json`) and every page and the sidebar re-render in it without a
+restart; a value other than `system`, `en` or `de` is refused with `VerdictApp.LanguageRefused`.
+
+- **Resolution** (`VerdictApp.TextsOf`): `en` is English, `de` German; `system` is German when the system UI culture
+  (`VerdictAppOptions.SystemCulture`, by default `CultureInfo.CurrentUICulture`) has the neutral language `de`
+  (`de-DE`, `de-CH`, `de-AT`, ...) and English otherwise. Dates (`Texts.Date`, format `g` in the clock's time zone)
+  and numbers use the system culture with `system` (so `de-DE` shows `16.12.2026 20:32`, `fr-FR` English texts with
+  French dates), `en` with English and `de-DE` with Deutsch.
+- **The start error** (the data folder could not be opened, so the setting is unknown) shows in the system language
+  (`StartResult.Texts`).
+- **Files**: `src/Verdict.Desktop/Resources/Strings.resx` (English, keys by name) and `Strings.de.resx` (German) hold
+  the UI texts; `Fixed.resx` / `Fixed.de.resx` map each fixed refusal text, keyed by its exact English text, to
+  German. The core keeps English fixed texts (logs, `update.log`, files and tests use them); `Texts.Fixed` translates
+  one when it is shown and shows an unknown text (a peer's, or a text not in the table) unchanged. Only the `en` and
+  `de` satellite assemblies are built (`SatelliteResourceLanguages`).
+- **Peer text is never translated**: names, questions, options, comments render as received, even when they equal a
+  UI text.
+- **Plurals**: `Texts.Count(n, one, many)` picks the `...One` or `...Many` key (`1 Kommentar`, `2 Kommentare`,
+  `Letzter Kontakt vor 5 Min.`).
+- **Adding a string**: add the key with its English text to `Strings.resx` and the German text to `Strings.de.resx`
+  (same `{n}` placeholders), then use `Texts.Get("Key")` or `Texts.Format("Key", ...)` in the page; a component that
+  inherits `LiveComponent` has `Texts`, others inject `VerdictApp`. A new fixed refusal text (a public `VerdictApp`
+  constant or a literal in `new ...Exception("...")`) needs its German line in `Fixed.de.resx` and the name in
+  `Fixed.resx`. `LocalisationTests` checks both tables and that no `.razor` file has English text outside `@`.
+- **Not translated**: the contrast warnings of a custom theme (from `ThemeTokens`), `update.log` and other logs.
 
 ## Peer text
 

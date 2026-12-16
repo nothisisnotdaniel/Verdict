@@ -9,6 +9,10 @@ public abstract class LiveComponent : ComponentBase, IDisposable
     [Inject]
     internal VerdictApp App { get; set; } = null!;
 
+    /// <summary>The texts of the app's current language (docs/desktop.md, "Language"); read on every render, so a
+    /// language change shows at once.</summary>
+    internal Texts Texts => App.Texts;
+
     public void Dispose()
     {
         App.Changed -= OnChanged;

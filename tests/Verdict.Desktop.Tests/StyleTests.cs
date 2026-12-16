@@ -146,6 +146,7 @@ public sealed partial class StyleTests
             ("--text-secondary", "--bg-window"),
             ("--text-primary", "--bg-sidebar"),
             ("--text-on-accent", "--accent-primary"),
+            ("--text-on-accent", "--accent-primary-hover"),
         ];
         pairs.AddRange(PillKinds.Select(kind => ($"--status-{kind}-fg", $"--status-{kind}-bg")));
 
