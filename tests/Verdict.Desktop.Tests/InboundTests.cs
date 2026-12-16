@@ -280,3 +280,248 @@ public sealed class InboundTests : IDisposable
         Assert.Empty(await trio.Net.ClientFor(keys).FetchAsync(CancellationToken.None));
     }
 }
+
+/// <summary>Job 725: the inbound caps (open requests per asker and in total) and the inbound byte budget of
+/// <c>requests.json</c>. Alice decides with small caps (2 per asker, 3 in total); Bob, Carol and Dave ask.</summary>
+public sealed class InboundCapTests : IDisposable
+{
+    private static readonly InboundCaps SmallCaps = new() { OpenPerAsker = 2, OpenTotal = 3 };
+
+    private readonly Network net = new();
+    private readonly VerdictApp bob;
+    private readonly VerdictApp carol;
+    private readonly VerdictApp dave;
+    private VerdictApp alice;
+
+    public InboundCapTests()
+    {
+        alice = net.Open("Alice", 1, caps: SmallCaps);
+        bob = net.Open("Bob", 2);
+        carol = net.Open("Carol", 3);
+        dave = net.Open("Dave", 4);
+        Network.Introduce(alice, bob, carol, dave);
+    }
+
+    public void Dispose()
+    {
+        net.Dispose();
+    }
+
+    // AC-1, AC-3: Bob's third open request is dropped (nothing saved, deleted from the relay, counted); Carol's
+    // request is still taken.
+    [Fact]
+    public async Task Request_OverPerAskerCap_DroppedOtherAskerTaken()
+    {
+        await AskAsync(bob, alice);
+        await AskAsync(bob, alice);
+        await AskAsync(bob, alice);
+
+        Assert.Equal(2, alice.Inbox.Count);
+        Assert.Equal(1, alice.RefusedCount);
+        Assert.Equal(VerdictApp.AskerFull, alice.LastRefusal);
+        Assert.Equal("The asker has too many open requests here.", VerdictApp.AskerFull);
+        Assert.Equal(2, new RequestStore(net.FolderOf("Alice")).Load().Count);
+        Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
+
+        await AskAsync(carol, alice);
+
+        Assert.Equal(3, alice.Inbox.Count);
+        Assert.Equal(1, alice.RefusedCount);
+    }
+
+    // AC-2: once one of Bob's requests is decided (his update reaches Alice), his next request is taken again.
+    [Fact]
+    public async Task Request_AfterOneDecided_TakenAgain()
+    {
+        string first = await AskAsync(bob, alice);
+        await AskAsync(bob, alice);
+        Assert.Null(alice.GiveVerdict(first, "o1", null));
+        await Network.PollAsync(alice, bob, alice);
+        Assert.Equal(RequestStatus.Decided, alice.Find(first)!.Status);
+
+        await AskAsync(bob, alice);
+
+        Assert.Equal(3, alice.Inbox.Count);
+        Assert.Equal(0, alice.RefusedCount);
+    }
+
+    // AC-4: with 3 open requests from others, Dave's is dropped with the total text; Alice's own sent request does
+    // not count (Carol's request is still taken next to it).
+    [Fact]
+    public async Task Request_OverTotalCap_DroppedOwnRequestsNotCounted()
+    {
+        await AskAsync(alice, bob);
+        await AskAsync(bob, alice);
+        await AskAsync(bob, alice);
+        await AskAsync(carol, alice);
+        Assert.Equal(3, alice.Inbox.Count);
+        Assert.Equal(0, alice.RefusedCount);
+
+        await AskAsync(dave, alice);
+
+        Assert.Equal(3, alice.Inbox.Count);
+        Assert.Single(alice.Sent);
+        Assert.Equal(1, alice.RefusedCount);
+        Assert.Equal(VerdictApp.InboxFull, alice.LastRefusal);
+        Assert.Equal("Too many open requests are waiting here.", VerdictApp.InboxFull);
+        Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
+    }
+
+    // AC-5, AC-6, AC-7 (request): a request over the byte budget is dropped with the file unchanged; Alice's own
+    // send, comment and verdict still succeed and are saved.
+    [Fact]
+    public async Task Request_OverByteBudget_DroppedLocalActionsStillSaved()
+    {
+        string key = await AskAsync(bob, alice);
+        Tighten();
+
+        await ExpectOverBudgetAsync(async () =>
+        {
+            Assert.Null(bob.Send(Draft(alice)).Error);
+            await Network.PollAsync(bob);
+        });
+        Assert.Single(alice.Inbox);
+
+        AskDraft draft = Draft(carol);
+        (string? sent, string? error) = alice.Send(draft);
+        Assert.Null(error);
+        Assert.Null(alice.Comment(key, "Looking at it."));
+        Assert.Null(alice.GiveVerdict(key, "o2", null));
+
+        Assert.Single(alice.Sent, view => view.Key == sent);
+        Assert.Equal("o2", alice.Find(key)!.OwnVerdictId);
+        alice = net.Reopen(alice, 1, SmallCaps);
+        Assert.Single(alice.Sent);
+        Assert.Equal("o2", alice.Find(key)!.OwnVerdictId);
+        await Network.PollAsync(alice, bob);
+        Assert.Contains(bob.Find(key)!.Comments, comment => comment.Text == "Looking at it.");
+        Assert.Equal(RequestStatus.Decided, bob.Find(key)!.Status);
+    }
+
+    // AC-5, AC-7 (update): an update from the asker (a comment of his) over the budget is dropped.
+    [Fact]
+    public async Task Update_OverByteBudget_Dropped()
+    {
+        string key = await AskAsync(bob, alice);
+        Tighten();
+        Assert.Null(bob.Comment(key, "One more thing."));
+
+        await ExpectOverBudgetAsync(() => Network.PollAsync(bob));
+        Assert.Equal(0, alice.Find(key)!.Revision);
+        Assert.Empty(alice.Find(key)!.Comments);
+    }
+
+    // AC-5, AC-7 (comment): a comment to the asker over the budget is dropped.
+    [Fact]
+    public async Task Comment_OverByteBudget_Dropped()
+    {
+        string key = await AskAsync(alice, bob);
+        Tighten();
+        Assert.Null(bob.Comment(key, "Fine by me."));
+
+        await ExpectOverBudgetAsync(() => Network.PollAsync(bob));
+        Assert.Empty(alice.Find(key)!.Comments);
+    }
+
+    // AC-5, AC-7 (verdict): a verdict to the asker over the budget is dropped; the request stays open.
+    [Fact]
+    public async Task Verdict_OverByteBudget_Dropped()
+    {
+        string key = await AskAsync(alice, bob);
+        Tighten();
+        Assert.Null(bob.GiveVerdict(key, "o1", null));
+
+        await ExpectOverBudgetAsync(() => Network.PollAsync(bob));
+        Assert.Equal(RequestStatus.Open, alice.Find(key)!.Status);
+    }
+
+    // AC-5, AC-7 (reminder): a reminder from the asker over the budget is dropped.
+    [Fact]
+    public async Task Reminder_OverByteBudget_Dropped()
+    {
+        string key = await AskAsync(bob, alice);
+        Tighten();
+        InstanceKeys bobKeys = Keys("Bob");
+        InstanceKeys aliceKeys = Keys("Alice");
+        byte[] blob = Instances.Envelope.Seal(
+            bobKeys, aliceKeys.Identity("x"), ReminderMessages.Kind,
+            ReminderMessages.Payload(alice.Find(key)!.Id), new FixedRandomSource(41));
+
+        await ExpectOverBudgetAsync(async () =>
+        {
+            RelayPostResult result = await net.ClientFor(bobKeys)
+                .PostAsync(aliceKeys.SigningKey, blob, CancellationToken.None);
+            Assert.NotNull(result.MessageId);
+        });
+        Assert.Null(new RequestStore(net.FolderOf("Alice")).Load()[0].Reminded);
+    }
+
+    // AC-8: a real store failure (a folder at requests.json.new) is not a refusal: the blob stays on the relay and
+    // is taken once the store works again.
+    [Fact]
+    public async Task Request_StoreFails_KeptOnRelay()
+    {
+        string file = Path.Combine(net.FolderOf("Alice"), RequestStore.FileName);
+        Directory.CreateDirectory(file + ".new");
+
+        await AskAsync(bob, alice);
+
+        Assert.Empty(alice.Inbox);
+        Assert.Equal(0, alice.RefusedCount);
+        Directory.Delete(file + ".new");
+        await Network.PollAsync(alice);
+        Assert.Single(alice.Inbox);
+        Assert.Equal(0, alice.RefusedCount);
+    }
+
+    /// <summary><paramref name="asker"/> asks <paramref name="decider"/> (single owner) and both poll once.</summary>
+    private static async Task<string> AskAsync(VerdictApp asker, VerdictApp decider)
+    {
+        (string? key, string? error) = asker.Send(Draft(decider));
+        Assert.Null(error);
+        await Network.PollAsync(asker, decider);
+        return key!;
+    }
+
+    private static AskDraft Draft(VerdictApp decider)
+    {
+        AskDraft draft = new() { Question = "Which database?", Rule = DecisionRule.SingleOwner };
+        draft.Options[0].Title = "SQLite";
+        draft.Options[1].Title = "Postgres";
+        draft.Deciders.Add(decider.OwnId);
+        return draft;
+    }
+
+    /// <summary>Reopens Alice with a byte budget of her file's current size: any received change that grows it is
+    /// over the budget.</summary>
+    private void Tighten()
+    {
+        long size = new FileInfo(Path.Combine(net.FolderOf("Alice"), RequestStore.FileName)).Length;
+        alice = net.Reopen(alice, 1, new InboundCaps { OpenPerAsker = 2, OpenTotal = 3, StoreBytes = size });
+    }
+
+    /// <summary>Runs <paramref name="deliver"/> (which puts one message for Alice on the relay), then one poll of
+    /// Alice: the message is dropped with <see cref="VerdictApp.StoreFull"/>, the file is byte-for-byte unchanged and
+    /// nothing is left on the relay.</summary>
+    private async Task ExpectOverBudgetAsync(Func<Task> deliver)
+    {
+        string file = Path.Combine(net.FolderOf("Alice"), RequestStore.FileName);
+        byte[] before = File.ReadAllBytes(file);
+        int refusedBefore = alice.RefusedCount;
+
+        await deliver();
+        await alice.PollOnceAsync(CancellationToken.None);
+
+        Assert.Equal(refusedBefore + 1, alice.RefusedCount);
+        Assert.Equal(VerdictApp.StoreFull, alice.LastRefusal);
+        Assert.Equal("The request file has no room for received messages.", VerdictApp.StoreFull);
+        Assert.Equal(before, File.ReadAllBytes(file));
+        Assert.False(File.Exists(file + ".new"));
+        Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
+    }
+
+    private InstanceKeys Keys(string name)
+    {
+        return new KeyStore(Instances.Curve, new FixedRandomSource(99)).LoadOrCreate(net.FolderOf(name));
+    }
+}

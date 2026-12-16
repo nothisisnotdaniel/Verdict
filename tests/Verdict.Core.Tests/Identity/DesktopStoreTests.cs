@@ -54,6 +54,27 @@ public sealed class DesktopStoreTests : IDisposable
         }
     }
 
+    // Job 725: a save with a byte limit below the file cap refuses a larger file before writing anything (no
+    // temporary file); a file of exactly the limit is saved.
+    [Fact]
+    public void RequestSave_OverLimit_ThrowsFileUnchanged()
+    {
+        Write(RequestStore.FileName);
+        string path = Path.Combine(temp.Path, RequestStore.FileName);
+        byte[] before = File.ReadAllBytes(path);
+        RequestStore store = new(temp.Path);
+        IReadOnlyList<StoredRequest> loaded = store.Load();
+
+        Assert.Throws<RequestFileFullException>(() => store.Save([.. loaded, .. loaded], before.Length));
+
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.False(File.Exists(path + ".new"));
+        store.Save(loaded, before.Length);
+        Assert.Equal(before, File.ReadAllBytes(path));
+        store.Save(loaded, long.MaxValue);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
     [UnixTheory]
     [MemberData(nameof(Stores))]
     [UnsupportedOSPlatform("windows")]

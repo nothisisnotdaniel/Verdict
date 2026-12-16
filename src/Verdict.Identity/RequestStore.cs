@@ -109,7 +109,24 @@ public sealed class RequestStore
         return result;
     }
 
+    /// <summary>Writes every request; throws <see cref="IdentityException"/> when the file cannot be written or is
+    /// over the 64 MiB file cap.</summary>
     public void Save(IReadOnlyList<StoredRequest> requests)
+    {
+        Save(requests, null);
+    }
+
+    /// <summary>Writes every request only when the saved file is at most <paramref name="maxBytes"/> (a budget below
+    /// the 64 MiB file cap, docs/desktop.md); otherwise throws <see cref="RequestFileFullException"/> before anything
+    /// is written (no copy kept, no temporary file), leaving the file as it was. A limit at or above the file cap
+    /// counts as the cap, so a file over it throws <see cref="RequestFileFullException"/> here as well.</summary>
+    public void Save(IReadOnlyList<StoredRequest> requests, long maxBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
+        Save(requests, (long?)Math.Min(maxBytes, MaxFileBytes));
+    }
+
+    private void Save(IReadOnlyList<StoredRequest> requests, long? maxBytes)
     {
         ArgumentNullException.ThrowIfNull(requests);
         using MemoryStream buffer = new();
@@ -157,6 +174,11 @@ public sealed class RequestStore
         }
 
         byte[] bytes = buffer.ToArray();
+        if (maxBytes is long limit && bytes.Length > limit)
+        {
+            throw new RequestFileFullException();
+        }
+
         if (olderVersion is int older)
         {
             KeepCopy(older);
