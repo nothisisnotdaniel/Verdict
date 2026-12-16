@@ -122,6 +122,21 @@ public sealed class RelayPollerEventTests
         Assert.Empty(calls);
     }
 
+    [Fact]
+    public async Task ThrowingSubscriber_DoesNotFailThePoll()
+    {
+        FakeTimeProvider clock = new(Requests.Start);
+        FakeHttpHandler handler = new(_ => FakeHttpHandler.Status(HttpStatusCode.OK, "[]"));
+        using HttpClient http = new(handler);
+        RelayPoller poller = Poller(http, clock, out _);
+        poller.PollFinished += _ => throw new InvalidOperationException("subscriber fails");
+
+        await poller.PollOnceAsync(CancellationToken.None);
+
+        Assert.Equal(1, poller.CompletedPolls);
+        Assert.Equal(0, poller.FailedPolls);
+    }
+
     private static List<bool> Record(RelayPoller poller)
     {
         List<bool> calls = [];

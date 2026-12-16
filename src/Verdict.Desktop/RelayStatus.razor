@@ -11,7 +11,7 @@
 }
 else if (state == RelayState.NotSet)
 {
-    <button class="relay-status relay-missing" title="Open Settings to set a relay" @onclick="OnOpenSettings">
+    <button class="relay-status relay-missing" @onclick="OnOpenSettings">
         <span class="relay-status-line">
             <span class="conn-dot @DotClass" aria-hidden="true"></span>
             <span class="relay-label">@NotSetSidebar</span>

@@ -37,6 +37,7 @@ fieldset { border: 1px solid #e5e5ea; border-radius: 6px; margin: 12px 0; paddin
 .relay-status { display: block; min-width: 0; font-size: 11px; }
 button.relay-status { width: 100%; padding: 4px 0; border: none; background: none; text-align: left; cursor: pointer; font: inherit; font-size: 11px; color: inherit; }
 button.relay-status:hover .relay-label { text-decoration: underline; }
+.nav button.relay-status:hover { background: none; }
 .relay-status-line { display: flex; align-items: center; gap: 5px; font-weight: 500; white-space: nowrap; overflow: hidden; }
 .relay-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .relay-sub-line { margin-left: 12px; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

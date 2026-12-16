@@ -116,7 +116,14 @@ public sealed class RelayPoller
         }
 
         Interlocked.Increment(ref completedPolls);
-        PollFinished?.Invoke(reached);
+        try
+        {
+            PollFinished?.Invoke(reached);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !cancel.IsCancellationRequested)
+        {
+            // A failing subscriber does not stop polling; the next poll runs as planned.
+        }
     }
 
     private async Task<bool> AcceptedAsync(RelayMessage message, CancellationToken cancel)
