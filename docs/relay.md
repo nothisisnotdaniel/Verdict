@@ -44,25 +44,34 @@ the limit is refused at once, a chunked body is read at most to the limit plus o
 `appsettings.json` next to the executable, section `Relay` (environment variables override, for example
 `Relay__DataFolder`). `Urls` defaults to `http://127.0.0.1:5480` (loopback only).
 
-| Setting | Default | Meaning |
-|---------|---------|---------|
-| `DataFolder` | empty = `data` next to the executable | Folder of `relay.db` (messages, nonces and claimed mailboxes). |
-| `RetentionDays` | 30 | Messages older than this are never returned and are purged. |
-| `MaxBlobBytes` | 65536 | Largest blob. |
-| `MailboxMaxMessages` | 1000 | Unexpired messages one mailbox may hold. |
-| `MailboxMaxBytes` | 10485760 (10 MB) | Unexpired bytes one mailbox may hold. |
-| `MaxTotalBytes` | 1073741824 (1 GB) | Blob bytes all mailboxes together may hold, expired messages included until the purge. |
-| `ClientMaxBytes` | 67108864 (64 MB) | Blob bytes the messages of one client (an IPv4 address or an IPv6 /64) may hold, expired messages included until the purge. |
-| `UnclaimedMaxBytes` | 268435456 (256 MB) | Blob bytes all unclaimed mailboxes together may hold, expired messages included until the purge. |
-| `UnclaimedRetentionDays` | 7 | Messages of an unclaimed mailbox older than this are purged. |
-| `RequestsPerMinute` | 120 | Requests to `/mailboxes` per client IP in a fixed one-minute window. |
-| `TrustForwardedFor` | false | Count the last `X-Forwarded-For` address instead of the connection's, only for connections from loopback. |
-| `BackupFolder` | empty = off | Folder for daily SQLite copies. |
-| `BackupsKept` | 7 | Newest copies kept. |
+| Setting | Default | Range | Meaning |
+|---------|---------|-------|---------|
+| `DataFolder` | empty = `data` next to the executable | — | Folder of `relay.db` (messages, nonces and claimed mailboxes). |
+| `RetentionDays` | 30 | 1..3650 | Messages older than this are never returned and are purged. |
+| `MaxBlobBytes` | 65536 | 1..65536 | Largest blob. |
+| `MailboxMaxMessages` | 1000 | 1..2147483647 | Unexpired messages one mailbox may hold. |
+| `MailboxMaxBytes` | 10485760 (10 MB) | 1..9223372036854775807 | Unexpired bytes one mailbox may hold. |
+| `MaxTotalBytes` | 1073741824 (1 GB) | 1..9223372036854775807 | Blob bytes all mailboxes together may hold, expired messages included until the purge. |
+| `ClientMaxBytes` | 67108864 (64 MB) | 1..9223372036854775807 | Blob bytes the messages of one client (an IPv4 address or an IPv6 /64) may hold, expired messages included until the purge. |
+| `UnclaimedMaxBytes` | 268435456 (256 MB) | 1..9223372036854775807 | Blob bytes all unclaimed mailboxes together may hold, expired messages included until the purge. |
+| `UnclaimedRetentionDays` | 7 | 1..3650 | Messages of an unclaimed mailbox older than this are purged. |
+| `RequestsPerMinute` | 120 | 1..2147483647 | Requests to `/mailboxes` per client IP in a fixed one-minute window. |
+| `TrustForwardedFor` | false | `true` or `false` | Count the last `X-Forwarded-For` address instead of the connection's, only for connections from loopback. |
+| `BackupFolder` | empty = off | — | Folder for daily SQLite copies. |
+| `BackupsKept` | 7 | 1..2147483647 | Newest copies kept. |
 
-The relay refuses to start when `ClientMaxBytes`, `UnclaimedMaxBytes` or `UnclaimedRetentionDays` is zero or
-negative; the error is the setting's name. A `ClientMaxBytes` or `UnclaimedMaxBytes` above `MaxTotalBytes` is
-allowed: it then never binds before `MaxTotalBytes` does.
+The relay refuses to start (exit code 1) when a setting of the `Relay` section is out of its range, is not a whole
+number (or `true`/`false` for `TrustForwardedFor`), overflows, or is not a setting at all: a misspelled key, or a
+stray key from an old `appsettings.json` or a `Relay__...` environment variable, stops the relay as well. It writes
+one line per problem to stderr (which systemd, launchd and Docker keep), for example
+`Relay setting MaxTotalBytes must be from 1 to 9223372036854775807.`, `Relay setting Relay:MaxBlobBytes must be a
+whole number from 1 to 65536.` or `Relay setting Relay:MaxTotalByte is not a known setting.`; the line names the
+setting and what it allows, never the configured value. A range line names the setting as in the table above; a
+line about a key or a value that cannot be read gives the full configuration path (`Relay:...`) on purpose, as the
+key came from a file or an environment variable and may not be spelled like a setting. Keys match without regard to case. All range failures come
+in one go; the ranges are one table, `RelayOptions.Ranges`, read by validation (`ValidateOnStart`, each failure text
+is the setting's name) and by the error line. No rule relates two settings: a `ClientMaxBytes` or
+`UnclaimedMaxBytes` above `MaxTotalBytes` is allowed; it then never binds before `MaxTotalBytes` does.
 
 ## Quotas, retention and backup
 

@@ -40,6 +40,23 @@ internal sealed class RelayOptions
 
     public int BackupsKept { get; set; } = 7;
 
+    /// <summary>Every numeric setting with its allowed range (inclusive): validation at start and the start error
+    /// text both come from this table. No rule relates two settings.</summary>
+    public static readonly IReadOnlyList<SettingRange> Ranges =
+    [
+        new(nameof(RetentionDays), 1, 3650, options => options.RetentionDays),
+        new(nameof(UnclaimedRetentionDays), 1, 3650, options => options.UnclaimedRetentionDays),
+        // The largest blob a Verdict instance sends.
+        new(nameof(MaxBlobBytes), 1, 65536, options => options.MaxBlobBytes),
+        new(nameof(MailboxMaxMessages), 1, int.MaxValue, options => options.MailboxMaxMessages),
+        new(nameof(RequestsPerMinute), 1, int.MaxValue, options => options.RequestsPerMinute),
+        new(nameof(BackupsKept), 1, int.MaxValue, options => options.BackupsKept),
+        new(nameof(MailboxMaxBytes), 1, long.MaxValue, options => options.MailboxMaxBytes),
+        new(nameof(MaxTotalBytes), 1, long.MaxValue, options => options.MaxTotalBytes),
+        new(nameof(ClientMaxBytes), 1, long.MaxValue, options => options.ClientMaxBytes),
+        new(nameof(UnclaimedMaxBytes), 1, long.MaxValue, options => options.UnclaimedMaxBytes),
+    ];
+
     public TimeSpan Retention => TimeSpan.FromDays(RetentionDays);
 
     public TimeSpan UnclaimedRetention => TimeSpan.FromDays(UnclaimedRetentionDays);
@@ -52,5 +69,39 @@ internal sealed class RelayOptions
         }
 
         return Path.GetFullPath(DataFolder, AppContext.BaseDirectory);
+    }
+}
+
+/// <summary>One numeric setting of <see cref="RelayOptions"/> and its allowed range (inclusive).</summary>
+internal sealed class SettingRange
+{
+    private readonly Func<RelayOptions, long> read;
+
+    public SettingRange(string name, long minimum, long maximum, Func<RelayOptions, long> read)
+    {
+        Name = name;
+        Minimum = minimum;
+        Maximum = maximum;
+        this.read = read;
+    }
+
+    public string Name { get; }
+
+    public long Minimum { get; }
+
+    public long Maximum { get; }
+
+    public bool Allows(RelayOptions options)
+    {
+        long value = read(options);
+        return value >= Minimum && value <= Maximum;
+    }
+
+    /// <summary>The start error line; it never holds the configured value.</summary>
+    public string Rule()
+    {
+        return string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"Relay setting {Name} must be from {Minimum} to {Maximum}.");
     }
 }
