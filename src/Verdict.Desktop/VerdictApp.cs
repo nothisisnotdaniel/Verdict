@@ -45,6 +45,7 @@ internal sealed class VerdictApp : IDisposable
     public const string ConsultPending =
         "The owner can decide only after every consulted person has commented or the deadline has passed.";
     public const string VerdictGiven = "Your verdict is already given.";
+    public const string VerdictSent = "Your verdict is sent; the asker has not taken it yet.";
     public const string VerdictKnown = "The decider has already given a verdict.";
 
     /// <summary>The name used for the own key in the peer book until the user sets one.</summary>
@@ -429,8 +430,11 @@ internal sealed class VerdictApp : IDisposable
             }
 
             DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
-            if (OwnChoice(stored, request) is not null)
+            string? ownChoice = OwnChoice(stored, request);
+            if (ownChoice is not null
+                && (Taken(stored, request) || !string.Equals(ownChoice, optionId, StringComparison.Ordinal)))
             {
+                // A verdict is final; a decider may only send the same one again while the asker has not taken it.
                 return VerdictGiven;
             }
 
@@ -922,26 +926,36 @@ internal sealed class VerdictApp : IDisposable
             : stored.OwnVerdict;
     }
 
+    /// <summary>True when the asker has this instance's verdict: its own record (asker) or the latest update's
+    /// answered list (any other decider).</summary>
+    private bool Taken(StoredRequest stored, DecisionRequest request)
+    {
+        return request.Asker == own
+            ? request.Verdicts.Any(verdict => verdict.Decider == own)
+            : stored.Answered.Contains(own);
+    }
+
     private RequestView View(StoredRequest stored)
     {
         DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
         bool mine = request.Asker == own;
         DateTimeOffset now = time.GetUtcNow();
         bool isDecider = request.Deciders.Contains(own);
+        string? ownChoice = OwnChoice(stored, request);
+        bool taken = Taken(stored, request);
+        bool consultDone = request.ConsultDone(now);
         string? blocked = null;
         if (request.Status != RequestStatus.Open)
         {
             blocked = "The request is not open.";
         }
-        else if (!request.ConsultDone(now))
+        else if (ownChoice is not null)
+        {
+            blocked = taken ? VerdictGiven : VerdictSent;
+        }
+        else if (!consultDone)
         {
             blocked = ConsultPending;
-        }
-
-        string? ownChoice = OwnChoice(stored, request);
-        if (blocked is null && ownChoice is not null)
-        {
-            blocked = VerdictGiven;
         }
 
         List<ParticipantView> participants = [];
@@ -992,6 +1006,8 @@ internal sealed class VerdictApp : IDisposable
             CanComment = request.Status == RequestStatus.Open,
             VerdictBlocked = blocked,
             OwnVerdictTitle = ownChoice is null ? null : TitleOf(request, ownChoice),
+            OwnVerdictId = ownChoice,
+            CanResend = ownChoice is not null && !taken && consultDone && request.Status == RequestStatus.Open,
         };
     }
 

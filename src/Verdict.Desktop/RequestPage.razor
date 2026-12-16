@@ -83,6 +83,10 @@ else
                 {
                     <p class="blocked" role="status">@view.VerdictBlocked</p>
                 }
+                @if (view.CanResend)
+                {
+                    <button class="resend-verdict" @onclick="Resend">Send again</button>
+                }
                 @if (verdictMessage is not null)
                 {
                     <p class="error verdict-error" role="alert">@verdictMessage</p>
@@ -123,6 +127,12 @@ else
             commentText = "";
         }
 
+        Refresh();
+    }
+
+    private void Resend()
+    {
+        verdictMessage = view?.OwnVerdictId is { } chosen ? App.GiveVerdict(Key, chosen, reason) : null;
         Refresh();
     }
 

@@ -100,14 +100,14 @@ internal sealed class Network : IDisposable
 
     /// <summary>A new instance on the data folder <paramref name="name"/> (created on first use), named
     /// <paramref name="name"/> with the relay URL set.</summary>
-    public VerdictApp Open(string name, byte seed, IRandomSource? random = null)
+    public VerdictApp Open(string name, byte seed, IRandomSource? random = null, TimeProvider? time = null)
     {
         HttpClient http = relay.CreateClient();
         clients.Add(http);
         VerdictApp app = new(new VerdictAppOptions
         {
             Folder = FolderOf(name),
-            Time = Clock,
+            Time = time ?? Clock,
             Random = random ?? new FixedRandomSource(seed),
             Nonces = new FakeNonceSource(),
             Curve = Instances.Curve,

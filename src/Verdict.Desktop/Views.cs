@@ -114,6 +114,14 @@ internal sealed class RequestView
 
     /// <summary>The title of the option this instance chose, or null.</summary>
     public required string? OwnVerdictTitle { get; init; }
+
+    /// <summary>The id of the option this instance chose, or null.</summary>
+    public required string? OwnVerdictId { get; init; }
+
+    /// <summary>True when this instance sent its verdict, the asker's latest update does not list it as answered
+    /// and the rule allows a verdict now: it may send the same verdict again (for example after the asker dropped
+    /// it because its clock had not yet passed the deadline).</summary>
+    public required bool CanResend { get; init; }
 }
 
 /// <summary>What the Ask page sends: the form's fields as typed.</summary>

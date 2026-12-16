@@ -49,9 +49,13 @@ Actions return null or a fixed text (never peer text):
   send.".
 - `Comment(key, text)` and `GiveVerdict(key, option, reason)`: the model checks them on a copy first. The asker
   applies them at once and sends an update; any other participant sends a `comment` or signed `verdict` message to
-  the asker (and keeps its own verdict choice to show). A verdict is final: once given, `GiveVerdict` refuses
-  ("Your verdict is already given.") and the Request page disables the control with that text. The asker is the authority: participants see comments and
-  the decision once the asker's update arrives.
+  the asker (and keeps its own verdict choice to show). The asker is the authority: participants see comments and
+  the decision once the asker's update arrives. A verdict is final: once the asker has it (its own record, or the
+  asker's latest update lists the decider in `answered`) `GiveVerdict` refuses ("Your verdict is already given.").
+  Until then the control shows "Your verdict is sent; the asker has not taken it yet." and, while the rule allows a
+  verdict on the decider's clock, a "Send again" button that sends the same option again (a different one is
+  refused). So a verdict the asker dropped, for example because its clock had not yet passed the deadline, is not
+  stuck; a copy the asker already took is dropped there as a repeat.
 
 ## Inbound rules
 
@@ -85,7 +89,7 @@ visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
 - **Request**: question, asker, rule, deadline, context, options with pros and cons (the recommendation marked),
   the participant rows (participants other than the asker see only "Answered" or "Waiting", no delivery state),
   comments and the comment box. A decider gets the verdict control (option and optional reason); once the verdict
-  is given, or while the rule does not allow a verdict yet (consult then owner, before every consulted person
+  is sent, or while the rule does not allow a verdict yet (consult then owner, before every consulted person
   commented and before the deadline), it is disabled and shows why.
 - **Ask**: question, context, two or more options (title, pros and cons one per line, add and remove), the
   recommendation, deciders and consulted people from the peers and "me", the rule, an optional deadline (local time

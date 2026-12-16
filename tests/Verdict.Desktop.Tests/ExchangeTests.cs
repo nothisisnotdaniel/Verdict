@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using Microsoft.Extensions.Time.Testing;
 using Verdict.Core;
 using Verdict.Core.Relay;
 using Verdict.Identity;
@@ -166,14 +167,74 @@ public sealed class ExchangeTests : IDisposable
 
         Assert.Null(trio.B.GiveVerdict(key!, "o1", null));
         Assert.Equal(VerdictApp.VerdictGiven, trio.B.GiveVerdict(key!, "o2", null));
-        Assert.Equal(VerdictApp.VerdictGiven, trio.B.Find(key!)!.VerdictBlocked);
+        Assert.Equal(VerdictApp.VerdictSent, trio.B.Find(key!)!.VerdictBlocked);
+        Assert.True(trio.B.Find(key!)!.CanResend);
         Assert.Equal("SQLite", trio.B.Find(key!)!.OwnVerdictTitle);
         Assert.Equal(1, trio.B.Undelivered);
+
+        await Network.PollAsync(trio.B, trio.A, trio.B);
+        Assert.Equal(VerdictApp.VerdictGiven, trio.B.Find(key!)!.VerdictBlocked);
+        Assert.False(trio.B.Find(key!)!.CanResend);
+        Assert.Equal(VerdictApp.VerdictGiven, trio.B.GiveVerdict(key!, "o1", null));
 
         Assert.Null(trio.A.GiveVerdict(key!, "o2", null));
         Assert.Equal(VerdictApp.VerdictGiven, trio.A.GiveVerdict(key!, "o1", null));
         Assert.Equal(VerdictApp.VerdictGiven, trio.A.Find(key!)!.VerdictBlocked);
         Assert.Equal("Postgres", trio.A.Find(key!)!.OwnVerdictTitle);
+    }
+
+    // Review round 2 (human feedback): B's clock runs 2 minutes ahead. B's verdict after the deadline on B's clock
+    // reaches A before the deadline on A's clock, and A drops it; B is not locked out: it sends the same verdict
+    // again once the asker has not listed it as answered, and that copy decides.
+    [Fact]
+    public async Task Verdict_DroppedBySkewedAsker_CanBeSentAgain()
+    {
+        using Network net = new();
+        FakeTimeProvider bobClock = new(net.Clock.GetUtcNow() + TimeSpan.FromMinutes(2));
+        bobClock.SetLocalTimeZone(TimeZoneInfo.Utc);
+        VerdictApp a = net.Open("Alice", 1);
+        VerdictApp b = net.Open("Bob", 2, time: bobClock);
+        VerdictApp c = net.Open("Carol", 3);
+        Network.Introduce(a, b, c);
+        AskDraft draft = new()
+        {
+            Question = "Which database?",
+            Rule = DecisionRule.ConsultThenOwner,
+            Deadline = net.Clock.GetUtcNow() + TimeSpan.FromMinutes(10),
+            Outcome = DeadlineOutcome.Escalate,
+        };
+        draft.Options[0].Title = "SQLite";
+        draft.Options[1].Title = "Postgres";
+        draft.Deciders.Add(b.OwnId);
+        draft.Consulted.Add(c.OwnId);
+        (string? key, string? error) = a.Send(draft);
+        Assert.Null(error);
+        await Network.PollAsync(a, b);
+        string bobKey = Trio.KeyAt(b);
+
+        net.Clock.Advance(TimeSpan.FromMinutes(9));
+        bobClock.Advance(TimeSpan.FromMinutes(9));
+        Assert.Null(b.GiveVerdict(bobKey, "o2", null));
+        await Network.PollAsync(b, a, b);
+
+        Assert.Equal(1, a.RefusedCount);
+        Assert.Equal(RequestStatus.Open, a.Find(key!)!.Status);
+        RequestView stuck = b.Find(bobKey)!;
+        Assert.Equal(VerdictApp.VerdictSent, stuck.VerdictBlocked);
+        Assert.True(stuck.CanResend);
+        Assert.Equal(VerdictApp.VerdictGiven, b.GiveVerdict(bobKey, "o1", null));
+
+        net.Clock.Advance(TimeSpan.FromMinutes(2));
+        bobClock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Null(b.GiveVerdict(bobKey, "o2", null));
+        await Network.PollAsync(b, a, b);
+
+        Assert.Equal(1, a.RefusedCount);
+        Assert.Equal(RequestStatus.Decided, a.Find(key!)!.Status);
+        Assert.Equal("Postgres", a.Find(key!)!.DecidedTitle);
+        RequestView decided = b.Find(bobKey)!;
+        Assert.Equal(RequestStatus.Decided, decided.Status);
+        Assert.False(decided.CanResend);
     }
 
     // AC-5: before the consulted person commented, the owner's verdict is refused (control disabled with reason).
