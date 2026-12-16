@@ -79,6 +79,22 @@ internal static class Relays
         return Scalar(file, "SELECT COUNT(*) FROM nonces;");
     }
 
+    public static long CountClaims(string file)
+    {
+        return Scalar(file, "SELECT COUNT(*) FROM claimed;");
+    }
+
+    /// <summary>The claim time of a mailbox, read straight from the SQLite file; null when it is not claimed.</summary>
+    public static DateTimeOffset? ClaimedAt(string file, string mailbox)
+    {
+        using SqliteConnection connection = Open(file);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT claimed_at FROM claimed WHERE mailbox = $mailbox;";
+        command.Parameters.AddWithValue("$mailbox", mailbox);
+        object? value = command.ExecuteScalar();
+        return value is long milliseconds ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds) : null;
+    }
+
     /// <summary>The blob column of one message, read straight from the SQLite file.</summary>
     public static byte[] StoredBlob(string file, string id)
     {

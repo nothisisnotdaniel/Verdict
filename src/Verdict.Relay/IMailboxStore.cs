@@ -22,8 +22,9 @@ internal interface IMailboxStore
     /// no one).</summary>
     public long SenderBytes(string sender);
 
-    /// <summary>Marks the mailbox as claimed by its owner (a signed request passed); its bytes leave
-    /// <see cref="UnclaimedBytes"/>. Claiming twice changes nothing.</summary>
+    /// <summary>Marks the mailbox as claimed by its owner (a signed request passed) and sets its claim time to
+    /// <paramref name="now"/>, also when it was claimed before. Only a new claim takes the mailbox's bytes out of
+    /// <see cref="UnclaimedBytes"/>.</summary>
     public void Claim(string mailbox, DateTimeOffset now);
 
     public bool IsClaimed(string mailbox);
@@ -71,7 +72,8 @@ internal interface IMailboxStore
 
     /// <summary>Deletes messages received before <paramref name="messagesBefore"/>, messages of unclaimed mailboxes
     /// received before <paramref name="unclaimedBefore"/> and nonces kept until before <paramref name="now"/>; then
-    /// reads <see cref="TotalBytes"/> and <see cref="UnclaimedBytes"/> back from the file.</summary>
+    /// the claims last refreshed before <paramref name="messagesBefore"/> whose mailbox holds no message any more;
+    /// then reads <see cref="TotalBytes"/> and <see cref="UnclaimedBytes"/> back from the file.</summary>
     public PurgeResult Purge(DateTimeOffset messagesBefore, DateTimeOffset unclaimedBefore, DateTimeOffset now);
 
     /// <summary>Writes a consistent copy of the whole store to <paramref name="file"/> (which must not
@@ -110,15 +112,19 @@ internal sealed class StoredMessage
 
 internal sealed class PurgeResult
 {
-    public PurgeResult(int messages, int nonces)
+    public PurgeResult(int messages, int nonces, int claims)
     {
         Messages = messages;
         Nonces = nonces;
+        Claims = claims;
     }
 
     public int Messages { get; }
 
     public int Nonces { get; }
+
+    /// <summary>Claim rows deleted (mailboxes with no signed request for the retention and no message).</summary>
+    public int Claims { get; }
 }
 
 /// <summary>Why <see cref="IMailboxStore.TryAdd"/> stored nothing.</summary>
