@@ -357,8 +357,8 @@ public sealed class DeadlineReminderTests : IDisposable
         atA.Find(".option[data-id=o2] input.option-radio").Change(true);
         atA.Find("button.asker-decide-button").Click();
 
-        Assert.Empty(atA.FindAll(".asker-error"));
         atA.WaitForAssertion(() => Assert.Equal("Decided: Postgres", atA.Find("p.status").TextContent), Wait.Limit);
+        Assert.Empty(atA.FindAll(".asker-error"));
         Assert.Empty(atA.FindAll("section.asker-decide"));
         await Network.PollAsync(a, b, c);
         foreach (VerdictApp app in new[] { b, c })
