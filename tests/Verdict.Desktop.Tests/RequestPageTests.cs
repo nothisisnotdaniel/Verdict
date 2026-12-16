@@ -78,6 +78,21 @@ public sealed class RequestPageTests : IDisposable
         Assert.Empty(new FileOutboxStore(trio.Net.FolderOf("Alice")).Items);
     }
 
+    // Job 708 AC-13: the Ask page states the reminder rule under the deadline.
+    [Fact]
+    public void Ask_DeadlineHint_StatesReminderRule()
+    {
+        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A);
+
+        cut.WaitForAssertion(
+            () => Assert.Equal(
+                "Deciders who have not answered get one reminder a day before the deadline"
+                + " (or halfway there, if sooner).",
+                string.Join(" ", cut.Find("p.deadline-hint").TextContent.Split(
+                    (char[]?)null, StringSplitOptions.RemoveEmptyEntries))),
+            Wait.Limit);
+    }
+
     // AC-4: B's request page shows question, context, options with pros and cons, the recommendation marked, and
     // the asker's name; C's too.
     [Fact]

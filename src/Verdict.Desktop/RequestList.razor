@@ -16,7 +16,11 @@
     {
         <li class="request" data-key="@item.Key">
             <button class="open line" title="@SafeText.OneLine(item.Question)" @onclick="() => OnOpen.InvokeAsync(item.Key)">@SafeText.OneLine(item.Question)</button>
-            <span class="status">@StatusText(item)</span>
+            <span class="status">@Shown.Status(item)</span>
+            @if (item.ReminderDue)
+            {
+                <span class="reminder">Reminder</span>
+            }
             @if (!Mine)
             {
                 <span class="asker line" title="@SafeText.OneLine(item.AskerName)">from @SafeText.OneLine(item.AskerName)</span>
@@ -42,12 +46,5 @@
     protected override void Refresh()
     {
         items = (Mine ? App.Sent : App.Inbox).ToList();
-    }
-
-    private static string StatusText(RequestView item)
-    {
-        return item.DecidedTitle is null
-            ? Shown.Status(item.Status)
-            : "Decided: " + SafeText.OneLine(item.DecidedTitle);
     }
 }

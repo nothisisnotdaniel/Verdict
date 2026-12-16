@@ -14,7 +14,7 @@ public sealed class DesktopStoreTests : IDisposable
 {
     private const UnixFileMode OwnerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
-    private static readonly Regex Version = new("\"version\":\\s*1", RegexOptions.None, TimeSpan.FromSeconds(1));
+    private static readonly Regex Version = new("\"version\":\\s*[12]", RegexOptions.None, TimeSpan.FromSeconds(1));
 
     private readonly TempFolder temp = new();
 
@@ -82,8 +82,8 @@ public sealed class DesktopStoreTests : IDisposable
         string good = File.ReadAllText(path);
         foreach (string bad in new[]
         {
-            Version.Replace(good, "\"version\":2", 1),
-            Version.Replace(good, "\"version\":1,\"extra\":true", 1),
+            Version.Replace(good, "\"version\":3", 1),
+            Version.Replace(good, "$0,\"extra\":true", 1),
             Version.Replace(good, "\"version\":\"1\"", 1),
             "[]",
             "{",
@@ -193,6 +193,7 @@ public sealed class DesktopStoreTests : IDisposable
                         Answered = [],
                         OwnVerdict = null,
                         Deliveries = [new Delivery(Requests.Ann, "item-1")],
+                        Reminded = null,
                     },
                 ]);
                 break;

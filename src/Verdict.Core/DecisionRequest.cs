@@ -63,6 +63,13 @@ public sealed class DecisionRequest
     /// <summary>When the request was decided (from the <see cref="TimeProvider"/>), otherwise null.</summary>
     public DateTimeOffset? DecidedAt { get; private set; }
 
+    /// <summary>When <see cref="CheckDeadline"/> found an <see cref="DeadlineOutcome.Escalate"/> deadline passed
+    /// (the request stays open and the asker may decide), otherwise null.</summary>
+    public DateTimeOffset? EscalatedAt { get; private set; }
+
+    /// <summary>True when the asker decided the escalated request (<see cref="DecideAsAsker"/>).</summary>
+    public bool DecidedByAsker { get; private set; }
+
     /// <summary>The Context note and <c>?d</c> question this request came from, or null when it did not come from
     /// Context.</summary>
     public ContextSource? ContextSource { get; private set; }
@@ -246,16 +253,60 @@ public sealed class DecisionRequest
     }
 
     /// <summary>
-    /// Closes an open request as <see cref="RequestStatus.Undecided"/> when its deadline is at or before
-    /// <paramref name="now"/> and the outcome is <see cref="DeadlineOutcome.CloseUndecided"/>; otherwise it stays open.
+    /// Applies a deadline at or before <paramref name="now"/>: <see cref="DeadlineOutcome.CloseUndecided"/> closes the
+    /// open request as <see cref="RequestStatus.Undecided"/>; <see cref="DeadlineOutcome.Escalate"/> keeps it open and
+    /// sets <see cref="EscalatedAt"/> to <paramref name="now"/> once (a later call keeps the first time). Without a
+    /// deadline, or before it, nothing changes.
     /// </summary>
     public void CheckDeadline(DateTimeOffset now)
     {
         RequireOpen();
-        if (Deadline is { } deadline && deadline <= now && DeadlineOutcome == DeadlineOutcome.CloseUndecided)
+        if (Deadline is not { } deadline || deadline > now)
+        {
+            return;
+        }
+
+        if (DeadlineOutcome == DeadlineOutcome.CloseUndecided)
         {
             Status = RequestStatus.Undecided;
         }
+        else if (EscalatedAt is null)
+        {
+            EscalatedAt = now;
+        }
+    }
+
+    /// <summary>
+    /// The asker decides an escalated open request: it becomes <see cref="RequestStatus.Decided"/> with
+    /// <paramref name="optionId"/>, decided now (from the <see cref="TimeProvider"/>) and
+    /// <see cref="DecidedByAsker"/>. Refused when the request is not open, the caller is not the asker, the request is
+    /// not escalated or the option is unknown.
+    /// </summary>
+    public void DecideAsAsker(ParticipantId asker, string optionId)
+    {
+        ArgumentNullException.ThrowIfNull(asker);
+        ArgumentNullException.ThrowIfNull(optionId);
+        RequireOpen();
+        if (asker != Asker)
+        {
+            throw new DecisionException("Only the asker can decide after escalation.");
+        }
+
+        if (EscalatedAt is null)
+        {
+            throw new DecisionException("The request is not escalated.");
+        }
+
+        DecisionOption? option = FindOption(optionId);
+        if (option is null)
+        {
+            throw new DecisionException("The verdict names an unknown option.");
+        }
+
+        Status = RequestStatus.Decided;
+        DecidedOption = option;
+        DecidedAt = time.GetUtcNow();
+        DecidedByAsker = true;
     }
 
     /// <summary>Everything this request holds, as plain data (copies of the lists).</summary>
@@ -279,6 +330,8 @@ public sealed class DecisionRequest
             Verdicts = verdicts.ToArray(),
             DecidedOptionId = DecidedOption?.Id,
             DecidedAt = DecidedAt,
+            EscalatedAt = EscalatedAt,
+            DecidedByAsker = DecidedByAsker,
         };
     }
 
@@ -286,7 +339,9 @@ public sealed class DecisionRequest
     /// The request a record describes, in the record's status. A draft record may hold any draft; any other record
     /// must pass every check of <see cref="Open"/> except the deadline (which may have passed since), its comments
     /// must come from participants, its verdicts from deciders naming known options, and only a decided record names
-    /// a decided option (a known one). A refused record throws <see cref="DecisionException"/> with a fixed text.
+    /// a decided option (a known one). <see cref="EscalatedAt"/> needs an <see cref="DeadlineOutcome.Escalate"/>
+    /// deadline at or before it, and <see cref="DecidedByAsker"/> a decided, escalated record; a draft holds neither.
+    /// A refused record throws <see cref="DecisionException"/> with a fixed text.
     /// </summary>
     public static DecisionRequest FromRecord(RequestRecord record, TimeProvider time)
     {
@@ -330,7 +385,8 @@ public sealed class DecisionRequest
         if (record.Status == RequestStatus.Draft)
         {
             if (record.Comments.Count > 0 || record.Verdicts.Count > 0
-                || record.DecidedOptionId is not null || record.DecidedAt is not null)
+                || record.DecidedOptionId is not null || record.DecidedAt is not null
+                || record.EscalatedAt is not null || record.DecidedByAsker)
             {
                 throw new DecisionException(InvalidRecord);
             }
@@ -351,7 +407,12 @@ public sealed class DecisionRequest
             || record.Verdicts.Select(verdict => verdict.Decider).Distinct().Count() != record.Verdicts.Count
             || decided != (record.DecidedOptionId is not null)
             || (record.DecidedOptionId is not null && request.FindOption(record.DecidedOptionId) is null)
-            || (!decided && record.DecidedAt is not null))
+            || (!decided && record.DecidedAt is not null)
+            || (record.EscalatedAt is { } escalated
+                && (record.DeadlineOutcome != DeadlineOutcome.Escalate
+                    || record.Deadline is not { } deadline
+                    || escalated < deadline))
+            || (record.DecidedByAsker && (!decided || record.EscalatedAt is null)))
         {
             throw new DecisionException(InvalidRecord);
         }
@@ -361,6 +422,8 @@ public sealed class DecisionRequest
         request.Status = record.Status;
         request.DecidedOption = record.DecidedOptionId is null ? null : request.FindOption(record.DecidedOptionId);
         request.DecidedAt = record.DecidedAt;
+        request.EscalatedAt = record.EscalatedAt;
+        request.DecidedByAsker = record.DecidedByAsker;
         return request;
     }
 

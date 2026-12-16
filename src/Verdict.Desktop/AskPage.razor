@@ -60,6 +60,8 @@
 </label>
 <label>Deadline <input type="datetime-local" class="deadline" value="@deadline"
                          @onchange="e => deadline = e.Value?.ToString() ?? string.Empty" /></label>
+<p class="hint deadline-hint">Deciders who have not answered get one reminder a day before the deadline
+    (or halfway there, if sooner).</p>
 <label>At the deadline
     <select class="outcome" @bind="draft.Outcome">
         <option value="@DeadlineOutcome.CloseUndecided">Close undecided</option>

@@ -5,20 +5,25 @@ using Verdict.Core.Messages;
 namespace Verdict.Identity;
 
 /// <summary>Keeps every <see cref="StoredRequest"/> in <c>requests.json</c> in the data folder (docs/desktop.md):
-/// <c>{"version":1,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries"}]}</c>,
-/// the record as <see cref="RequestRecords"/> writes it; read and written like <c>peers.json</c>
-/// (<see cref="JsonFile"/>). Load checks the shape only; the desktop checks each record with
-/// <c>DecisionRequest.FromRecord</c>.</summary>
+/// <c>{"version":2,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
+/// "reminded"}]}</c>, the record as <see cref="RequestRecords"/> writes it; read and written like <c>peers.json</c>
+/// (<see cref="JsonFile"/>). A version 1 file (no <c>reminded</c>, records without <c>escalatedAt</c> and
+/// <c>decidedByAsker</c>) still loads: no reminder, not escalated, not decided by the asker. Load checks the shape
+/// only; the desktop checks each record with <c>DecisionRequest.FromRecord</c>.</summary>
 public sealed class RequestStore
 {
     public const string FileName = "requests.json";
 
     private const long MaxFileBytes = 64L * 1024 * 1024;
 
+    public const int Version = 2;
+
     private static readonly string[] Names =
     [
-        "record", "at", "revision", "commentIds", "answered", "ownVerdict", "deliveries",
+        "record", "at", "revision", "commentIds", "answered", "ownVerdict", "deliveries", "reminded",
     ];
+
+    private static readonly string[] Version1Names = Names[..^1];
 
     private readonly JsonFile file;
 
@@ -50,7 +55,8 @@ public sealed class RequestStore
             return StrictJson.Parse(bytes, error, root =>
             {
                 StrictJson json = StrictJson.Object(root, error, "version", "requests");
-                if (json.Long("version") != 1)
+                long version = json.Long("version");
+                if (version != 1 && version != Version)
                 {
                     throw new IdentityException(error);
                 }
@@ -58,7 +64,7 @@ public sealed class RequestStore
                 List<StoredRequest> requests = [];
                 foreach (JsonElement element in json.Array("requests"))
                 {
-                    requests.Add(Read(element, error));
+                    requests.Add(Read(element, error, version == 1));
                 }
 
                 return requests;
@@ -77,7 +83,7 @@ public sealed class RequestStore
         using (Utf8JsonWriter writer = new(buffer))
         {
             writer.WriteStartObject();
-            writer.WriteNumber("version", 1);
+            writer.WriteNumber("version", Version);
             writer.WriteStartArray("requests");
             foreach (StoredRequest request in requests)
             {
@@ -108,6 +114,7 @@ public sealed class RequestStore
                 }
 
                 writer.WriteEndArray();
+                StrictJson.WriteTime(writer, "reminded", request.Reminded);
                 writer.WriteEndObject();
             }
 
@@ -118,9 +125,9 @@ public sealed class RequestStore
         file.Write(buffer.ToArray());
     }
 
-    private static StoredRequest Read(JsonElement element, string error)
+    private static StoredRequest Read(JsonElement element, string error, bool version1)
     {
-        StrictJson json = StrictJson.Object(element, error, Names);
+        StrictJson json = StrictJson.Object(element, error, version1 ? Version1Names : Names);
         List<CommentKey> commentIds = [];
         foreach (JsonElement item in json.Array("commentIds"))
         {
@@ -149,13 +156,16 @@ public sealed class RequestStore
 
         return new StoredRequest
         {
-            Record = RequestRecords.Read(json.Value("record")),
+            Record = version1
+                ? RequestRecords.ReadVersion1(json.Value("record"))
+                : RequestRecords.Read(json.Value("record")),
             At = json.Time("at"),
             Revision = revision,
             CommentIds = commentIds,
             Answered = json.Participants("answered"),
             OwnVerdict = json.StringOrNull("ownVerdict"),
             Deliveries = deliveries,
+            Reminded = version1 ? null : json.TimeOrNull("reminded"),
         };
     }
 }

@@ -38,4 +38,10 @@ public sealed class RequestRecord
     public required string? DecidedOptionId { get; init; }
 
     public required DateTimeOffset? DecidedAt { get; init; }
+
+    /// <summary>When an <see cref="DeadlineOutcome.Escalate"/> deadline was found passed, otherwise null.</summary>
+    public required DateTimeOffset? EscalatedAt { get; init; }
+
+    /// <summary>True when the asker decided the escalated request.</summary>
+    public required bool DecidedByAsker { get; init; }
 }

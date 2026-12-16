@@ -122,6 +122,16 @@ internal sealed class RequestView
     /// and the rule allows a verdict now: it may send the same verdict again (for example after the asker dropped
     /// it because its clock had not yet passed the deadline).</summary>
     public required bool CanResend { get; init; }
+
+    /// <summary>True when the asker escalated the open request at its deadline.</summary>
+    public required bool Escalated { get; init; }
+
+    /// <summary>True when this instance is a decider of the open request with no verdict sent and a reminder is due:
+    /// the asker's reminder came (participant), or the reminder time has come (the asker as decider).</summary>
+    public required bool ReminderDue { get; init; }
+
+    /// <summary>True when this instance asked the request, it is open and escalated: the asker decides.</summary>
+    public required bool CanDecideAsAsker { get; init; }
 }
 
 /// <summary>What the Ask page sends: the form's fields as typed.</summary>
