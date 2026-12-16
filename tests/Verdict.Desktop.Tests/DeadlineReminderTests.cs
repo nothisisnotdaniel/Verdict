@@ -197,9 +197,9 @@ public sealed class DeadlineReminderTests : IDisposable
         IRenderedComponent<RequestPage> atB = pages.Render<RequestPage>(b, p => p.Add(x => x.Key, key));
         IRenderedComponent<RequestList> inboxB = pages.Render<RequestList>(b, p => p.Add(x => x.Mine, false));
         atB.WaitForAssertion(() => Assert.Equal("Open", atB.Find("p.status").TextContent), Wait.Limit);
-        inboxB.WaitForAssertion(() => Assert.Single(inboxB.FindAll("span.status")), Wait.Limit);
+        inboxB.WaitForAssertion(() => Assert.Single(inboxB.FindAll("span.status-pill")), Wait.Limit);
         Assert.Empty(atB.FindAll("p.reminder"));
-        Assert.Empty(inboxB.FindAll("span.reminder"));
+        Assert.Empty(inboxB.FindAll("span.status-reminder"));
     }
 
     // Job 722 AC-4: a reminder taken before the verdict stays stored after it; the next one is dropped because of
