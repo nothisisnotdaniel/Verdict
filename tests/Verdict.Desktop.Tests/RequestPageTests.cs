@@ -47,6 +47,7 @@ public sealed class RequestPageTests : IDisposable
         cut.Find("select.outcome").Change(nameof(DeadlineOutcome.Escalate));
         cut.Find("button.send").Click();
 
+        cut.WaitForState(() => sent != null, Wait.Limit);
         Assert.Empty(cut.FindAll(".error"));
         RequestView view = Assert.Single(trio.A.Sent);
         Assert.Equal(view.Key, sent);

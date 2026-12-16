@@ -204,6 +204,7 @@ public sealed class ThemeSettingsPageTests : IDisposable
         cut.Find("input.theme-new-name").Change(name);
         cut.Find("button.theme-form-edit").Click();
 
+        cut.WaitForState(() => cut.FindAll("p.theme-message").Count == 1, Wait.Limit);
         IElement message = cut.Find("p.theme-message");
         Assert.Equal((VerdictApp.ThemeNameInvalid, "alert"), (message.TextContent, message.GetAttribute("role")));
         Assert.Empty(cut.FindAll("div.theme-editor"));
@@ -223,7 +224,8 @@ public sealed class ThemeSettingsPageTests : IDisposable
         cut.Find("input.theme-new-name").Change("  Night  ");
         cut.Find("button.theme-form-edit").Click();
 
-        Assert.Equal("Theme: Night", cut.Find("div.theme-editor h3").TextContent);
+        cut.WaitForAssertion(
+            () => Assert.Equal("Theme: Night", cut.Find("div.theme-editor h3").TextContent), Wait.Limit);
         Assert.Equal("Based on Dark.", cut.Find("p.theme-based").TextContent);
         IReadOnlyList<IElement> fields = cut.FindAll("label.theme-colour-field");
         Assert.Equal(ThemeColours.Keys, fields.Select(field => field.GetAttribute("data-key")));
@@ -273,7 +275,8 @@ public sealed class ThemeSettingsPageTests : IDisposable
         cut.Find("input.theme-new-name").Change("Mine");
         cut.Find("button.theme-form-edit").Click();
 
-        Assert.Equal("Based on Cream.", cut.Find("p.theme-based").TextContent);
+        cut.WaitForAssertion(
+            () => Assert.Equal("Based on Cream.", cut.Find("p.theme-based").TextContent), Wait.Limit);
         Assert.Equal(2 * ThemeColours.Keys.Count, cut.FindAll("label.theme-colour-field").Count);
         IElement cardBackground = cut.Find("label.theme-card-field[data-key=background] input");
         Assert.Equal("#eee9df", cardBackground.GetAttribute("value"));
@@ -326,7 +329,8 @@ public sealed class ThemeSettingsPageTests : IDisposable
 
         cut.Find("li.theme-row[data-slug=ocean] button.theme-edit").Click();
 
-        Assert.Equal("Theme: Ocean", cut.Find("div.theme-editor h3").TextContent);
+        cut.WaitForAssertion(
+            () => Assert.Equal("Theme: Ocean", cut.Find("div.theme-editor h3").TextContent), Wait.Limit);
         Assert.Equal("Based on Dark.", cut.Find("p.theme-based").TextContent);
         Assert.Equal("#aa0000", Field(cut, "red").GetAttribute("value"));
         Field(cut, "yellow").Input("#bbbb00");
