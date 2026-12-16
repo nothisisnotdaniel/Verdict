@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Verdict.Core.Identity;
@@ -6,6 +7,7 @@ using Verdict.Core.Relay;
 using Verdict.Core.Tests.Identity;
 using Verdict.Core.Tests.Relay;
 using Verdict.Identity;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Desktop.Tests;
 
@@ -159,8 +161,12 @@ internal sealed class Network : IDisposable
             client.Dispose();
         }
 
+        // The relay host is disposed first, so its store has closed relay.db; clearing the SQLite pools drops any
+        // pooled handle as well. Windows can still hold the file for a moment after that, so the folder goes through
+        // the shared delete, which retries a locked file until its named limit (as the relay tests do).
         relay.Dispose();
-        root.Dispose();
+        SqliteConnection.ClearAllPools();
+        TempFolders.Delete(root.Path);
     }
 }
 
