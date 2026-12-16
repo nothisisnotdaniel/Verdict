@@ -33,6 +33,8 @@
     <!-- The fixed random and nonce sources and the temp folder are shared with the core tests. -->
     <Compile Include="..\Verdict.Core.Tests\Identity\Fakes.cs" Link="Shared\IdentityFakes.cs" />
     <Compile Include="..\Verdict.Core.Tests\Relay\Fakes.cs" Link="Shared\RelayFakes.cs" />
+    <!-- Network deletes its folder (with the relay's relay.db) through the shared, retrying delete. -->
+    <Compile Include="..\Shared\TempFolders.cs" Link="TempFolders.cs" />
   </ItemGroup>
 
   <ItemGroup>

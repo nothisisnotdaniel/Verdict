@@ -114,6 +114,8 @@ public sealed class TempFoldersTests : IDisposable
             StringComparison.Ordinal);
         Assert.Contains(link, RepoFiles.ReadText("tests", "Verdict.Relay.Tests", "Verdict.Relay.Tests.csproj"),
             StringComparison.Ordinal);
+        Assert.Contains(link, RepoFiles.ReadText("tests", "Verdict.Desktop.Tests", "Verdict.Desktop.Tests.csproj"),
+            StringComparison.Ordinal);
 
         string[] copies = Directory.GetFiles(RepoFiles.PathOf("tests"), "*.cs", SearchOption.AllDirectories)
             .Where(file => !IsBuildOutput(file))
@@ -126,6 +128,7 @@ public sealed class TempFoldersTests : IDisposable
     [Theory]
     [InlineData("tests/Verdict.Core.Tests/Relay/RelayClientTests.cs")]
     [InlineData("tests/Verdict.Relay.Tests/TempFolder.cs")]
+    [InlineData("tests/Verdict.Desktop.Tests/Harness.cs")]
     public void RelayFolderRemovalGoesThroughTheSharedDelete(string file)
     {
         string text = RepoFiles.ReadText(file.Split('/'));
