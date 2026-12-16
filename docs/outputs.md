@@ -289,7 +289,8 @@ repository.
    its title (its line ends kept; nothing else changes; no change when it is already marked); it is read once
    through a handle opened without following a link at its name and checked on that handle (a regular file, at
    most 1 MB; otherwise `RetryLater` "The ADR file could not be written."), then written to a new temp file with
-   the old file's mode (macOS and Linux) and moved over the old one. One commit holds both files. No such ADR: the new ADR has no link
+   the old file's mode (macOS and Linux) and moved over the old one.
+   One commit holds both files. No such ADR: the new ADR has no link
    lines and no other file is touched. A rerun after the commit is `Published`; a rerun before it uses the old file
    its front matter names.
 
