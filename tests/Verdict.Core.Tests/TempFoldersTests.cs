@@ -85,6 +85,28 @@ public sealed class TempFoldersTests : IDisposable
     }
 
     [Fact]
+    public void PathOutsideTheTempRootIsRefusedBeforeAnyDelete()
+    {
+        // The delete only counts and never removes anything, so a broken guard fails this test (at the 200 ms
+        // limit) without deleting a real folder.
+        int calls = 0;
+        string[] refused =
+        [
+            RepoFiles.PathOf("tests", Guid.NewGuid().ToString("N")),
+            Path.GetTempPath(),
+            Path.Combine(folder, "..", "..", "..", "..", "..", "..", "..", "..", "..", "..", "..", "..", "x"),
+        ];
+
+        foreach (string path in refused)
+        {
+            Assert.Throws<ArgumentException>(
+                () => TempFolders.Delete(path, _ => calls++, TimeSpan.FromMilliseconds(200)));
+        }
+
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
     public void BothTestProjectsLinkTheOneSharedCopy()
     {
         string link = """<Compile Include="..\Shared\TempFolders.cs" Link="TempFolders.cs" />""";
