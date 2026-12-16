@@ -247,9 +247,9 @@ public sealed class DecisionRequest
     }
 
     /// <summary>Everything this request holds, as plain data (copies of the lists).</summary>
-    public DecisionRecord ToRecord()
+    public RequestRecord ToRecord()
     {
-        return new DecisionRecord
+        return new RequestRecord
         {
             Id = Id,
             Asker = Asker,
@@ -276,7 +276,7 @@ public sealed class DecisionRequest
     /// must come from participants, its verdicts from deciders naming known options, and only a decided record names
     /// a decided option (a known one). A refused record throws <see cref="DecisionException"/> with a fixed text.
     /// </summary>
-    public static DecisionRequest FromRecord(DecisionRecord record, TimeProvider time)
+    public static DecisionRequest FromRecord(RequestRecord record, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(time);

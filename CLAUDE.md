@@ -19,14 +19,17 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - **Layout:**
   - `src/Verdict.Core/`: the model, the relay client (`Relay/`: `RelayClient`, `RelayOutbox`, `RelayPoller`),
     signing and sealing (`Identity/`: `Envelope`, `PeerCard`, `PeerBook`, `SignedVerdicts`), the message
-    payloads (`Messages/`, see docs/messages.md) and, later, the output interface. Context references it, so it has **no** PackageReference,
-    FrameworkReference or ProjectReference and references only framework assemblies (checked by
-    `CoreDependencyTests`). No UI, no host code, no file access; network access only through an injected
+    payloads (`Messages/`, see docs/messages.md) and, later, the output interface. Context references it, so it
+    has **no** PackageReference, FrameworkReference or ProjectReference and references only framework assemblies
+    (checked by `CoreDependencyTests`). No UI, no host code, no file access; network access only through an injected
     `HttpClient` (`System.Net.Http`).
   - `src/Verdict.Identity/`: the instance's files on disk (`KeyStore`, `PeerStore`, `InstanceKeys`, and the
     desktop's `SettingsStore`, `RequestStore`, `FileOutboxStore`) and
     `BouncyCurve25519`, Core's `ICurve25519` on BouncyCastle (the one crypto package outside the relay). See
     docs/identity.md.
+  - `src/Verdict.Outputs/`: the output channels that touch files and processes (the ADR-in-git channel, the
+    config file, the JSON queue store); references Core only, no packages. The interface and queue are in
+    `src/Verdict.Core/Outputs/`. See docs/outputs.md.
   - `src/Verdict.Relay/`: the self-hosted mailbox relay (ASP.NET minimal API, SQLite, BouncyCastle Ed25519 in
     `Ed25519Verifier` only). `public partial class Program` for `WebApplicationFactory`. See docs/relay.md.
   - `src/Verdict.Desktop/`: the Photino.Blazor desktop app: `VerdictApp` (state, actions, inbound rules), the
@@ -72,6 +75,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Desktop app](docs/desktop.md): the Photino.Blazor app: data folder and its files, `VerdictApp`, inbound rules,
   pages, peer text, tests.
 - [Messages](docs/messages.md): the request, comment and update payloads, strict readers, decision records.
+- [Outputs](docs/outputs.md): output channels: the queue and retries, the config file, the ADR layout, numbering and
+  git behaviour.
 - [CI](docs/ci.md): the GitHub Actions workflow `ci.yml`: triggers, steps, limits and pinned actions.
 - [Release](docs/release.md): the `Release` workflow: develop prereleases and releases with desktop and relay builds,
   version, re-run and prune rules, pinned actions, attestations, unsigned macOS builds.

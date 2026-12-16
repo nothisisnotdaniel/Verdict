@@ -20,7 +20,7 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `signing.key`, `sealing.key` | `KeyStore` | the instance keys |
 | `peers.json` | `PeerStore` | the peer book |
 | `settings.json` | `SettingsStore` | `{"version":1,"name","relayUrl"}`; no file: no name, no relay |
-| `requests.json` | `RequestStore` | every request this instance asked or received, as a `DecisionRecord` plus the revision, comment ids taken, deciders who answered, its own verdict and the outbox item per participant |
+| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict and the outbox item per participant |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
 
 Every store writes a `.new` file (created owner-only) and renames it over the old one. A file that is a link, not a

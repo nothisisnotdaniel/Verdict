@@ -499,6 +499,12 @@
           "BouncyCastle.Cryptography": "[2.6.2, )",
           "Verdict.Core": "[1.0.0, )"
         }
+      },
+      "verdict.outputs": {
+        "type": "Project",
+        "dependencies": {
+          "Verdict.Core": "[1.0.0, )"
+        }
       }
     }
   }

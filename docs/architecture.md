@@ -47,7 +47,7 @@ later decision can **supersede** an earlier one; both are recorded in the ADR (s
 
 ## Outputs
 
-A channel interface in Core; channels are configured in a JSON file.
+A channel interface in Core; channels are configured in a JSON file. Details: [outputs.md](outputs.md).
 
 - **ADR**: MADR-style Markdown (`docs/adr/NNNN-title.md`) committed to a git repository named per project/config.
 - **Context**: the decision lands in Context as a numbered `!d` decision (and replaces the open question when it

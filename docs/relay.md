@@ -136,3 +136,16 @@ and `Microsoft.Extensions.Hosting.WindowsServices` (10.0.3, the installed runtim
   failed poll is counted (`FailedPolls`) and the next one runs as planned; cancellation stops `RunAsync`.
 - `IRelaySigner` gives the instance's Ed25519 public key and signs; #2 supplies the real key (tests use a
   BouncyCastle test signer).
+
+## Tests
+
+- A test that runs the relay on a temp data folder disposes the relay host (and its `HttpClient`) first, then
+  deletes the folder through `TempFolders.Delete` (`tests/Shared/TempFolders.cs`, one file linked into both test
+  projects). Windows can keep `relay.db` open for a moment after the host is gone, so an `IOException` or
+  `UnauthorizedAccessException` is retried until the folder is gone or the limit passes (10 s by default; the
+  overload that takes a delete and a limit, used by the helper's own tests, may set another). Then the test fails
+  with `Temp folder <path> still locked after <limit> s.` (`10 s` for the default), so a connection that is never
+  closed still shows up. Any other exception fails at once; a missing folder is fine; a path not strictly inside the
+  system temp path is refused with an `ArgumentException` and nothing is deleted.
+- Users: `RelayClientTests` and `RelaySigningTests` (Core.Tests) and `TempFolder` (Relay.Tests, disposed after the
+  `RelayHost` declared below it).

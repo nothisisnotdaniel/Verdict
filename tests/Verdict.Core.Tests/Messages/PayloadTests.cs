@@ -24,12 +24,12 @@ public sealed class PayloadTests
             request.AddComment(Requests.Eve, "Looks fine.");
         }
 
-        DecisionRecord record = request.ToRecord();
+        RequestRecord record = request.ToRecord();
         DecisionRequest back = DecisionRequest.FromRecord(record, clock);
-        DecisionRecord reread = DecisionRecords.FromBytes(DecisionRecords.ToBytes(record));
+        RequestRecord reread = RequestRecords.FromBytes(RequestRecords.ToBytes(record));
 
-        Assert.Equal(DecisionRecords.ToBytes(record), DecisionRecords.ToBytes(back.ToRecord()));
-        Assert.Equal(DecisionRecords.ToBytes(record), DecisionRecords.ToBytes(reread));
+        Assert.Equal(RequestRecords.ToBytes(record), RequestRecords.ToBytes(back.ToRecord()));
+        Assert.Equal(RequestRecords.ToBytes(record), RequestRecords.ToBytes(reread));
         Assert.Equal(status, back.Status);
         Assert.Equal(request.DecidedOption?.Id, back.DecidedOption?.Id);
         Assert.Equal(request.Comments.Count, back.Comments.Count);
@@ -38,8 +38,8 @@ public sealed class PayloadTests
     [Fact]
     public void Record_DecidedWithoutOption_Refused()
     {
-        DecisionRecord decided = Requests.InStatus(clock, RequestStatus.Decided).ToRecord();
-        DecisionRecord broken = Copy(decided, decidedOption: null);
+        RequestRecord decided = Requests.InStatus(clock, RequestStatus.Decided).ToRecord();
+        RequestRecord broken = Copy(decided, decidedOption: null);
 
         Assert.Equal(
             "The request record is not valid.",
@@ -54,7 +54,7 @@ public sealed class PayloadTests
 
         DecisionRequest read = RequestMessages.Read(Requests.Asker, RequestMessages.Payload(open), clock);
 
-        Assert.Equal(DecisionRecords.ToBytes(open.ToRecord()), DecisionRecords.ToBytes(read.ToRecord()));
+        Assert.Equal(RequestRecords.ToBytes(open.ToRecord()), RequestRecords.ToBytes(read.ToRecord()));
     }
 
     [Fact]
@@ -145,8 +145,8 @@ public sealed class PayloadTests
     [Fact]
     public void Record_Refused_FixedText()
     {
-        DecisionRecord record = Requests.InStatus(clock, RequestStatus.Decided).ToRecord();
-        string json = Encoding.UTF8.GetString(DecisionRecords.ToBytes(record));
+        RequestRecord record = Requests.InStatus(clock, RequestStatus.Decided).ToRecord();
+        string json = Encoding.UTF8.GetString(RequestRecords.ToBytes(record));
 
         foreach ((string valid, string broken) in new[]
         {
@@ -158,7 +158,7 @@ public sealed class PayloadTests
         {
             Assert.Contains(valid, json, StringComparison.Ordinal);
             byte[] bytes = Encoding.UTF8.GetBytes(ReplaceFirst(json, valid, broken));
-            Refused(DecisionRecords.Error, () => DecisionRecords.FromBytes(bytes));
+            Refused(RequestRecords.Error, () => RequestRecords.FromBytes(bytes));
         }
     }
 
@@ -174,9 +174,9 @@ public sealed class PayloadTests
         return text[..at] + replacement + text[(at + old.Length)..];
     }
 
-    private static DecisionRecord Copy(DecisionRecord record, string? decidedOption)
+    private static RequestRecord Copy(RequestRecord record, string? decidedOption)
     {
-        return new DecisionRecord
+        return new RequestRecord
         {
             Id = record.Id,
             Asker = record.Asker,

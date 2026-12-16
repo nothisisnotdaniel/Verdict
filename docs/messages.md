@@ -25,7 +25,7 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
 
 ## Records
 
-`DecisionRequest.ToRecord()` gives a `DecisionRecord` (every field, comments and verdicts included);
+`DecisionRequest.ToRecord()` gives a `RequestRecord` (every field, comments and verdicts included);
 `DecisionRequest.FromRecord(record, time)` rebuilds the request and refuses an inconsistent record ("The request
-record is not valid.", or `Open`'s own text for an open request that would not open). `DecisionRecords` writes and
+record is not valid.", or `Open`'s own text for an open request that would not open). `RequestRecords` writes and
 reads a record as JSON (`requests.json` uses it), with the same strict reader ("The request record is not valid.").

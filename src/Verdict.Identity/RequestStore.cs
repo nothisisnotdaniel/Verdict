@@ -6,7 +6,7 @@ namespace Verdict.Identity;
 
 /// <summary>Keeps every <see cref="StoredRequest"/> in <c>requests.json</c> in the data folder (docs/desktop.md):
 /// <c>{"version":1,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries"}]}</c>,
-/// the record as <see cref="DecisionRecords"/> writes it; read and written like <c>peers.json</c>
+/// the record as <see cref="RequestRecords"/> writes it; read and written like <c>peers.json</c>
 /// (<see cref="JsonFile"/>). Load checks the shape only; the desktop checks each record with
 /// <c>DecisionRequest.FromRecord</c>.</summary>
 public sealed class RequestStore
@@ -83,7 +83,7 @@ public sealed class RequestStore
             {
                 writer.WriteStartObject();
                 writer.WritePropertyName("record");
-                DecisionRecords.Write(writer, request.Record);
+                RequestRecords.Write(writer, request.Record);
                 StrictJson.WriteTime(writer, "at", request.At);
                 writer.WriteNumber("revision", request.Revision);
                 writer.WriteStartArray("commentIds");
@@ -149,7 +149,7 @@ public sealed class RequestStore
 
         return new StoredRequest
         {
-            Record = DecisionRecords.Read(json.Value("record")),
+            Record = RequestRecords.Read(json.Value("record")),
             At = json.Time("at"),
             Revision = revision,
             CommentIds = commentIds,

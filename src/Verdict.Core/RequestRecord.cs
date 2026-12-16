@@ -4,7 +4,7 @@ namespace Verdict.Core;
 /// <see cref="DecisionRequest.ToRecord"/> gives and <see cref="DecisionRequest.FromRecord"/> takes, so a request
 /// survives a restart (the desktop's <c>requests.json</c>) and a participant can hold a copy of a request it
 /// received. Text is stored as given (untrusted).</summary>
-public sealed class DecisionRecord
+public sealed class RequestRecord
 {
     public required string Id { get; init; }
 

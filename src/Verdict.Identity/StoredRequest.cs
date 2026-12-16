@@ -10,7 +10,7 @@ namespace Verdict.Identity;
 public sealed class StoredRequest
 {
     /// <summary>The request.</summary>
-    public required DecisionRecord Record { get; init; }
+    public required RequestRecord Record { get; init; }
 
     /// <summary>When this instance sent (asker) or first received (participant) the request.</summary>
     public required DateTimeOffset At { get; init; }

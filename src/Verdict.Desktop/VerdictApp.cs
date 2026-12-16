@@ -624,7 +624,7 @@ internal sealed class VerdictApp : IDisposable
     }
 
     private static StoredRequest With(
-        StoredRequest stored, DecisionRecord record, long revision, IReadOnlyList<ParticipantId> answered,
+        StoredRequest stored, RequestRecord record, long revision, IReadOnlyList<ParticipantId> answered,
         string? ownVerdict, CommentKey? newKey = null)
     {
         return new StoredRequest

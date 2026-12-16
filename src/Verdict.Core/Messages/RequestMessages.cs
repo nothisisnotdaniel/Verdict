@@ -29,7 +29,7 @@ public static class RequestMessages
             writer.WriteString("id", request.Id);
             writer.WriteString("question", request.Question);
             writer.WriteString("context", request.Context);
-            DecisionRecords.WriteOptions(writer, request.Options);
+            RequestRecords.WriteOptions(writer, request.Options);
             StrictJson.WriteStringOrNull(writer, "recommendation", request.Recommendation);
             StrictJson.WriteStrings(writer, "deciders", request.Deciders.Select(decider => decider.Value));
             StrictJson.WriteStrings(writer, "consulted", request.Consulted.Select(person => person.Value));
@@ -50,17 +50,17 @@ public static class RequestMessages
         ArgumentNullException.ThrowIfNull(asker);
         ArgumentNullException.ThrowIfNull(payload);
         ArgumentNullException.ThrowIfNull(time);
-        DecisionRecord record = StrictJson.Parse(payload, Error, root =>
+        RequestRecord record = StrictJson.Parse(payload, Error, root =>
         {
             StrictJson json = StrictJson.Object(root, Error, Names);
-            return new DecisionRecord
+            return new RequestRecord
             {
                 Id = json.Id("id"),
                 Asker = asker,
                 Status = RequestStatus.Open,
                 Question = json.String("question"),
                 Context = json.String("context"),
-                Options = DecisionRecords.ReadOptions(json, Error),
+                Options = RequestRecords.ReadOptions(json, Error),
                 Recommendation = json.StringOrNull("recommendation"),
                 Deciders = json.Participants("deciders"),
                 Consulted = json.Participants("consulted"),

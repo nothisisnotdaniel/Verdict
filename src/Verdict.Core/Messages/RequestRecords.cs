@@ -3,11 +3,11 @@ using Verdict.Core.Identity;
 
 namespace Verdict.Core.Messages;
 
-/// <summary>Writes a <see cref="DecisionRecord"/> as one JSON object and reads it back strictly (docs/messages.md):
+/// <summary>Writes a <see cref="RequestRecord"/> as one JSON object and reads it back strictly (docs/messages.md):
 /// the desktop keeps each request this way in <c>requests.json</c>. The reader refuses unknown, missing or duplicate
 /// properties, wrong types and unknown enum names with <see cref="IdentityException"/> ("The request record is not
 /// valid."); <see cref="DecisionRequest.FromRecord"/> then checks the content.</summary>
-public static class DecisionRecords
+public static class RequestRecords
 {
     public const string Error = "The request record is not valid.";
 
@@ -17,7 +17,7 @@ public static class DecisionRecords
         "deadline", "outcome", "comments", "verdicts", "decidedOption", "decidedAt",
     ];
 
-    public static void Write(Utf8JsonWriter writer, DecisionRecord record)
+    public static void Write(Utf8JsonWriter writer, RequestRecord record)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(record);
@@ -53,7 +53,7 @@ public static class DecisionRecords
     }
 
     /// <summary>The record as UTF-8 JSON bytes.</summary>
-    public static byte[] ToBytes(DecisionRecord record)
+    public static byte[] ToBytes(RequestRecord record)
     {
         using MemoryStream stream = new();
         using (Utf8JsonWriter writer = new(stream))
@@ -65,7 +65,7 @@ public static class DecisionRecords
     }
 
     /// <summary>Reads one record object (shape and types only).</summary>
-    public static DecisionRecord Read(JsonElement element)
+    public static RequestRecord Read(JsonElement element)
     {
         StrictJson json = StrictJson.Object(element, Error, Names);
         List<Verdict> verdicts = [];
@@ -79,7 +79,7 @@ public static class DecisionRecords
                 verdict.StringOrNull("reason")));
         }
 
-        return new DecisionRecord
+        return new RequestRecord
         {
             Id = json.Id("id"),
             Asker = json.ParticipantOf("asker"),
@@ -101,7 +101,7 @@ public static class DecisionRecords
     }
 
     /// <summary>Reads a record from UTF-8 JSON bytes (shape and types only).</summary>
-    public static DecisionRecord FromBytes(byte[] bytes)
+    public static RequestRecord FromBytes(byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
         return StrictJson.Parse(bytes, Error, Read);

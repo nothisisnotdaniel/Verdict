@@ -25,7 +25,7 @@ public static class UpdateMessages
             writer.WriteString("status", request.Status.ToString());
             StrictJson.WriteStringOrNull(writer, "decidedOption", request.DecidedOption?.Id);
             StrictJson.WriteTime(writer, "decidedAt", request.DecidedAt);
-            DecisionRecords.WriteComments(writer, request.Comments);
+            RequestRecords.WriteComments(writer, request.Comments);
             StrictJson.WriteStrings(writer, "answered", request.Verdicts.Select(verdict => verdict.Decider.Value));
             writer.WriteEndObject();
         }
@@ -55,7 +55,7 @@ public static class UpdateMessages
                 status,
                 json.StringOrNull("decidedOption"),
                 json.TimeOrNull("decidedAt"),
-                DecisionRecords.ReadComments(json, Error),
+                RequestRecords.ReadComments(json, Error),
                 json.Participants("answered"));
         });
     }
@@ -116,8 +116,8 @@ public sealed class UpdatePayload
             throw new DecisionException("The update names an answer from someone who is not a decider.");
         }
 
-        DecisionRecord now = local.ToRecord();
-        DecisionRecord next = new()
+        RequestRecord now = local.ToRecord();
+        RequestRecord next = new()
         {
             Id = now.Id,
             Asker = now.Asker,
