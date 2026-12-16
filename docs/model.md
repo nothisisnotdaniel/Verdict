@@ -9,7 +9,7 @@ reopen/supersede come with later backlog items; this page covers only what the m
 | Type | What it is |
 |------|------------|
 | `DecisionRequest` | A question that needs deciding and its lifecycle. Constructed with a non-blank request id, the asker's `ParticipantId` and a `System.TimeProvider`. The asker is fixed (no setter). |
-| `ParticipantId` | A participant (asker, decider, consulted person): a non-blank string, compared ordinally (case matters). Keys replace it with #2. |
+| `ParticipantId` | A participant (asker, decider, consulted person): a non-blank string, compared ordinally (case matters). For a peer it is `ParticipantId.FromSigningKey(key)`: the canonical base64url (no padding) of the 32-byte Ed25519 signing key, the same text as the relay mailbox ([identity.md](identity.md)). |
 | `DecisionOption` | An option: a non-blank `Id` (what verdicts name), a `Title`, and lists of `Pros` and `Cons`. |
 | `Comment` | `Author`, `At` (from the request's `TimeProvider`) and `Text`. |
 | `Verdict` | `Decider`, `OptionId`, `At` (from the `TimeProvider`) and an optional `Reason`. |

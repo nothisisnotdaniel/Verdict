@@ -492,6 +492,13 @@
       },
       "verdict.core": {
         "type": "Project"
+      },
+      "verdict.identity": {
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.6.2, )",
+          "Verdict.Core": "[1.0.0, )"
+        }
       }
     }
   }

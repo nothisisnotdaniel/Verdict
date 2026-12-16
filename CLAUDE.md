@@ -16,11 +16,15 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   `CI=true`, so CI fails on a stale lock file; a local restore updates it). `nuget.config` allows nuget.org only.
 - **Test command:** `dotnet test` from the repo root (runs `Verdict.slnx`). Agents run it in the foreground, one run at a time, with a time limit (for .NET, add --blame-hang --blame-hang-timeout 120s); the TestResults/ folder is not committed (keep this note free of backticks: the first backticked text on this line is the command).
 - **Layout:**
-  - `src/Verdict.Core/`: the model, the relay client (`Relay/`: `RelayClient`, `RelayOutbox`, `RelayPoller`) and,
-    later, protocol, signing and output interface. Context references it, so it has **no** PackageReference,
+  - `src/Verdict.Core/`: the model, the relay client (`Relay/`: `RelayClient`, `RelayOutbox`, `RelayPoller`),
+    signing and sealing (`Identity/`: `Envelope`, `PeerCard`, `PeerBook`, `SignedVerdicts`) and, later, the
+    output interface. Context references it, so it has **no** PackageReference,
     FrameworkReference or ProjectReference and references only framework assemblies (checked by
     `CoreDependencyTests`). No UI, no host code, no file access; network access only through an injected
     `HttpClient` (`System.Net.Http`).
+  - `src/Verdict.Identity/`: the instance's keys and peers on disk (`KeyStore`, `PeerStore`, `InstanceKeys`) and
+    `BouncyCurve25519`, Core's `ICurve25519` on BouncyCastle (the one crypto package outside the relay). See
+    docs/identity.md.
   - `src/Verdict.Relay/`: the self-hosted mailbox relay (ASP.NET minimal API, SQLite, BouncyCastle Ed25519 in
     `Ed25519Verifier` only). `public partial class Program` for `WebApplicationFactory`. See docs/relay.md.
   - `src/Verdict.Desktop/`: the desktop entry point (a placeholder `Main` returning 0 until #5).
@@ -58,6 +62,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Decision model](docs/model.md): `DecisionRequest` and its types, the decision rules, transitions and refused actions.
 - [Relay](docs/relay.md): the mailbox relay and its client: protocol, endpoints, settings, quotas, retention, backup,
   install and setups.
+- [Identity](docs/identity.md): instance keys on disk, peer cards and the peer book, the sealed and signed envelope,
+  refusals, signed verdicts.
 - [CI](docs/ci.md): the GitHub Actions workflow `ci.yml`: triggers, steps, limits and pinned actions.
 - [Release](docs/release.md): the `Release` workflow: develop prereleases and releases with desktop and relay builds,
   version, re-run and prune rules, pinned actions, attestations, unsigned macOS builds.
