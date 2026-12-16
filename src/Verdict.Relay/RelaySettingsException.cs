@@ -4,8 +4,9 @@ using System.Reflection;
 namespace Verdict.Relay;
 
 /// <summary>The <c>Relay</c> section could not be bound: a value that is not a number (or not true/false) or overflows
-/// its type, or a key that is not a setting. The message is one line that names the setting path and what it allows,
-/// never the configured value (the binder's own message holds it).</summary>
+/// its type, an <c>UpdateChannel</c> other than release, develop or empty, or a key that is not a setting. The
+/// message is one line that names the setting (path) and what it allows, never the configured value (the binder's own
+/// message holds it).</summary>
 internal sealed class RelaySettingsException : Exception
 {
     public RelaySettingsException(string message)
@@ -47,7 +48,17 @@ internal sealed class RelaySettingsException : Exception
             throw new RelaySettingsException("Relay setting " + child.Path + " is not a known setting.");
         }
 
-        if (child.Value is null || property.PropertyType == typeof(string))
+        if (child.Value is null)
+        {
+            return;
+        }
+
+        if (property.Name == nameof(RelayOptions.UpdateChannel) && !RelayOptions.IsChannel(child.Value))
+        {
+            throw new RelaySettingsException("Relay setting UpdateChannel must be release, develop or empty.");
+        }
+
+        if (property.PropertyType == typeof(string))
         {
             return;
         }

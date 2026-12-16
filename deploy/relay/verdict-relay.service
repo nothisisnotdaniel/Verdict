@@ -1,6 +1,8 @@
 # systemd unit for the Verdict relay (docs/relay.md, "Install"). Copy the single-file executable and
 # appsettings.json to /opt/verdict-relay/, then:
 #   sudo useradd --system --home /var/lib/verdict-relay verdict-relay
+#   sudo chown verdict-relay /opt/verdict-relay   (the self-update replaces the executable there; docs/relay.md,
+#   "Updates". With Relay__UpdatesEnabled=false, leave the folder owned by root and drop ReadWritePaths.)
 #   sudo cp verdict-relay.service /etc/systemd/system/ && sudo systemctl enable --now verdict-relay
 [Unit]
 Description=Verdict relay (mailbox for sealed messages)
@@ -22,6 +24,7 @@ Restart=always
 RestartSec=5
 NoNewPrivileges=true
 ProtectSystem=strict
+ReadWritePaths=/opt/verdict-relay
 ProtectHome=true
 PrivateTmp=true
 

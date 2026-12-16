@@ -63,9 +63,14 @@ a web page open on the relay host cannot fill mailboxes.
 | `TrustForwardedFor` | false | `true` or `false` | Count the last `X-Forwarded-For` address instead of the connection's, only for connections from loopback. |
 | `BackupFolder` | empty = off | — | Folder for daily SQLite copies. |
 | `BackupsKept` | 7 | 1..2147483647 | Newest copies kept. |
+| `UpdatesEnabled` | true | `true` or `false` | Check the GitHub releases and update the executable ("Updates" below). |
+| `UpdateChannel` | empty = the build's channel | `release`, `develop` or empty, any case | `release`: releases `vX.Y.Z`; `develop`: prereleases `vX.Y.Z-develop.N`. |
+| `UpdateIntervalHours` | 24 | 1..168 | Hours between update checks (the first runs 5 minutes after start). |
 
 The relay refuses to start (exit code 1) when a setting of the `Relay` section is out of its range, is not a whole
-number (or `true`/`false` for `TrustForwardedFor`), overflows, or is not a setting at all: a misspelled key, or a
+number (or `true`/`false` for `TrustForwardedFor` and `UpdatesEnabled`), overflows, has an `UpdateChannel` other
+than `release`, `develop` or empty (`Relay setting UpdateChannel must be release, develop or empty.`), or is not a
+setting at all: a misspelled key, or a
 stray key from an old `appsettings.json` or a `Relay__...` environment variable, stops the relay as well. It writes
 one line per problem to stderr (which systemd, launchd and Docker keep), for example
 `Relay setting MaxTotalBytes must be from 1 to 9223372036854775807.`, `Relay setting Relay:MaxBlobBytes must be a
@@ -175,6 +180,73 @@ Keeping the host awake: the relay host must not sleep. On a Mac: `sudo pmset -a 
 `sleep.target suspend.target`; on Windows set the power plan's sleep to "Never". A sleeping host only delays
 delivery: clients keep unsent blobs as "not yet delivered" and retry.
 
+## Updates
+
+The relay updates itself from the GitHub releases of `nothisisnotdaniel/Verdict` (job 717), with the same three
+settings, defaults and channel rule as the desktop app ([update.md](update.md)), but without Velopack. The code is in
+`src/Verdict.Relay/Updates/`.
+
+**When.** `RelayUpdateService` decides at start: with `UpdatesEnabled=false` it logs `Updates are off.` and sends
+nothing. Otherwise a build that cannot update logs once `Updates are not possible for this build: <reason>.` and
+sends nothing; the reasons are `development build` (version `0.0.0-local`, the default of a local build in
+`Verdict.Relay.csproj`, or a version that is not SemVer), `running in a container` (`DOTNET_RUNNING_IN_CONTAINER`, so
+the Docker image never updates; rebuild it instead), `not a single-file executable` (`dotnet run`, a normal publish,
+`dotnet verdict-relay.dll`, tests) and `unsupported runtime` (anything but `osx-arm64`, `win-x64`, `linux-x64`,
+`linux-arm64`). An updatable relay checks 5 minutes after start and then every `UpdateIntervalHours`; each check
+logs exactly one line.
+
+**A check.** One `GET https://api.github.com/repos/nothisisnotdaniel/Verdict/releases?per_page=100` with
+`User-Agent: verdict-relay/<version>` and no token. Drafts and tags other than `vX.Y.Z` / `vX.Y.Z-develop.N` are
+ignored. The effective channel is `UpdateChannel`, or when empty the build's: `develop` for a version with a SemVer
+prerelease label (the `+commit` part dropped first), `release` otherwise. The highest version of that channel is
+taken when it is above the running version (compared without `+commit`), or below it when the effective channel
+differs from the build's (a channel switch); otherwise the log says
+`Update check: no newer version than <v> on <channel>.`
+
+**An update.** The release must list `verdict-relay-<v>-<rid>.tar.gz` (`.zip` on `win-x64`) and `SHA256SUMS`. The
+relay then makes `.update/` next to its executable (this is the check that the folder is writable, before any
+download), downloads `SHA256SUMS` (at most 1 MiB; the release list too) and the archive (at most 256 MiB) from
+`https://github.com/nothisisnotdaniel/Verdict/releases/download/<tag>/<name>`, checks the archive's SHA-256 against
+the one `<64 hex>  <name>` line for it, and copies the single entry `verdict-relay-<v>-<rid>/verdict-relay[.exe]`
+into `.update/`. It gets the old file mode (Unix). Then the running executable is renamed to
+`verdict-relay.previous[.exe]` (replacing an older one) and the new one takes its name; `appsettings.json` and the
+data folder are not touched. `.update/` is deleted, the log says `Updated from <old> to <new>, restarting.`, and the
+relay stops gracefully.
+
+**Failures.** A network error or timeout, a non-2xx answer, a redirect off HTTPS, an unreadable list, a missing
+archive or `SHA256SUMS`, no or two lines for the archive, a hash mismatch, an archive without the entry, a body over
+its cap, a folder that is not writable or a rename that fails: the running executable stays (a failed rename is
+undone), `.update/` is deleted, and one warning `Update failed: <reason>; keeping <v>.` is logged with a fixed reason
+(never a URL, header or server text). The next interval checks again. A leftover `.update/` (a crash mid-update) is
+deleted at the next start.
+
+**Restart.** After an update `Program.Run` returns exit code 75 under a service manager, which starts the new
+executable: systemd (`Restart=always`), launchd (`KeepAlive`; detected by `XPC_SERVICE_NAME=com.verdict.relay`) and
+the Windows service (failure actions with `sc.exe failureflag VerdictRelay 1`, which the install script sets, so a
+non-zero exit counts as a failure). Without a service manager the relay starts the new executable itself, with the
+same arguments and working directory, and exits 0.
+
+**Setup.** The executable folder must be writable by the relay's account: `sudo chown verdict-relay
+/opt/verdict-relay` (the systemd unit has `ReadWritePaths=/opt/verdict-relay`), `sudo chown _verdictrelay
+/usr/local/verdict-relay` on a Mac; the Windows service runs as LocalSystem. A relay installed before job 717 needs
+these changes once; until then its checks log `the executable folder is not writable`.
+
+**Turning it off.** `Relay__UpdatesEnabled=false` (or `"UpdatesEnabled": false` in `appsettings.json`). Then the
+executable folder can stay owned by root and read-only to the relay (drop `ReadWritePaths` from the unit).
+
+**Rollback.** Stop the service, rename `verdict-relay.previous[.exe]` back to `verdict-relay[.exe]`, set
+`UpdatesEnabled=false` so it does not update again, and start the service. Nothing rolls back by itself when a new
+version fails to start.
+
+**Trust model.** Anyone who can publish a release in the repository can run code on every relay that updates. The
+relay builds every URL itself from fixed parts and the checked tag (asset names from the JSON are only compared,
+never followed), uses HTTPS only, sends no token, caps every body and takes one entry by its exact name (no path from
+the archive is used). It checks no signature or attestation. A writable executable folder also means that a
+compromised relay process could change its own executable and also replace the root-owned `appsettings.json` in
+that folder (the folder's owner can rename or delete any file in it); `UpdatesEnabled=false` with a read-only folder
+avoids that, or keep the settings out of the folder (`Relay__...` environment settings in the unit, plist or
+service) when it is writable. A repository renamed or made private stops all updates (the checks then fail and say so).
+
 ## Packages
 
 `Microsoft.Data.Sqlite` (storage; 10.0.16, because 10.0.3 pulls SQLitePCLRaw 2.1.11 with advisory
@@ -210,3 +282,9 @@ and `Microsoft.Extensions.Hosting.WindowsServices` (10.0.3, the installed runtim
   system temp path is refused with an `ArgumentException` and nothing is deleted.
 - Users: `RelayClientTests` and `RelaySigningTests` (Core.Tests) and `TempFolder` (Relay.Tests, disposed after the
   `RelayHost` declared below it).
+- Updates (`tests/Verdict.Relay.Tests/Updates/`): `UpdateRig` starts a `RelayHost` with service overrides: a
+  `FakeInstall` (version, runtime, single-file flag, an executable in its own temp folder), `FakeGitHub` (an
+  `HttpMessageHandler` that serves the release list, `SHA256SUMS` and archives built in the test and records every
+  request), `FakeRestarter` and `LogCapture` (an `ILoggerProvider`). Checks are fired with the fake clock; the tests
+  wait for an outcome line in the log. `RestartModeTests` checks the restart choice without restarting anything,
+  `RelayUpdateContractTests` reads `release.yml`.

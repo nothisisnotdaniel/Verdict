@@ -20,6 +20,7 @@ public sealed class SettingsTests
         "MaxTotalBytes",
         "ClientMaxBytes",
         "UnclaimedMaxBytes",
+        "UpdateIntervalHours",
     ];
 
     public static TheoryData<string> NumericSettings => new(Numeric);

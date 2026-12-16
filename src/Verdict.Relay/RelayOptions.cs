@@ -40,6 +40,15 @@ internal sealed class RelayOptions
 
     public int BackupsKept { get; set; } = 7;
 
+    /// <summary>Check the GitHub releases and update the executable (docs/relay.md, "Updates").</summary>
+    public bool UpdatesEnabled { get; set; } = true;
+
+    /// <summary><c>release</c>, <c>develop</c> or empty (the running build's channel); case does not matter.
+    /// <see cref="RelaySettingsException"/> refuses any other value at start.</summary>
+    public string UpdateChannel { get; set; } = "";
+
+    public int UpdateIntervalHours { get; set; } = 24;
+
     /// <summary>Every numeric setting with its allowed range (inclusive): validation at start and the start error
     /// text both come from this table. No rule relates two settings.</summary>
     public static readonly IReadOnlyList<SettingRange> Ranges =
@@ -55,11 +64,41 @@ internal sealed class RelayOptions
         new(nameof(MaxTotalBytes), 1, long.MaxValue, options => options.MaxTotalBytes),
         new(nameof(ClientMaxBytes), 1, long.MaxValue, options => options.ClientMaxBytes),
         new(nameof(UnclaimedMaxBytes), 1, long.MaxValue, options => options.UnclaimedMaxBytes),
+        // One hour to seven days, as the desktop's update interval.
+        new(nameof(UpdateIntervalHours), 1, 168, options => options.UpdateIntervalHours),
     ];
 
     public TimeSpan Retention => TimeSpan.FromDays(RetentionDays);
 
     public TimeSpan UnclaimedRetention => TimeSpan.FromDays(UnclaimedRetentionDays);
+
+    public TimeSpan UpdateInterval => TimeSpan.FromHours(UpdateIntervalHours);
+
+    /// <summary>The channel <see cref="UpdateChannel"/> names; null for empty (the build's channel) or a value
+    /// <see cref="IsChannel"/> refuses.</summary>
+    public Updates.UpdateChannel? ChannelSetting => ChannelOf(UpdateChannel);
+
+    /// <summary>True for the values <see cref="UpdateChannel"/> allows: empty, <c>release</c> or <c>develop</c>,
+    /// in any case.</summary>
+    public static bool IsChannel(string value)
+    {
+        return value.Length == 0 || ChannelOf(value) is not null;
+    }
+
+    private static Updates.UpdateChannel? ChannelOf(string value)
+    {
+        if (string.Equals(value, "release", StringComparison.OrdinalIgnoreCase))
+        {
+            return Updates.UpdateChannel.Release;
+        }
+
+        if (string.Equals(value, "develop", StringComparison.OrdinalIgnoreCase))
+        {
+            return Updates.UpdateChannel.Develop;
+        }
+
+        return null;
+    }
 
     public string ResolvedDataFolder()
     {

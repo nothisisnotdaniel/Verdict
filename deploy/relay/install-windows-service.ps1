@@ -12,4 +12,7 @@ New-Item -ItemType Directory -Force -Path $data | Out-Null
 sc.exe create VerdictRelay binPath= "`"$exe`"" start= delayed-auto DisplayName= "Verdict relay"
 sc.exe description VerdictRelay "Mailbox for sealed Verdict messages (docs/relay.md)"
 sc.exe failure VerdictRelay reset= 86400 actions= restart/5000/restart/5000/restart/60000
+# Restart also when the service stops itself with a non-zero exit code: after a self-update the relay exits with 75
+# and the failure actions start the new executable (docs/relay.md, "Updates").
+sc.exe failureflag VerdictRelay 1
 sc.exe start VerdictRelay

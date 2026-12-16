@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Options;
+using Verdict.Relay.Updates;
 
 namespace Verdict.Relay;
 
@@ -7,6 +9,9 @@ namespace Verdict.Relay;
 public partial class Program
 {
     public const string HealthCheckArgument = "--health-check";
+
+    /// <summary>The limit of one update request, the archive download included.</summary>
+    private static readonly TimeSpan UpdateTimeout = TimeSpan.FromMinutes(10);
 
     public static int Main(string[] args)
     {
@@ -20,13 +25,21 @@ public partial class Program
 
     /// <summary>Builds and runs the relay. A <c>Relay</c> setting that is out of range, not a number or unknown stops
     /// the start: one line per problem on <paramref name="error"/> (the setting and what it allows, never its value)
-    /// and exit code 1. Other start exceptions are not caught.</summary>
+    /// and exit code 1. Other start exceptions are not caught. After a self-update (docs/relay.md, "Updates") it
+    /// returns 75 under a service manager, or starts the new executable and returns 0.</summary>
     internal static int Run(string[] args, TextWriter error)
     {
         try
         {
-            Build(args).Run();
-            return 0;
+            WebApplication app = Build(args);
+            RelayRestarter restarter = app.Services.GetRequiredService<RelayRestarter>();
+            app.Run();
+            return RestartModes.Finish(
+                restarter,
+                restarter.Mode,
+                Environment.ProcessPath ?? "",
+                args,
+                info => Process.Start(info)?.Dispose());
         }
         catch (Exception exception) when (SettingsErrors(exception) is { } errors)
         {
@@ -119,6 +132,20 @@ public partial class Program
         builder.Services.AddSingleton<ClientShare>();
         builder.Services.AddHostedService<PurgeService>();
         builder.Services.AddHostedService<BackupService>();
+        builder.Services.AddSingleton<IRelayInstall, RelayInstall>();
+        builder.Services.AddSingleton(services => new RelayRestarter(
+            services.GetRequiredService<IHostApplicationLifetime>()));
+        builder.Services.AddSingleton<IRelayRestarter>(services => services.GetRequiredService<RelayRestarter>());
+        // HTTPS redirects only (SocketsHttpHandler never follows one to http); the factory's request log lines,
+        // which hold URLs, are left out.
+        builder.Services.AddHttpClient(RelayUpdateService.HttpClientName, client => client.Timeout = UpdateTimeout)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = true,
+                MaxAutomaticRedirections = 5,
+            })
+            .RemoveAllLoggers();
+        builder.Services.AddHostedService<RelayUpdateService>();
 
         WebApplication app = builder.Build();
         app.Use(MailboxEndpoints.LimitAsync);
