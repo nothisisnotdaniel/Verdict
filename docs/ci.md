@@ -12,8 +12,8 @@ by commit.
 
 ## What it runs
 
-One job, `build`, on `ubuntu-latest` (nothing in the solution needs macOS yet; the Photino desktop job, #5, decides
-whether to add a macOS leg), with `timeout-minutes: 10` (under `job.py ci`'s 980-second wait) and
+One job, `build`, on `ubuntu-latest` (no macOS leg: the desktop tests render the pages with bUnit and need no window, so
+they run on Linux; the release builds the macOS app), with `timeout-minutes: 10` (under `job.py ci`'s 980-second wait) and
 `DOTNET_NOLOGO`/`DOTNET_CLI_TELEMETRY_OPTOUT` set. Steps, in order:
 
 1. `Check out`: `actions/checkout` with `persist-credentials: false`.

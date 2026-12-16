@@ -1,0 +1,206 @@
+using AngleSharp.Dom;
+using Bunit;
+using Verdict.Core;
+using Verdict.Identity;
+
+namespace Verdict.Desktop.Tests;
+
+/// <summary>The Ask form (AC-2), the request views of B and C (AC-4, AC-5) and the participant rows (AC-6).</summary>
+public sealed class RequestPageTests : IDisposable
+{
+    private readonly Trio trio = new();
+    private readonly Pages pages = new();
+
+    public void Dispose()
+    {
+        pages.Dispose();
+        trio.Dispose();
+    }
+
+    // AC-2: every field is there; Send opens the request with what was filled in.
+    [Fact]
+    public void Ask_FillAndSend_OpensRequest()
+    {
+        string? sent = null;
+        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A, p => p.Add(x => x.OnSent, key => sent = key));
+
+        Assert.Equal(2, cut.FindAll(".option-draft").Count);
+        Assert.Equal(["me", "Bob", "Carol"], cut.FindAll("tr.person td:first-child").Select(cell => cell.TextContent));
+        Assert.Equal(4, cut.FindAll("select.rule option").Count);
+        Assert.Single(cut.FindAll("input.deadline"));
+        Assert.Equal(2, cut.FindAll("select.outcome option").Count);
+        cut.Find("button.add-option").Click();
+        Assert.Equal(3, cut.FindAll(".option-draft").Count);
+        cut.FindAll("button.remove-option")[2].Click();
+
+        cut.Find("input.question").Change("Which database?");
+        cut.Find("textarea.context").Change("We outgrow files.");
+        cut.FindAll("input.option-title")[0].Change("SQLite");
+        cut.FindAll("textarea.option-pros")[0].Change("small\nno server");
+        cut.FindAll("input.option-title")[1].Change("Postgres");
+        cut.FindAll("textarea.option-cons")[1].Change("a server");
+        cut.FindAll("input.recommend")[1].Change(true);
+        Row(cut, trio.B.OwnId).QuerySelector("input.decider")!.Change(true);
+        Row(cut, trio.C.OwnId).QuerySelector("input.consulted")!.Change(true);
+        cut.Find("select.rule").Change(nameof(DecisionRule.ConsultThenOwner));
+        cut.Find("input.deadline").Change("2026-03-09T17:30");
+        cut.Find("select.outcome").Change(nameof(DeadlineOutcome.Escalate));
+        cut.Find("button.send").Click();
+
+        Assert.Empty(cut.FindAll(".error"));
+        RequestView view = Assert.Single(trio.A.Sent);
+        Assert.Equal(view.Key, sent);
+        Assert.Equal("Which database?", view.Question);
+        Assert.Equal("We outgrow files.", view.Context);
+        Assert.Equal(["SQLite", "Postgres"], view.Options.Select(option => option.Title));
+        Assert.Equal(["small", "no server"], view.Options[0].Pros);
+        Assert.True(view.Options[1].Recommended);
+        Assert.Equal(DecisionRule.ConsultThenOwner, view.Rule);
+        Assert.Equal(new DateTimeOffset(2026, 3, 9, 17, 30, 0, TimeSpan.Zero), view.Deadline);
+        Assert.Equal([trio.B.OwnId, trio.C.OwnId], view.Participants.Select(person => person.Id));
+        Assert.Equal(2, trio.A.Undelivered);
+    }
+
+    // AC-2: a request Open refuses shows the model's text, sends nothing and keeps the form.
+    [Fact]
+    public void Ask_Refused_ShowsReasonKeepsForm()
+    {
+        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A);
+        cut.Find("input.question").Change("Which database?");
+        cut.FindAll("input.option-title")[0].Change("SQLite");
+
+        cut.Find("button.send").Click();
+
+        Assert.False(string.IsNullOrEmpty(cut.Find(".error").TextContent));
+        Assert.Equal("Which database?", cut.Find("input.question").GetAttribute("value"));
+        Assert.Equal("SQLite", cut.FindAll("input.option-title")[0].GetAttribute("value"));
+        Assert.Empty(trio.A.Sent);
+        Assert.Empty(new FileOutboxStore(trio.Net.FolderOf("Alice")).Items);
+    }
+
+    // AC-4: B's request page shows question, context, options with pros and cons, the recommendation marked, and
+    // the asker's name; C's too.
+    [Fact]
+    public async Task Request_ShowsEverythingToDeciderAndConsulted()
+    {
+        string key = await trio.AskAsync();
+
+        foreach (VerdictApp app in new[] { trio.B, trio.C })
+        {
+            IRenderedComponent<RequestPage> cut = pages.Render<RequestPage>(app, p => p.Add(x => x.Key, key));
+            Assert.Equal("Which database?", cut.Find("h1.question").TextContent);
+            Assert.Equal("We outgrow files.\nPick one.", cut.Find("p.context").TextContent);
+            Assert.Equal("Asked by Alice", cut.Find("p.asker").TextContent);
+            IReadOnlyList<IElement> options = cut.FindAll("li.option");
+            Assert.Equal(2, options.Count);
+            Assert.Equal(["small", "no server"], options[0].QuerySelectorAll(".pros li").Select(li => li.TextContent));
+            Assert.Equal(["one writer"], options[0].QuerySelectorAll(".cons li").Select(li => li.TextContent));
+            Assert.Null(options[0].QuerySelector(".recommended"));
+            Assert.NotNull(options[1].QuerySelector(".recommended"));
+        }
+
+        IRenderedComponent<RequestList> inbox = pages.Render<RequestList>(trio.B, p => p.Add(x => x.Mine, false));
+        Assert.Equal("Which database?", inbox.Find("button.open").TextContent);
+        Assert.Equal("from Alice", inbox.Find(".asker").TextContent);
+    }
+
+    // AC-5: B's verdict control is disabled with the reason until C commented; C's comment reaches A and comes
+    // back to B and C in A's update; B's verdict decides at A and A, B and C show Decided with the option.
+    [Fact]
+    public async Task Request_CommentThenVerdict_Decided()
+    {
+        string key = await trio.AskAsync();
+        IRenderedComponent<RequestPage> atB = pages.Render<RequestPage>(trio.B, p => p.Add(x => x.Key, key));
+        IRenderedComponent<RequestPage> atC = pages.Render<RequestPage>(trio.C, p => p.Add(x => x.Key, key));
+        IRenderedComponent<RequestPage> atA = pages.Render<RequestPage>(trio.A, p => p.Add(x => x.Key, key));
+        Assert.True(atB.Find("button.give-verdict").HasAttribute("disabled"));
+        Assert.Equal(VerdictApp.ConsultPending, atB.Find("p.blocked").TextContent);
+        Assert.Empty(atC.FindAll("section.verdict"));
+
+        atC.Find("textarea.comment-text").Change("Postgres, we have ops.");
+        atC.Find("button.send-comment").Click();
+        await Network.PollAsync(trio.C, trio.A);
+        atA.WaitForAssertion(
+            () => Assert.Equal("Postgres, we have ops.", atA.Find(".comment .text").TextContent), Wait.Limit);
+        Assert.Equal("Carol", atA.Find(".comment .author").TextContent);
+        await Network.PollAsync(trio.B, trio.C);
+
+        atB.WaitForAssertion(() => Assert.False(atB.Find("button.give-verdict").HasAttribute("disabled")), Wait.Limit);
+        atC.WaitForAssertion(
+            () => Assert.Equal("Postgres, we have ops.", atC.Find(".comment .text").TextContent), Wait.Limit);
+        atB.Find("select.verdict-option").Change("o2");
+        atB.Find("input.verdict-reason").Change("Agreed.");
+        atB.Find("button.give-verdict").Click();
+        Assert.Empty(atB.FindAll(".verdict-error"));
+        await Network.PollAsync(trio.B, trio.A, trio.B, trio.C);
+
+        foreach (IRenderedComponent<RequestPage> cut in new[] { atA, atB, atC })
+        {
+            cut.WaitForAssertion(() => Assert.Equal("Decided: Postgres", cut.Find("p.status").TextContent), Wait.Limit);
+        }
+    }
+
+    // Round 3 nit: until A's update lists B as answered, B's page shows the sent note and "Send again", which sends
+    // the same option once more; after the update the button is gone and the note says the verdict is given.
+    [Fact]
+    public async Task Request_SendAgain_UntilAskerTakesIt()
+    {
+        AskDraft draft = trio.Draft();
+        draft.Rule = DecisionRule.SingleOwner;
+        draft.Consulted.Clear();
+        Assert.Null(trio.A.Send(draft).Error);
+        await Network.PollAsync(trio.A, trio.B);
+        string key = Trio.KeyAt(trio.B);
+        IRenderedComponent<RequestPage> atB = pages.Render<RequestPage>(trio.B, p => p.Add(x => x.Key, key));
+        atB.Find("select.verdict-option").Change("o2");
+        atB.Find("button.give-verdict").Click();
+
+        atB.WaitForAssertion(() => Assert.Equal(VerdictApp.VerdictSent, atB.Find("p.blocked").TextContent), Wait.Limit);
+        Assert.Equal("Send again: Postgres", atB.Find("button.resend-verdict").GetAttribute("aria-label"));
+        Assert.True(atB.Find("button.give-verdict").HasAttribute("disabled"));
+        atB.Find("button.resend-verdict").Click();
+        Assert.Empty(atB.FindAll(".verdict-error"));
+        Assert.Equal(2, trio.B.Undelivered);
+
+        await Network.PollAsync(trio.B, trio.A, trio.B);
+        atB.WaitForAssertion(() => Assert.Equal("Decided: Postgres", atB.Find("p.status").TextContent), Wait.Limit);
+        Assert.Empty(atB.FindAll("button.resend-verdict"));
+        Assert.Equal(1, trio.A.RefusedCount);
+    }
+
+    // AC-6: A's Sent page shows per participant the role, delivery state, comment count and the decider's answer;
+    // C sees only whether the decider answered.
+    [Fact]
+    public async Task Sent_ShowsParticipantRows()
+    {
+        Assert.Null(trio.A.Send(trio.Draft()).Error);
+        IRenderedComponent<RequestList> sent = pages.Render<RequestList>(trio.A, p => p.Add(x => x.Mine, true));
+        Assert.Equal(["Decider", "Consulted"], sent.FindAll("td.role").Select(cell => cell.TextContent));
+        Assert.Equal(
+            ["not yet delivered", "not yet delivered"], sent.FindAll("td.delivery").Select(cell => cell.TextContent));
+        Assert.Equal("Waiting", sent.FindAll("td.answer")[0].TextContent);
+
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        sent.WaitForAssertion(
+            () => Assert.Equal(
+                ["delivered", "delivered"], sent.FindAll("td.delivery").Select(cell => cell.TextContent)),
+            Wait.Limit);
+        string key = Trio.KeyAt(trio.C);
+        Assert.Null(trio.C.Comment(key, "Fine."));
+        await Network.PollAsync(trio.C, trio.A, trio.B, trio.C);
+        sent.WaitForAssertion(
+            () => Assert.Equal(["0", "1"], sent.FindAll("td.comments").Select(cell => cell.TextContent)), Wait.Limit);
+        Assert.Null(trio.B.GiveVerdict(key, "o1", null));
+        await Network.PollAsync(trio.B, trio.A, trio.B, trio.C);
+
+        sent.WaitForAssertion(() => Assert.Equal("SQLite", sent.FindAll("td.answer")[0].TextContent), Wait.Limit);
+        IRenderedComponent<RequestPage> atC = pages.Render<RequestPage>(trio.C, p => p.Add(x => x.Key, key));
+        Assert.Equal("Answered", atC.FindAll("td.answer")[0].TextContent);
+        Assert.Empty(atC.FindAll("td.delivery"));
+    }
+
+    private static IElement Row(IRenderedComponent<AskPage> cut, string id)
+    {
+        return cut.FindAll("tr.person").Single(row => row.GetAttribute("data-id") == id);
+    }
+}

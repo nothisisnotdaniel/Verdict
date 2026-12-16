@@ -10,19 +10,21 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   collects their verdicts, and publishes each decision as an ADR and to other output channels. Architecture and
   the decisions behind it: [docs/architecture.md](docs/architecture.md); read it before any job.
 - **Stack:** .NET 10 (`net10.0`, SDK 10.0.1xx), C#, xUnit 2.9.3 (xunit.runner.visualstudio 3.1.4,
-  Microsoft.NET.Test.Sdk 17.14.1, the versions Context uses); desktop on `Photino.Blazor` like Context (arrives with
-  backlog #5). `Directory.Build.props` sets for every project: `net10.0`, nullable, implicit usings,
-  `EnforceCodeStyleInBuild`, `TreatWarningsAsErrors`, and a committed `packages.lock.json` (`RestoreLockedMode` when
-  `CI=true`, so CI fails on a stale lock file; a local restore updates it). `nuget.config` allows nuget.org only.
+  Microsoft.NET.Test.Sdk 17.14.1, the versions Context uses); desktop on `Photino.Blazor` 4.0.13 like Context,
+  page tests on bUnit 2.13.3 (docs/desktop.md). `Directory.Build.props` sets for every project: `net10.0`,
+  nullable, implicit usings, `EnforceCodeStyleInBuild`, `TreatWarningsAsErrors`, and a committed
+  `packages.lock.json` (`RestoreLockedMode` when `CI=true`, so CI fails on a stale lock file; a local restore
+  updates it). `nuget.config` allows nuget.org only.
 - **Test command:** `dotnet test` from the repo root (runs `Verdict.slnx`). Agents run it in the foreground, one run at a time, with a time limit (for .NET, add --blame-hang --blame-hang-timeout 120s); the TestResults/ folder is not committed (keep this note free of backticks: the first backticked text on this line is the command).
 - **Layout:**
   - `src/Verdict.Core/`: the model, the relay client (`Relay/`: `RelayClient`, `RelayOutbox`, `RelayPoller`),
-    signing and sealing (`Identity/`: `Envelope`, `PeerCard`, `PeerBook`, `SignedVerdicts`) and, later, the
-    output interface. Context references it, so it has **no** PackageReference,
-    FrameworkReference or ProjectReference and references only framework assemblies (checked by
-    `CoreDependencyTests`). No UI, no host code, no file access; network access only through an injected
+    signing and sealing (`Identity/`: `Envelope`, `PeerCard`, `PeerBook`, `SignedVerdicts`), the message
+    payloads (`Messages/`, see docs/messages.md) and, later, the output interface. Context references it, so it
+    has **no** PackageReference, FrameworkReference or ProjectReference and references only framework assemblies
+    (checked by `CoreDependencyTests`). No UI, no host code, no file access; network access only through an injected
     `HttpClient` (`System.Net.Http`).
-  - `src/Verdict.Identity/`: the instance's keys and peers on disk (`KeyStore`, `PeerStore`, `InstanceKeys`) and
+  - `src/Verdict.Identity/`: the instance's files on disk (`KeyStore`, `PeerStore`, `InstanceKeys`, and the
+    desktop's `SettingsStore`, `RequestStore`, `FileOutboxStore`) and
     `BouncyCurve25519`, Core's `ICurve25519` on BouncyCastle (the one crypto package outside the relay). See
     docs/identity.md.
   - `src/Verdict.Outputs/`: the output channels that touch files and processes (the ADR-in-git channel, the
@@ -30,14 +32,17 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
     `src/Verdict.Core/Outputs/`. See docs/outputs.md.
   - `src/Verdict.Relay/`: the self-hosted mailbox relay (ASP.NET minimal API, SQLite, BouncyCastle Ed25519 in
     `Ed25519Verifier` only). `public partial class Program` for `WebApplicationFactory`. See docs/relay.md.
-  - `src/Verdict.Desktop/`: the desktop entry point (a placeholder `Main` returning 0 until #5).
+  - `src/Verdict.Desktop/`: the Photino.Blazor desktop app: `VerdictApp` (state, actions, inbound rules), the
+    pages, `SafeText` for every peer text. See docs/desktop.md.
   - `deploy/relay/`: Dockerfile, compose.yaml, systemd unit, launchd plist, Windows service script and the
     single-file publish profile (`SingleFile.pubxml`).
   - `tests/Verdict.Core.Tests/`: xUnit tests for Core (and the relay client, against the real relay in
     `WebApplicationFactory`); `Requests` builds requests and snapshots their state for "unchanged" checks.
+  - `tests/Verdict.Desktop.Tests/`: bUnit and xUnit tests for the desktop app; `Network` runs a real relay and
+    instances on temp folders (fakes linked from `Verdict.Core.Tests`).
   - `tests/Verdict.Relay.Tests/`: xUnit tests for the relay; `RelayHost` starts it on a temp folder with the fake
     clock and a client-IP test middleware.
-  - Test clock: `FakeTimeProvider` from `Microsoft.Extensions.TimeProvider.Testing` in both test projects (fires
+  - Test clock: `FakeTimeProvider` from `Microsoft.Extensions.TimeProvider.Testing` in every test project (fires
     timers and `Task.Delay(.., timeProvider)` on `Advance`). Waits for background work poll an observable state
     with a named, bounded limit (`Wait.Until`, `Waits.Until`, 10 s), never a delay.
 - **Style:**
@@ -67,6 +72,9 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   install and setups.
 - [Identity](docs/identity.md): instance keys on disk, peer cards and the peer book, the sealed and signed envelope,
   refusals, signed verdicts.
+- [Desktop app](docs/desktop.md): the Photino.Blazor app: data folder and its files, `VerdictApp`, inbound rules,
+  pages, peer text, tests.
+- [Messages](docs/messages.md): the request, comment and update payloads, strict readers, decision records.
 - [Outputs](docs/outputs.md): output channels: the queue and retries, the config file, the ADR layout, numbering and
   git behaviour.
 - [CI](docs/ci.md): the GitHub Actions workflow `ci.yml`: triggers, steps, limits and pinned actions.

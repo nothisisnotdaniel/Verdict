@@ -1,0 +1,53 @@
+@* Inbox (requests sent to this instance) or Sent (requests it asked), newest first. Every peer text goes through
+   SafeText (docs/desktop.md). *@
+@inherits LiveComponent
+
+<h1>@(Mine ? "Sent" : "Inbox")</h1>
+@if (items.Count == 0)
+{
+    <p class="empty">@(Mine ? "You have not asked anything yet." : "No requests yet.")</p>
+    @if (!Mine && App.RelayUrl is null)
+    {
+        <p class="hint no-relay">Set a relay URL in Settings to receive requests.</p>
+    }
+}
+<ul class="requests">
+    @foreach (RequestView item in items)
+    {
+        <li class="request" data-key="@item.Key">
+            <button class="open line" title="@SafeText.OneLine(item.Question)" @onclick="() => OnOpen.InvokeAsync(item.Key)">@SafeText.OneLine(item.Question)</button>
+            <span class="status">@StatusText(item)</span>
+            @if (!Mine)
+            {
+                <span class="asker line" title="@SafeText.OneLine(item.AskerName)">from @SafeText.OneLine(item.AskerName)</span>
+            }
+            <span class="at">@Shown.Time(item.At, App.Time)</span>
+            @if (Mine)
+            {
+                <ParticipantTable Key="@item.Key" />
+            }
+        </li>
+    }
+</ul>
+
+@code {
+    private List<RequestView> items = [];
+
+    [Parameter]
+    public bool Mine { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnOpen { get; set; }
+
+    protected override void Refresh()
+    {
+        items = (Mine ? App.Sent : App.Inbox).ToList();
+    }
+
+    private static string StatusText(RequestView item)
+    {
+        return item.DecidedTitle is null
+            ? Shown.Status(item.Status)
+            : "Decided: " + SafeText.OneLine(item.DecidedTitle);
+    }
+}

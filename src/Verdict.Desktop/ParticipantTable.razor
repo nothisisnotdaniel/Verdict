@@ -1,0 +1,39 @@
+@* One row per participant: role, delivery state (only for the asker), comments and the decider's answer. The asker
+   sees each decider's option; the others see only who answered (docs/desktop.md). *@
+@inherits LiveComponent
+
+@if (view is not null)
+{
+    <table class="participants">
+        <thead>
+            <tr><th>Person</th><th>Role</th>@if (view.IsMine) { <th>Delivery</th> }<th>Comments</th><th>Answer</th></tr>
+        </thead>
+        <tbody>
+            @foreach (ParticipantView person in view.Participants)
+            {
+                <tr class="participant" data-id="@person.Id">
+                    <td class="name line" title="@SafeText.OneLine(person.Name)">@SafeText.OneLine(person.Name)@(person.IsMe ? " (me)" : "")</td>
+                    <td class="role">@person.Role</td>
+                    @if (view.IsMine)
+                    {
+                        <td class="delivery">@Shown.Delivery(person.Delivery)</td>
+                    }
+                    <td class="comments">@person.CommentCount.ToString(CultureInfo.InvariantCulture)</td>
+                    <td class="answer line" title="@SafeText.OneLine(person.Answer)">@SafeText.OneLine(person.Answer)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private RequestView? view;
+
+    [Parameter]
+    public string Key { get; set; } = "";
+
+    protected override void Refresh()
+    {
+        view = App.Find(Key);
+    }
+}

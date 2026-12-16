@@ -1,0 +1,74 @@
+@* The own peer card with a copy button, a box to paste a peer's card, and the peer list (docs/desktop.md). *@
+@inherits LiveComponent
+@inject IJSRuntime JS
+
+<h1>Peers</h1>
+<section class="own-card">
+    <h2>Your card</h2>
+    @if (card is null)
+    {
+        <p class="hint">Set your name in Settings to get your card.</p>
+    }
+    else
+    {
+        <textarea class="card" readonly>@card</textarea>
+        <button class="copy" @onclick="CopyAsync">Copy</button>
+        @if (copied is not null)
+        {
+            <span class="note" role="status">@copied</span>
+        }
+    }
+</section>
+<section class="add-peer">
+    <h2>Add a peer</h2>
+    <textarea class="paste" placeholder="Paste a peer's card" @bind="pasted"></textarea>
+    <button class="add" @onclick="Add">Add</button>
+    @if (message is not null)
+    {
+        <p class="error" role="alert">@message</p>
+    }
+</section>
+<ul class="peers">
+    @foreach (PeerView peer in peers)
+    {
+        <li class="peer line" data-id="@peer.Id" title="@SafeText.OneLine(peer.Name)">@SafeText.OneLine(peer.Name)</li>
+    }
+</ul>
+
+@code {
+    private string? card;
+    private List<PeerView> peers = [];
+    private string pasted = "";
+    private string? message;
+    private string? copied;
+
+    protected override void Refresh()
+    {
+        card = App.OwnCard;
+        peers = App.Peers.ToList();
+    }
+
+    private async Task CopyAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("verdictCopy", card);
+            copied = "Copied.";
+        }
+        catch (JSException)
+        {
+            copied = "The card could not be copied.";
+        }
+    }
+
+    private void Add()
+    {
+        message = App.AddPeer(pasted);
+        if (message is null)
+        {
+            pasted = "";
+        }
+
+        Refresh();
+    }
+}

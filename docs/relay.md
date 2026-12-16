@@ -127,7 +127,8 @@ and `Microsoft.Extensions.Hosting.WindowsServices` (10.0.3, the installed runtim
   65536 bytes without a request), `FetchAsync` (signed GET; reads at most 10 MB, checks every item against the
   schema: base64url id up to 64 characters, ISO time, base64 blob of 1 to 65536 bytes, at most 100 items) and
   `DeleteAsync` (signed DELETE). Failures are `RelayException` with fixed texts.
-- `RelayOutbox` with `IOutboxStore` (`InMemoryOutboxStore` for now; a durable store comes with #5): items are
+- `RelayOutbox` with `IOutboxStore` (`InMemoryOutboxStore`, and the desktop's durable `FileOutboxStore` in
+  `outbox.json`, see [desktop.md](desktop.md)): items are
   `NotYetDelivered` until a post returns 201 (`Delivered`) or 400/413 (`Failed`, never retried). After a network
   error, timeout, 5xx, 429 or any other answer the next attempt waits 30 s, 60 s, 120 s ... at most 1 h.
 - `RelayPoller`: polls at its interval (default 60 s), hands each message to `IRelayInbox`, deletes it only after

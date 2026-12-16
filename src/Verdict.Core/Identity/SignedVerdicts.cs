@@ -58,6 +58,19 @@ public static class SignedVerdicts
         request.GiveVerdict(ParticipantId.FromSigningKey(opened.Sender.SigningKey), optionId, reason);
     }
 
+    /// <summary>The request id a verdict message names, so the asker can find the request before
+    /// <see cref="Apply"/>. A wrong kind or payload throws <see cref="IdentityException"/>.</summary>
+    public static string RequestIdOf(OpenedMessage opened)
+    {
+        ArgumentNullException.ThrowIfNull(opened);
+        if (!string.Equals(opened.Kind, Kind, StringComparison.Ordinal))
+        {
+            throw new IdentityException("The message is not a verdict.");
+        }
+
+        return Read(opened.Payload).RequestId;
+    }
+
     private static (string RequestId, string OptionId, string? Reason) Read(byte[] payload)
     {
         try
