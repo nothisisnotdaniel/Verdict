@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- One shared copy of the temp folder delete with a bounded retry (relay.db may stay locked on Windows). -->
+    <Compile Include="..\Shared\TempFolders.cs" Link="TempFolders.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Verdict.Relay\Verdict.Relay.csproj" />
   </ItemGroup>
 

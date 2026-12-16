@@ -1,6 +1,10 @@
+using Verdict.Tests.Shared;
+
 namespace Verdict.Relay.Tests;
 
-/// <summary>A fresh temp folder per test, deleted on dispose.</summary>
+/// <summary>A fresh temp folder per test, deleted on dispose (after the relay host that uses it) through
+/// <see cref="TempFolders.Delete(string)"/>: a still locked file is retried, and a folder still locked after the
+/// limit fails the test.</summary>
 internal sealed class TempFolder : IDisposable
 {
     public TempFolder()
@@ -14,17 +18,6 @@ internal sealed class TempFolder : IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            Directory.Delete(Path, recursive: true);
-        }
-        catch (IOException)
-        {
-            // A file still open on Windows; the temp folder is cleaned by the OS later.
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // As above.
-        }
+        TempFolders.Delete(Path);
     }
 }

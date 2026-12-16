@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Verdict.Core.Relay;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Core.Tests.Relay;
 
@@ -50,8 +51,11 @@ public sealed class RelayClientTests
         }
         finally
         {
-            Directory.Delete(folder, recursive: true);
+            // The relay factory and its HttpClient are disposed above, so the host has let go of relay.db.
+            TempFolders.Delete(folder);
         }
+
+        Assert.False(Directory.Exists(folder));
     }
 
     [Fact]
