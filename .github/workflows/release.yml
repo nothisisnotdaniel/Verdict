@@ -12,9 +12,14 @@
 #   only its own OS's tests: build-macos makes the desktop app and the relay for osx-arm64, build-windows both for
 #   win-x64, build-linux the relay for linux-x64 and linux-arm64. Each reports the SHA-256 of every file it uploads
 #   as a job output and uploads its files as one artifact.
-# - release builds nothing. It downloads the artifacts, fails unless they hold exactly the six expected files, each
-#   matching the hash its build job reported, then writes SHA256SUMS, attests the six files (build provenance) and
-#   creates the GitHub release. After a proper vX.Y.Z it prunes the -develop prereleases at or below it
+# - build-macos and build-windows also pack the desktop app's self-update files with vpk (Velopack, docs/update.md):
+#   vpk at the exact version of the Velopack package in Verdict.Desktop.csproj, no delta, no token, channel <os> for
+#   a release and develop-<os> for a prerelease (os: osx, win), so the feeds of the two OSes and of develop never
+#   mix. .github/scripts/vpk-files.sh moves the files into the upload and reports "<sha256>  <name>" for each as the
+#   vpk_sha256 output; every name matches ^[A-Za-z0-9._-]+$.
+# - release builds nothing. It downloads the artifacts, fails unless they hold exactly the six expected files and
+#   the reported vpk files (no name twice), each matching the hash its build job reported, then writes SHA256SUMS,
+#   attests every file in it (build provenance) and creates the GitHub release with all of them. After a proper vX.Y.Z it prunes the -develop prereleases at or below it
 #   (.github/scripts/old-prereleases.sh); a failed prune is only a warning.
 # - Only release has write permissions; every other job reads contents at most. Checkout never keeps the token in
 #   .git/config, and only the release and prune steps get the token in their env.
@@ -253,6 +258,7 @@ jobs:
     outputs:
       app_sha256: ${{ steps.hash.outputs.app_sha256 }}
       relay_sha256: ${{ steps.hash.outputs.relay_sha256 }}
+      vpk_sha256: ${{ steps.hash.outputs.vpk_sha256 }}
     env:
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
@@ -285,6 +291,21 @@ jobs:
           dotnet publish src/Verdict.Desktop --no-restore -c Release -r osx-arm64 --self-contained -p:Version="$RELEASE_VERSION" -o "$RUNNER_TEMP/pack/$NAME"
           tar -czf "dist/$NAME.tar.gz" -C "$RUNNER_TEMP/pack" "$NAME"
 
+      # Exact version, equal to the Velopack package in Verdict.Desktop.csproj (ReleaseWorkflowTests compares them).
+      - name: Install vpk
+        run: dotnet tool install vpk --version 1.2.161 --tool-path vpk-tool
+
+      # The self-update files (docs/update.md) from the same publish output. No token and no delta: vpk reads nothing
+      # from GitHub. A prerelease goes to the develop-osx channel, a release to osx.
+      - name: Pack the update
+        run: |
+          set -eu
+          CHANNEL="osx"
+          case "$RELEASE_VERSION" in
+            *-*) CHANNEL="develop-osx" ;;
+          esac
+          vpk-tool/vpk pack --packId VerdictDesktop --packVersion "$RELEASE_VERSION" --packDir "$RUNNER_TEMP/pack/verdict-$RELEASE_VERSION-osx-arm64" --mainExe Verdict.Desktop --packTitle Verdict --runtime osx-arm64 --channel "$CHANNEL" --delta None --outputDir vpk-out
+
       - name: Build the relay
         run: |
           set -eu
@@ -308,6 +329,13 @@ jobs:
           RELAY=$(shasum -a 256 "dist/verdict-relay-$RELEASE_VERSION-osx-arm64.tar.gz")
           echo "app_sha256=${APP%% *}" >> "$GITHUB_OUTPUT"
           echo "relay_sha256=${RELAY%% *}" >> "$GITHUB_OUTPUT"
+          # Moves the vpk files into dist/ and reports "<sha256>  <name>" for each, one per line.
+          VPK=$(sh .github/scripts/vpk-files.sh vpk-out dist)
+          {
+            echo "vpk_sha256<<VPK_FILES_END"
+            printf '%s\n' "$VPK"
+            echo "VPK_FILES_END"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload the files
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -327,6 +355,7 @@ jobs:
     outputs:
       app_sha256: ${{ steps.hash.outputs.app_sha256 }}
       relay_sha256: ${{ steps.hash.outputs.relay_sha256 }}
+      vpk_sha256: ${{ steps.hash.outputs.vpk_sha256 }}
     env:
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
@@ -361,6 +390,21 @@ jobs:
           dotnet publish src/Verdict.Desktop --no-restore -c Release -r win-x64 --self-contained -p:Version="$RELEASE_VERSION" -o "pack/$NAME"
           (cd pack && 7z a -tzip -bd "../dist/$NAME.zip" "$NAME" > /dev/null)
 
+      # Exact version, equal to the Velopack package in Verdict.Desktop.csproj (ReleaseWorkflowTests compares them).
+      - name: Install vpk
+        run: dotnet tool install vpk --version 1.2.161 --tool-path vpk-tool
+
+      # The self-update files (docs/update.md) from the same publish output. No token and no delta: vpk reads nothing
+      # from GitHub. A prerelease goes to the develop-win channel, a release to win.
+      - name: Pack the update
+        run: |
+          set -eu
+          CHANNEL="win"
+          case "$RELEASE_VERSION" in
+            *-*) CHANNEL="develop-win" ;;
+          esac
+          vpk-tool/vpk pack --packId VerdictDesktop --packVersion "$RELEASE_VERSION" --packDir "pack/verdict-$RELEASE_VERSION-win-x64" --mainExe Verdict.Desktop.exe --packTitle Verdict --runtime win-x64 --channel "$CHANNEL" --delta None --outputDir vpk-out
+
       - name: Build the relay
         run: |
           set -eu
@@ -378,6 +422,13 @@ jobs:
           RELAY=$(sha256sum "dist/verdict-relay-$RELEASE_VERSION-win-x64.zip")
           echo "app_sha256=${APP%% *}" >> "$GITHUB_OUTPUT"
           echo "relay_sha256=${RELAY%% *}" >> "$GITHUB_OUTPUT"
+          # Moves the vpk files into dist/ and reports "<sha256>  <name>" for each, one per line.
+          VPK=$(sh .github/scripts/vpk-files.sh vpk-out dist)
+          {
+            echo "vpk_sha256<<VPK_FILES_END"
+            printf '%s\n' "$VPK"
+            echo "VPK_FILES_END"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload the files
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -477,10 +528,12 @@ jobs:
           merge-multiple: true
           path: dist
 
-      # Exactly the six built files, each byte-identical to what its build job hashed before the upload. The hashes
-      # come from the build jobs' outputs, a separate channel from the artifact store, and reach the shell only
-      # through env:; each must be 64 lowercase hex characters before it is compared. This catches a file swapped
-      # or changed between jobs; it cannot catch a compromised build job, which reports its own hash.
+      # Exactly the six built files and the vpk files the macOS and Windows builds reported, no name twice, each
+      # byte-identical to what its build job hashed before the upload. The hashes come from the build jobs'
+      # outputs, a separate channel from the artifact store, and reach the shell only through env:; each must be 64
+      # lowercase hex characters before it is compared, and each vpk line must be "<sha256>  <name>" with a name of
+      # A-Z a-z 0-9 . _ - only. The vpk list goes to $RUNNER_TEMP/vpk-files for the later steps. This catches a file
+      # swapped or changed between jobs; it cannot catch a compromised build job, which reports its own hash.
       - name: Check the downloaded files
         env:
           MACOS_APP_SHA256: ${{ needs.build-macos.outputs.app_sha256 }}
@@ -489,12 +542,38 @@ jobs:
           WINDOWS_RELAY_SHA256: ${{ needs.build-windows.outputs.relay_sha256 }}
           LINUX_X64_SHA256: ${{ needs.build-linux.outputs.relay_x64_sha256 }}
           LINUX_ARM64_SHA256: ${{ needs.build-linux.outputs.relay_arm64_sha256 }}
+          MACOS_VPK_SHA256: ${{ needs.build-macos.outputs.vpk_sha256 }}
+          WINDOWS_VPK_SHA256: ${{ needs.build-windows.outputs.vpk_sha256 }}
         run: |
           set -eu
           V="$RELEASE_VERSION"
+          VPK="$RUNNER_TEMP/vpk-files"
+          : > "$VPK"
+          for LIST in "$MACOS_VPK_SHA256" "$WINDOWS_VPK_SHA256"; do
+            if [ -z "$LIST" ]; then
+              echo "A build job reported no vpk files" >&2
+              exit 1
+            fi
+            printf '%s\n' "$LIST" | sed '/^$/d' >> "$VPK"
+          done
+          if LC_ALL=C grep -Evx '[0-9a-f]{64}  [A-Za-z0-9._-]+' "$VPK" > /dev/null; then
+            echo "A reported vpk line is not '<sha256>  <name>'" >&2
+            exit 1
+          fi
+          TWICE=$( {
+            printf '%s\n' "verdict-$V-osx-arm64.tar.gz" "verdict-relay-$V-osx-arm64.tar.gz" \
+              "verdict-$V-win-x64.zip" "verdict-relay-$V-win-x64.zip" \
+              "verdict-relay-$V-linux-x64.tar.gz" "verdict-relay-$V-linux-arm64.tar.gz" SHA256SUMS
+            cut -c67- "$VPK"
+          } | LC_ALL=C sort | uniq -d)
+          if [ -n "$TWICE" ]; then
+            echo "Two release files share a name" >&2
+            exit 1
+          fi
+          EXPECTED=$((6 + $(wc -l < "$VPK")))
           COUNT=$(find dist -mindepth 1 | wc -l)
-          if [ "$COUNT" -ne 6 ]; then
-            echo "The downloaded artifacts hold $COUNT entries, not the six expected files" >&2
+          if [ "$COUNT" -ne "$EXPECTED" ]; then
+            echo "The downloaded artifacts hold $COUNT entries, not the $EXPECTED expected files" >&2
             exit 1
           fi
           check() {
@@ -527,34 +606,38 @@ jobs:
           check "verdict-relay-$V-win-x64.zip" "$WINDOWS_RELAY_SHA256"
           check "verdict-relay-$V-linux-x64.tar.gz" "$LINUX_X64_SHA256"
           check "verdict-relay-$V-linux-arm64.tar.gz" "$LINUX_ARM64_SHA256"
+          # No pipe, so check's exit ends the step.
+          while read -r HASH NAME; do
+            check "$NAME" "$HASH"
+          done < "$VPK"
 
+      # The six files and every checked vpk file, one line each.
       - name: Checksums
         run: |
           set -eu
           cd dist
-          sha256sum \
+          set -- \
             "verdict-$RELEASE_VERSION-osx-arm64.tar.gz" \
             "verdict-relay-$RELEASE_VERSION-osx-arm64.tar.gz" \
             "verdict-$RELEASE_VERSION-win-x64.zip" \
             "verdict-relay-$RELEASE_VERSION-win-x64.zip" \
             "verdict-relay-$RELEASE_VERSION-linux-x64.tar.gz" \
-            "verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz" > SHA256SUMS
-          if [ "$(wc -l < SHA256SUMS)" -ne 6 ]; then
-            echo "SHA256SUMS does not hold six lines" >&2
+            "verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz"
+          while read -r HASH NAME; do
+            set -- "$@" "$NAME"
+          done < "$RUNNER_TEMP/vpk-files"
+          sha256sum "$@" > SHA256SUMS
+          if [ "$(wc -l < SHA256SUMS)" -ne "$#" ]; then
+            echo "SHA256SUMS does not hold one line per file" >&2
             exit 1
           fi
           cat SHA256SUMS
 
+      # Every file SHA256SUMS lists: the six and the vpk files.
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: |
-            dist/verdict-${{ env.RELEASE_VERSION }}-osx-arm64.tar.gz
-            dist/verdict-relay-${{ env.RELEASE_VERSION }}-osx-arm64.tar.gz
-            dist/verdict-${{ env.RELEASE_VERSION }}-win-x64.zip
-            dist/verdict-relay-${{ env.RELEASE_VERSION }}-win-x64.zip
-            dist/verdict-relay-${{ env.RELEASE_VERSION }}-linux-x64.tar.gz
-            dist/verdict-relay-${{ env.RELEASE_VERSION }}-linux-arm64.tar.gz
+          subject-checksums: dist/SHA256SUMS
 
       # The notes go through a file, never the command line. A release keeps its pull request body unchanged; a
       # develop prerelease gets a fixed text naming its commit. Both end with the paragraph on the unsigned macOS
@@ -573,11 +656,15 @@ jobs:
             printf 'Development build of commit %s on develop, for testing. A release at or above its version deletes it.\n\n' "$RELEASE_TARGET" > "$NOTES"
           fi
           printf '%s\n' 'The macOS builds are not signed or notarized, so macOS blocks them at first start. After unpacking, run `xattr -dr com.apple.quarantine <folder>` on the unpacked folder, or Control-click the file, choose Open and allow it under System Settings > Privacy & Security.' >> "$NOTES"
-          # The flags as positional parameters: --prerelease is added only for a version with a -part.
+          # The flags and the checked vpk files as positional parameters: --prerelease is added only for a version
+          # with a -part.
           set -- --target "$RELEASE_TARGET" --title "v$RELEASE_VERSION" --notes-file "$NOTES"
           case "$RELEASE_VERSION" in
             *-*) set -- "$@" --prerelease ;;
           esac
+          while read -r HASH NAME; do
+            set -- "$@" "dist/$NAME"
+          done < "$RUNNER_TEMP/vpk-files"
           gh release create "v$RELEASE_VERSION" \
             "dist/verdict-$RELEASE_VERSION-osx-arm64.tar.gz" \
             "dist/verdict-relay-$RELEASE_VERSION-osx-arm64.tar.gz" \

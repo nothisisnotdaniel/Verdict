@@ -22,7 +22,8 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 |------|-------|---------|
 | `signing.key`, `sealing.key` | `KeyStore` | the instance keys |
 | `peers.json` | `PeerStore` | the peer book |
-| `settings.json` | `SettingsStore` | `{"version":1,"name","relayUrl"}`; no file: no name, no relay |
+| `settings.json` | `SettingsStore` | `{"version":2,"name","relayUrl","updates":{"enabled","channel","intervalHours"}}`; no file: no name, no relay, update defaults; version 1 (without `updates`) loads with the update defaults, and the next save first keeps it as `settings.v1.json`, owner-only, never overwriting an existing copy ([update.md](update.md)) |
+| `update.log` | `UpdateLog` | one line per update check, the newest 100 ([update.md](update.md)) |
 | `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant and `reminded` (when the reminder was sent or taken, else null); version 4 (version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 4, after it first keeps the older file as it is in `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy) |
 | `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
@@ -147,8 +148,9 @@ visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
   a day before the deadline (or halfway there, if sooner)." A refusal shows next to Send and the form stays filled in.
 - **Peers**: the own card with a Copy button (`verdict.js` writes the clipboard; the only script besides Blazor's),
   a box to paste a peer's card, and the peer list.
-- **Settings**: name, relay URL, the refused-message count and last reason, and the refused pushed questions
-  (count since start and last fixed reason).
+- **Settings**: name, relay URL, the refused-message count and last reason, the refused pushed questions
+  (count since start and last fixed reason), and "Updates": on/off, channel, interval, its own Save, the version and
+  the last update outcome ([update.md](update.md)).
 
 ## Peer text
 

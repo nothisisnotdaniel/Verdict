@@ -12,6 +12,7 @@ public abstract class LiveComponent : ComponentBase, IDisposable
     public void Dispose()
     {
         App.Changed -= OnChanged;
+        OnDisposing();
         GC.SuppressFinalize(this);
     }
 
@@ -23,6 +24,18 @@ public abstract class LiveComponent : ComponentBase, IDisposable
     protected override void OnParametersSet()
     {
         Refresh();
+    }
+
+    /// <summary>Drops what the page subscribed to besides <see cref="VerdictApp.Changed"/>.</summary>
+    protected virtual void OnDisposing()
+    {
+    }
+
+    /// <summary>Renders the page again after <see cref="Refresh"/>, on the renderer's thread (for other events than
+    /// <see cref="VerdictApp.Changed"/>).</summary>
+    protected void RefreshLater()
+    {
+        OnChanged();
     }
 
     /// <summary>Reads the state the page shows; runs on start, on new parameters and after every change.</summary>

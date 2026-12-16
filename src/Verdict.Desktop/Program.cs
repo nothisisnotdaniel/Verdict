@@ -1,19 +1,23 @@
 using Microsoft.Extensions.DependencyInjection;
 using Photino.Blazor;
+using Velopack;
 using Verdict.Core.Identity;
 using Verdict.Core.Relay;
 using Verdict.Identity;
 
 namespace Verdict.Desktop;
 
-/// <summary>Opens the data folder <c>&lt;ApplicationData&gt;/Verdict</c> through <see cref="VerdictApp"/>, starts
-/// polling once settings name a relay URL, and shows the window (docs/desktop.md). A refused data file shows its fixed
-/// message instead of the pages.</summary>
+/// <summary>Runs Velopack's install and update hooks first, opens the data folder <c>&lt;ApplicationData&gt;/Verdict</c>
+/// through <see cref="VerdictApp"/>, starts polling once settings name a relay URL and the update loop
+/// (docs/update.md), and shows the window (docs/desktop.md). A refused data file shows its fixed message instead of
+/// the pages.</summary>
 internal static class Program
 {
     [STAThread]
     private static void Main(string[] args)
     {
+        // First, before anything else: Velopack's install, update and uninstall hooks run here and may exit.
+        VelopackApp.Build().Run();
         string folder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Verdict");
         using HttpClient http = new() { Timeout = TimeSpan.FromSeconds(30) };
@@ -29,6 +33,8 @@ internal static class Program
                 Nonces = new RandomNonceSource(),
                 Curve = new BouncyCurve25519(),
                 Http = http,
+                UpdateSources = channel => new VelopackUpdateSource(
+                    channel, UpdateChannels.OfBuild(UpdateChannels.CurrentVersion)),
             });
         }
         catch (IdentityException refused)

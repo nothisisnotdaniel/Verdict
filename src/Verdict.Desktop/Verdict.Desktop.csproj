@@ -11,6 +11,9 @@
   <!-- Photino.Blazor: the webview host Context uses and audits (spec 704). -->
   <ItemGroup>
     <PackageReference Include="Photino.Blazor" Version="4.0.13" />
+    <!-- Velopack: the self-update from GitHub releases (docs/update.md), the version Context uses and audits;
+         release.yml installs vpk at this exact version (ReleaseWorkflowTests compares them). -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 
   <ItemGroup>
