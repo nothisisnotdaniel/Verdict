@@ -47,9 +47,9 @@ public sealed class IntakeScan
 /// file whose content <see cref="PushedQuestions.Read"/> refuses is deleted; a file those checks refuse (a link, not
 /// a regular file, another owner, group or other access, too large) is left in place and remembered in memory by
 /// name, length and write time: it is skipped without opening, is not counted again and takes no part in the limit
-/// until it changes or is gone (a name missing from a capped listing is not taken as gone); so is a file that could
-/// not be deleted (<see cref="Delete"/>). A refused folder is counted once until a scan finds it owner-only again.
-/// Thread-safe.
+/// until it changes or is gone (a name missing from a capped listing is gone only once nothing is at that name); so is
+/// a file that could not be deleted (<see cref="Delete"/>). A refused folder is counted once until a scan finds it
+/// owner-only again. Thread-safe.
 /// </summary>
 public sealed class IntakeFolder
 {
@@ -102,6 +102,18 @@ public sealed class IntakeFolder
     /// <summary>The intake folder's path.</summary>
     public string FolderPath => path;
 
+    /// <summary>How many kept refusals are remembered (tests).</summary>
+    internal int KeptCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                return kept.Count;
+            }
+        }
+    }
+
     /// <summary>One scan; see the class summary.</summary>
     public IntakeScan Scan()
     {
@@ -126,9 +138,11 @@ public sealed class IntakeFolder
                 entry => entry.Name, entry => entry.Stamp, StringComparer.Ordinal);
             foreach (string name in kept.Keys.ToList())
             {
-                // A capped listing is partial: a name missing from it may still be there, so it stays remembered.
+                // A capped listing is partial: a name missing from it stays remembered while something is still at
+                // that name, and is forgotten once it is gone, so the memory stays bounded by the folder.
                 bool listed = present.TryGetValue(name, out Stamp now);
-                if ((!listed && !capped) || (listed && now != kept[name]))
+                bool gone = !listed && (!capped || !OwnerOnlyFile.Exists(Path.Combine(path, name)));
+                if (gone || (listed && now != kept[name]))
                 {
                     kept.Remove(name);
                 }

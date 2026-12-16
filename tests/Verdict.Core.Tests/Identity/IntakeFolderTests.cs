@@ -129,6 +129,32 @@ public sealed class IntakeFolderTests : IDisposable
         Assert.True(File.Exists(Path.Combine(folder.FolderPath, "big.json")));
     }
 
+    // Job 731 PR nit: while the folder stays over the cap, a kept name that is gone is forgotten even though the
+    // capped listing does not show it, so rotating refused names cannot grow the memory.
+    [Fact]
+    public void Scan_CappedListing_GoneKeptNamesForgotten()
+    {
+        Drop("x0.tmp", []);
+        Drop("x1.tmp", []);
+        for (int round = 0; round < 5; round++)
+        {
+            string big = $"big{round}.json";
+            Drop(big, new byte[PushedQuestions.MaxFileBytes + 1]);
+            Assert.Equal([IntakeFolder.TooLarge], folder.Scan().Refusals);
+            Assert.Equal(1, folder.KeptCount);
+            Drop("x2.tmp", []);
+            Drop("x3.tmp", []);
+            File.Delete(Path.Combine(folder.FolderPath, big));
+
+            IntakeScan capped = folder.Scan();
+
+            Assert.Equal([IntakeFolder.TooManyEntries], capped.Refusals);
+            Assert.Equal(0, folder.KeptCount);
+            File.Delete(Path.Combine(folder.FolderPath, "x2.tmp"));
+            File.Delete(Path.Combine(folder.FolderPath, "x3.tmp"));
+        }
+    }
+
     private static byte[] Valid()
     {
         return PushedQuestions.Write(new PushedQuestion(
