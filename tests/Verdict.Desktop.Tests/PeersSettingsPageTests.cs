@@ -302,6 +302,107 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.Equal(relay.Length == 0 ? null : relay, alice.RelayUrl);
     }
 
+    // Job 736: focus moves into the compare step, Cancel returns it to that peer's Verify button.
+    private (BunitContext Context, IRenderedComponent<PeersPage> Cut, string Bob, string Eve) FocusPage()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        PublicIdentity eve = new("Eve", Verdict.Core.Tests.Identity.Instances.Bytes(70),
+            Verdict.Core.Tests.Identity.Instances.Bytes(110));
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        Assert.Null(alice.AddPeer(PeerCard.Format(eve)));
+        BunitContext context = pages.For(alice);
+        IRenderedComponent<PeersPage> cut = context.Render<PeersPage>();
+        return (context, cut, bob.OwnId, alice.Peers.Single(peer => peer.Name == "Eve").Id);
+    }
+
+    [Fact]
+    public void Peers_VerifyFocusesCompareBox_WithLabel()
+    {
+        (BunitContext context, IRenderedComponent<PeersPage> cut, string bob, _) = FocusPage();
+
+        Row(cut, bob).QuerySelector("button.verify")!.Click();
+
+        cut.WaitForAssertion(() => Assert.Single(context.JSInterop.VerifyFocusAsyncInvoke(1)), Wait.Limit);
+        IElement compare = cut.Find(".compare");
+        Assert.Equal("-1", compare.GetAttribute("tabindex"));
+        Assert.Equal("group", compare.GetAttribute("role"));
+        Assert.Equal("Compare fingerprints", compare.GetAttribute("aria-label"));
+        Assert.Equal(compare.GetAttribute("blazor:elementreference"), FocusedReference(context, 0));
+    }
+
+    [Fact]
+    public void Peers_CancelFocusesThatPeersVerifyButton()
+    {
+        (BunitContext context, IRenderedComponent<PeersPage> cut, string bob, string eve) = FocusPage();
+        Row(cut, bob).QuerySelector("button.verify")!.Click();
+        cut.WaitForAssertion(() => Assert.Single(context.JSInterop.VerifyFocusAsyncInvoke(1)), Wait.Limit);
+
+        cut.Find(".compare button.cancel").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(2, context.JSInterop.VerifyFocusAsyncInvoke(2).Count), Wait.Limit);
+        Assert.Empty(cut.FindAll(".compare"));
+        IElement button = Row(cut, bob).QuerySelector("button.verify")!;
+        Assert.Equal(
+            button.GetAttribute("blazor:elementreference"),
+            FocusedReference(context, 1));
+        Assert.NotEqual(
+            Row(cut, eve).QuerySelector("button.verify")!.GetAttribute("blazor:elementreference"),
+            FocusedReference(context, 1));
+    }
+
+    [Fact]
+    public void Peers_ConfirmGivesNoFurtherFocus()
+    {
+        (BunitContext context, IRenderedComponent<PeersPage> cut, string bob, _) = FocusPage();
+        Row(cut, bob).QuerySelector("button.verify")!.Click();
+        cut.WaitForAssertion(() => Assert.Single(context.JSInterop.VerifyFocusAsyncInvoke(1)), Wait.Limit);
+
+        cut.Find(".compare button.confirm").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("Verified", Row(cut, bob).QuerySelector(".verification")!.TextContent),
+            Wait.Limit);
+        Assert.Single(context.JSInterop.Invocations, call => call.Identifier.EndsWith("focus"));
+    }
+
+    [Fact]
+    public void Peers_SecondVerifyMovesFocusToNewBox()
+    {
+        (BunitContext context, IRenderedComponent<PeersPage> cut, string bob, string eve) = FocusPage();
+        Row(cut, bob).QuerySelector("button.verify")!.Click();
+        cut.WaitForAssertion(() => Assert.Single(context.JSInterop.VerifyFocusAsyncInvoke(1)), Wait.Limit);
+
+        Row(cut, eve).QuerySelector("button.verify")!.Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(2, context.JSInterop.VerifyFocusAsyncInvoke(2).Count), Wait.Limit);
+        Assert.Single(cut.FindAll(".compare"));
+        Assert.NotNull(Row(cut, eve).QuerySelector(".compare"));
+        Assert.Equal(
+            cut.Find(".compare").GetAttribute("blazor:elementreference"), FocusedReference(context, 1));
+    }
+
+    [Fact]
+    public void Peers_FocusFailureKeepsCompareStepWithoutError()
+    {
+        (BunitContext context, IRenderedComponent<PeersPage> cut, string bob, _) = FocusPage();
+        context.JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true)
+            .SetException(new Microsoft.JSInterop.JSException("x"));
+
+        Row(cut, bob).QuerySelector("button.verify")!.Click();
+
+        cut.WaitForAssertion(() => Assert.Single(context.JSInterop.Invocations,
+            call => call.Identifier.EndsWith("focus")), Wait.Limit);
+        Assert.Single(cut.FindAll(".compare"));
+        Assert.Empty(cut.FindAll(".error"));
+    }
+
+    private static string? FocusedReference(BunitContext context, int index)
+    {
+        return context.JSInterop.Invocations
+            .Where(call => call.Identifier.EndsWith("focus")).ElementAt(index).Arguments[0]
+            is Microsoft.AspNetCore.Components.ElementReference reference ? reference.Id : null;
+    }
+
     private static IElement Row(IRenderedComponent<PeersPage> cut, string id)
     {
         return cut.FindAll("li.peer").Single(row => row.GetAttribute("data-id") == id);

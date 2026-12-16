@@ -54,11 +54,11 @@
                 }
                 else if (comparing != peer.Id)
                 {
-                    <button class="verify btn" @onclick="() => Compare(peer.Id)">@Texts.Get("Verify")</button>
+                    <button class="verify btn" @ref="verifyButtons[peer.Id]" @onclick="() => Compare(peer.Id)">@Texts.Get("Verify")</button>
                 }
                 @if (comparing == peer.Id && !peer.Verified)
                 {
-                    <div class="compare">
+                    <div class="compare" @ref="compareBox" tabindex="-1" role="group" aria-label="@Texts.Get("CompareFingerprints")">
                         <div class="side">
                             <h3>@Texts.Get("YourFingerprint")</h3>
                             <code class="fingerprint">@ownFingerprint</code>
@@ -86,23 +86,63 @@
     private string ownFingerprint = "";
     private string? comparing;
     private string? verifyMessage;
+    private ElementReference compareBox;
+    private readonly Dictionary<string, ElementReference> verifyButtons = [];
+    private Focus focus = Focus.None;
+    private string? focusPeer;
+
+    private enum Focus
+    {
+        None,
+        Compare,
+        Verify,
+    }
 
     protected override void Refresh()
     {
         card = App.OwnCard;
         ownFingerprint = App.OwnFingerprint;
         peers = App.Peers.ToList();
+        verifyButtons.Clear(); // refilled by the next render; drops removed peers
     }
 
     private void Compare(string id)
     {
         comparing = id;
         verifyMessage = null;
+        focus = Focus.Compare;
     }
 
     private void Cancel()
     {
+        focusPeer = comparing;
         comparing = null;
+        focus = Focus.Verify;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        Focus target = focus;
+        focus = Focus.None;
+        ElementReference? element = target switch
+        {
+            Focus.Compare => compareBox,
+            Focus.Verify when focusPeer is not null && verifyButtons.TryGetValue(focusPeer, out ElementReference button)
+                => button,
+            _ => null,
+        };
+        if (element is { } shownElement)
+        {
+            try
+            {
+                await shownElement.FocusAsync();
+            }
+            catch (Exception exception) when (exception is JSException or JSDisconnectedException
+                or TaskCanceledException or ObjectDisposedException or InvalidOperationException)
+            {
+                // Focus is a help only; the window may be closing.
+            }
+        }
     }
 
     private void SetVerified(string id, bool verified)

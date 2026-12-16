@@ -606,4 +606,7 @@
   <data name="ThemeSaved" xml:space="preserve">
     <value>Saved theme {0}.</value>
   </data>
+  <data name="CompareFingerprints" xml:space="preserve">
+    <value>Compare fingerprints</value>
+  </data>
 </root>
