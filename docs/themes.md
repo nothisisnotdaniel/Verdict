@@ -101,7 +101,7 @@ lightness, keeping Verdict's status, pro/con, verified, connection and shadow co
 
 `ThemeTokens.Pairs`, met by every built-in theme (in both modes where it follows the OS) and Dim Cream, checked by
 `ThemeTokensTests` (WCAG 2 relative luminance); the editor lists every pair below its limit as a warning
-("Low contrast (light): Text on Window 1.0:1 (needs 4.5:1).", in `role="status"`), and Save still works:
+("Warning: Low contrast (light): Text on Window 1.0:1 (needs 4.5:1).", in `role="status"`), and Save still works:
 
 - 4.5:1: `--text-primary`, `--text-secondary`, `--text-muted` on `--bg-window`, `--bg-surface`,
   `--bg-surface-subtle` and `--bg-sidebar`; `--text-sidebar` on `--bg-sidebar`; `--text-badge` on `--bg-badge`;

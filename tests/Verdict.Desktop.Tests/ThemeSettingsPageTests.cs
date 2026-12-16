@@ -247,7 +247,7 @@ public sealed class ThemeSettingsPageTests : IDisposable
         Field(cut, "text").Input(dark["background"]);
         Assert.Equal("status", cut.Find("div.theme-warnings").GetAttribute("role"));
         Assert.Contains(cut.FindAll("p.theme-contrast"),
-            warning => warning.TextContent.StartsWith("Low contrast: Text on Window 1.0:1", StringComparison.Ordinal));
+            warning => warning.TextContent.StartsWith("Warning: Low contrast: Text on Window 1.0:1", StringComparison.Ordinal));
         Assert.False(Directory.Exists(ThemesPath));
 
         cut.Find("button.theme-save").Click();
