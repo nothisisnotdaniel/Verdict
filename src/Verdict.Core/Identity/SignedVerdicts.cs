@@ -97,6 +97,19 @@ public static class SignedVerdicts
         return Read(opened.Payload).Round;
     }
 
+    /// <summary>The option id a verdict message names, so the asker can tell an identical repeat from a changed
+    /// verdict. A wrong kind or payload throws <see cref="IdentityException"/>.</summary>
+    public static string OptionIdOf(OpenedMessage opened)
+    {
+        ArgumentNullException.ThrowIfNull(opened);
+        if (!string.Equals(opened.Kind, Kind, StringComparison.Ordinal))
+        {
+            throw new IdentityException("The message is not a verdict.");
+        }
+
+        return Read(opened.Payload).OptionId;
+    }
+
     private static (string RequestId, int Round, string OptionId, string? Reason) Read(byte[] payload)
     {
         try

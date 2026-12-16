@@ -88,6 +88,11 @@ internal sealed partial class VerdictApp : IDisposable
     public const string ReminderTaken = "The reminder was already taken.";
     public const string DraftUnknown = "The draft is not known.";
     public const string ParticipantNotPeer = "Every participant must be a peer or this instance.";
+    public const string DraftGone =
+        "This draft is gone: it was sent or discarded. The form below starts a new request, not linked to Context.";
+    public const string DraftGoneWhileOpen =
+        "This draft was sent or discarded after you opened it. Sending now starts a new request, not linked to "
+        + "Context.";
     public const string UpdateIntervalRefused = "The update interval must be between 1 hour and 7 days.";
     public const string AskerFull = "The asker has too many open requests here.";
     public const string InboxFull = "Too many open requests are waiting here.";
@@ -98,6 +103,10 @@ internal sealed partial class VerdictApp : IDisposable
 
     /// <summary>How long <see cref="Stop"/> waits for a deadline check in progress.</summary>
     private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(10);
+
+    // Returned by ReceiveVerdict for an identical repeat of a verdict already held: dropped without counting. Its
+    // own instance, compared by reference, so no refusal text can be mistaken for it.
+    private static readonly string QuietRepeat = new(['r', 'e', 'p', 'e', 'a', 't']);
 
     private readonly Lock gate = new();
     private readonly TimeProvider time;
@@ -316,7 +325,8 @@ internal sealed partial class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>Inbound blobs dropped since start (unopenable, refused or replayed).</summary>
+    /// <summary>Inbound blobs dropped since start (unopenable, refused or replayed); an identical repeat of a verdict
+    /// already held is dropped without counting.</summary>
     public int RefusedCount
     {
         get
@@ -382,6 +392,19 @@ internal sealed partial class VerdictApp : IDisposable
         lock (gate)
         {
             StoredRequest? stored = FindByKey(key);
+            return stored is null ? null : View(stored);
+        }
+    }
+
+    /// <summary>The view of the draft (a <see cref="RequestStatus.Draft"/> request this instance asked) under
+    /// <paramref name="key"/>, or null when there is none (unknown key, sent or discarded draft, received
+    /// request).</summary>
+    public RequestView? FindDraft(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        lock (gate)
+        {
+            StoredRequest? stored = FindStoredDraft(key);
             return stored is null ? null : View(stored);
         }
     }
@@ -565,7 +588,7 @@ internal sealed partial class VerdictApp : IDisposable
             StoredRequest? stored = null;
             if (draft.DraftKey is not null)
             {
-                stored = FindDraft(draft.DraftKey);
+                stored = FindStoredDraft(draft.DraftKey);
                 if (stored is null)
                 {
                     return (null, DraftUnknown);
@@ -630,7 +653,7 @@ internal sealed partial class VerdictApp : IDisposable
             StoredRequest? stored = null;
             if (draft.DraftKey is not null)
             {
-                stored = FindDraft(draft.DraftKey);
+                stored = FindStoredDraft(draft.DraftKey);
                 if (stored is null)
                 {
                     return DraftUnknown;
@@ -647,7 +670,7 @@ internal sealed partial class VerdictApp : IDisposable
         ArgumentNullException.ThrowIfNull(key);
         lock (gate)
         {
-            StoredRequest? stored = FindDraft(key);
+            StoredRequest? stored = FindStoredDraft(key);
             if (stored is null)
             {
                 return DraftUnknown;
@@ -962,8 +985,9 @@ internal sealed partial class VerdictApp : IDisposable
     /// replays a known one is dropped: it changes nothing, is never answered, counts in <see cref="RefusedCount"/>
     /// and returns true, so the poller deletes it. So is a new request over the open caps (<see cref="AskerFull"/>,
     /// <see cref="InboxFull"/>) and any change that would make the request file larger than the inbound byte budget
-    /// (<see cref="StoreFull"/>, nothing written). False only when a change could not be saved (it stays on the
-    /// relay).</summary>
+    /// (<see cref="StoreFull"/>, nothing written). The one exception is an identical repeat of a verdict already
+    /// held (same decider, current round, same option, any reason): it is dropped the same way but not counted.
+    /// False only when a change could not be saved (it stays on the relay).</summary>
     public bool Receive(RelayMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -1000,6 +1024,11 @@ internal sealed partial class VerdictApp : IDisposable
             catch (StoreException)
             {
                 return false;
+            }
+
+            if (ReferenceEquals(refusal, QuietRepeat))
+            {
+                return true;
             }
 
             if (refusal is not null)
@@ -1411,10 +1440,15 @@ internal sealed partial class VerdictApp : IDisposable
             return SignedVerdicts.OtherRound;
         }
 
-        // A verdict is final: the payload has no id or counter, so a relay could otherwise replay an older one.
-        if (stored.Record.Verdicts.Any(verdict => verdict.Decider == sender))
+        // A verdict is final: the payload has no id or counter, so a relay could otherwise replay an older one. An
+        // identical repeat (the decider pressed Send again, or a relay replayed the blob) changes nothing and is
+        // dropped quietly; another option is a changed verdict and counts.
+        Core.Verdict? held = stored.Record.Verdicts.FirstOrDefault(verdict => verdict.Decider == sender);
+        if (held is not null)
         {
-            return VerdictKnown;
+            return string.Equals(held.OptionId, SignedVerdicts.OptionIdOf(opened), StringComparison.Ordinal)
+                ? QuietRepeat
+                : VerdictKnown;
         }
 
         stored = ApplyDueDeadlineOrThrow(stored);
@@ -1660,7 +1694,7 @@ internal sealed partial class VerdictApp : IDisposable
     }
 
     /// <summary>The stored draft this instance holds under <paramref name="key"/>, or null.</summary>
-    private StoredRequest? FindDraft(string key)
+    private StoredRequest? FindStoredDraft(string key)
     {
         StoredRequest? stored = FindByKey(key);
         return stored is not null && stored.Record.Asker == own && stored.Record.Status == RequestStatus.Draft

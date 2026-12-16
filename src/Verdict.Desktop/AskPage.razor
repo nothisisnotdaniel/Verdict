@@ -4,10 +4,15 @@
    request of this instance it supersedes, if any. Beside it the decider preview follows the fields. Send is disabled
    with the reason while VerdictApp.CheckDraft refuses the draft; a refused send shows the fixed message and keeps the
    form (docs/desktop.md). Opened from a draft (a question pushed from Context), it is filled from it and shows where
-   in Context the question came from. *@
+   in Context the question came from. When that draft is gone (sent or discarded) on opening, or while it is shown,
+   a status notice says so and the form starts a new request, not linked to Context. *@
 @inherits LiveComponent
 
 <h1 class="page-title">Ask</h1>
+@if (gone is not null)
+{
+    <p class="draft-gone hint" role="status">@gone</p>
+}
 @if (contextNote is not null)
 {
     <p class="from-context line" role="status" title="@FromContext">@FromContext</p>
@@ -171,6 +176,8 @@
     private string? loadedKey;
     private string? contextNote;
     private string? contextKey;
+    private string? shownDraftKey;
+    private string? gone;
 
     [Parameter]
     public EventCallback<string> OnSent { get; set; }
@@ -187,13 +194,15 @@
         if (!string.Equals(DraftKey, loadedKey, StringComparison.Ordinal))
         {
             loadedKey = DraftKey;
-            RequestView? stored = DraftKey is null ? null : App.Find(DraftKey);
+            RequestView? stored = DraftKey is null ? null : App.FindDraft(DraftKey);
             draft = stored is null ? new AskDraft() : AskDraft.From(stored);
             contextNote = stored?.ContextNote;
             contextKey = stored?.ContextKey;
             deadline = "";
             supersedes = "";
-            message = DraftKey is not null && stored is null ? VerdictApp.DraftUnknown : null;
+            message = null;
+            shownDraftKey = stored?.Key;
+            gone = DraftKey is not null && stored is null ? VerdictApp.DraftGone : null;
         }
 
         base.OnParametersSet();
@@ -201,6 +210,16 @@
 
     protected override void Refresh()
     {
+        if (shownDraftKey is not null && App.FindDraft(shownDraftKey) is null)
+        {
+            // The shown draft was sent or discarded elsewhere: keep what was typed, drop the link to Context.
+            shownDraftKey = null;
+            draft.DraftKey = null;
+            contextNote = null;
+            contextKey = null;
+            gone = VerdictApp.DraftGoneWhileOpen;
+        }
+
         PeerView me = new() { Id = App.OwnId, Name = "me", Fingerprint = App.OwnFingerprint, Verified = false };
         people = [me, .. App.Peers];
         decidedRequests = App.Sent.Where(request => request.Status == RequestStatus.Decided).ToList();
@@ -328,10 +347,19 @@
             return;
         }
 
+        // The page's own send removes the draft and raises Changed: clear the shown key first, so Refresh does not
+        // take it for a draft that vanished.
+        string? sending = shownDraftKey;
+        shownDraftKey = null;
         (string? key, string? error) = App.Send(draft);
         message = error;
-        if (key is not null)
+        if (key is null)
         {
+            shownDraftKey = sending;
+        }
+        else
+        {
+            gone = null;
             draft = new AskDraft();
             contextNote = null;
             contextKey = null;

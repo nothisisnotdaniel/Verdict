@@ -183,6 +183,38 @@ public sealed class ExchangeTests : IDisposable
         Assert.Equal("Postgres", trio.A.Find(key!)!.OwnVerdictTitle);
     }
 
+    // Job 729 AC-3: B presses Send again before it has A's update; A takes the first copy and drops the identical
+    // second one without counting it as refused; once B has A's update, Send again is gone.
+    [Fact]
+    public async Task Verdict_SentAgain_RepeatNotRefused()
+    {
+        AskDraft draft = trio.Draft();
+        draft.Rule = DecisionRule.AllAgree;
+        draft.Consulted.Clear();
+        draft.Deciders.Add(trio.C.OwnId);
+        (string? key, string? error) = trio.A.Send(draft);
+        Assert.Null(error);
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+
+        Assert.Null(trio.B.GiveVerdict(key!, "o1", "Small."));
+        await Network.PollAsync(trio.B);
+        Assert.True(trio.B.Find(key!)!.CanResend);
+        Assert.Null(trio.B.GiveVerdict(key!, "o1", "Small."));
+        await Network.PollAsync(trio.B, trio.A);
+
+        RequestView asked = trio.A.Find(key!)!;
+        Assert.Single(asked.Participants, person => person.Id == trio.B.OwnId && person.Answer == "SQLite");
+        StoredRequest stored = Assert.Single(new RequestStore(trio.Net.FolderOf("Alice")).Load());
+        Assert.Single(stored.Record.Verdicts, verdict => verdict.Decider.Value == trio.B.OwnId);
+        Assert.Equal(0, trio.A.RefusedCount);
+        Assert.Null(trio.A.LastRefusal);
+        Assert.Equal(RequestStatus.Open, asked.Status);
+
+        await Network.PollAsync(trio.B);
+        Assert.False(trio.B.Find(key!)!.CanResend);
+        Assert.Equal(VerdictApp.VerdictGiven, trio.B.Find(key!)!.VerdictBlocked);
+    }
+
     // Review round 2 (human feedback): B's clock runs 2 minutes ahead. B's verdict after the deadline on B's clock
     // reaches A before the deadline on A's clock, and A drops it; B is not locked out: it sends the same verdict
     // again once the asker has not listed it as answered, and that copy decides.

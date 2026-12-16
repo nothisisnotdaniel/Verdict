@@ -101,6 +101,17 @@ public sealed class SignedVerdictsTests
         Assert.Equal("b", request.DecidedOption!.Id);
     }
 
+    // Job 729: OptionIdOf reads the option id as given; a wrong kind or payload throws as the other readers do.
+    [Fact]
+    public void OptionIdOfReadsTheOptionOrRefuses()
+    {
+        Assert.Equal("b", SignedVerdicts.OptionIdOf(Arrive(ann, SignedVerdicts.Payload("request-1", 1, "b", "x"))));
+        Assert.Throws<IdentityException>(
+            () => SignedVerdicts.OptionIdOf(Arrive(ann, SignedVerdicts.Payload("request-1", 1, "b", null), "comment")));
+        Assert.Throws<IdentityException>(
+            () => SignedVerdicts.OptionIdOf(Arrive(ann, System.Text.Encoding.UTF8.GetBytes("not json"))));
+    }
+
     [Theory]
     [InlineData("verdict", "{\"requestId\":\"request-1\",\"round\":0,\"optionId\":\"b\",\"reason\":null}")]
     [InlineData("verdict", "{\"requestId\":\"request-1\",\"round\":\"1\",\"optionId\":\"b\",\"reason\":null}")]

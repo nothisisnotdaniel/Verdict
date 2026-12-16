@@ -294,6 +294,18 @@ repository.
    lines and no other file is touched. A rerun after the commit is `Published`; a rerun before it uses the old file
    its front matter names.
 
+Special files (job 727): only regular files in the ADR folder are ever read. Every open of an entry there goes
+through `RegularFile.OpenRead(path, noFollow: true)` (`O_NONBLOCK | O_NOFOLLOW` open, then `fstat` on that handle),
+so a FIFO, a Unix domain socket or a character or block device never blocks a publish and is never read. The search
+(step 4) skips such an entry, even one named like an ADR; numbering still counts it by its name (a FIFO named
+`0002-pipe.md` makes the next ADR `0003-…`, so a new file never collides with it); it is never committed (the commit
+names only the new ADR and the superseded one). A rerun before the commit (step 5) finds its own ADR past a special
+file; a superseded ADR that became a special file is not found, so the new ADR gets no link lines and the special file
+stays as it is (step 6). Where an ADR must be read after the search (a file swapped for a special file in between) or
+the configured folder itself is a special file, the result is `RetryLater` "The ADR file could not be written.".
+Windows has no FIFOs in folders. Tests: `GitAdrSpecialFileTests`, `RegularFileTests`; each publish there runs within
+a 10 s bound, so one that blocks fails the test by name instead of hanging the run.
+
 Git runs without a shell (`ProcessStartInfo.ArgumentList`) in the repository folder, with `GIT_TERMINAL_PROMPT=0`,
 `GIT_LITERAL_PATHSPECS=1`, `GIT_CEILING_DIRECTORIES=<parent>` and without inherited `GIT_DIR`, `GIT_WORK_TREE`,
 `GIT_INDEX_FILE` and similar. Its output never reaches an error text. The repository's own hooks and config (for

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using Verdict.Core.Identity;
 using Verdict.Identity;
@@ -141,5 +142,30 @@ internal static class SpecialFiles
         }
 
         Assert.Equal(0, process.ExitCode);
+    }
+
+    /// <summary>Makes a Unix domain socket file at <paramref name="path"/> (macOS and Linux) and returns the bound
+    /// socket, which the caller disposes. A socket path is limited to about 100 bytes (104 on macOS), so it is bound in
+    /// a new short temp folder and then moved to <paramref name="path"/> (a rename keeps the socket file).</summary>
+    public static Socket MakeSocket(string path)
+    {
+        DirectoryInfo shortFolder = Directory.CreateTempSubdirectory("vs-");
+        Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            string bound = Path.Combine(shortFolder.FullName, "s");
+            socket.Bind(new UnixDomainSocketEndPoint(bound));
+            File.Move(bound, path);
+            return socket;
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+        finally
+        {
+            shortFolder.Delete(recursive: true);
+        }
     }
 }
