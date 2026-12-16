@@ -61,6 +61,8 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         }
 
         Execute("CREATE INDEX IF NOT EXISTS messages_sender ON messages (sender);");
+        // The purge prunes claims by time; IF NOT EXISTS adds the index to a relay.db from before it, no migration.
+        Execute("CREATE INDEX IF NOT EXISTS claimed_time ON claimed (claimed_at);");
         totalBytes = SumSizes();
         unclaimedBytes = SumUnclaimedSizes();
         senderBytes = SumSenderSizes();
@@ -94,11 +96,16 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
     {
         lock (gate)
         {
+            // An upsert reports one row both for an insert and for an update, so a new claim is told apart first.
+            bool isNew = !IsClaimedLocked(mailbox);
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "INSERT OR IGNORE INTO claimed (mailbox, claimed_at) VALUES ($mailbox, $at);";
+            command.CommandText =
+                "INSERT INTO claimed (mailbox, claimed_at) VALUES ($mailbox, $at) "
+                + "ON CONFLICT (mailbox) DO UPDATE SET claimed_at = excluded.claimed_at;";
             command.Parameters.AddWithValue("$mailbox", mailbox);
             command.Parameters.AddWithValue("$at", now.ToUnixTimeMilliseconds());
-            if (command.ExecuteNonQuery() == 1)
+            command.ExecuteNonQuery();
+            if (isNew)
             {
                 Interlocked.Add(ref unclaimedBytes, -MailboxBytesLocked(mailbox));
             }
@@ -303,12 +310,22 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
             nonces.CommandText = "DELETE FROM nonces WHERE keep_until < $now;";
             nonces.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
             int deletedNonces = nonces.ExecuteNonQuery();
+
+            // After the message deletions: a claim with no signed request since the cut-off and no message left.
+            using SqliteCommand claims = connection.CreateCommand();
+            claims.CommandText =
+                """
+                DELETE FROM claimed WHERE claimed_at < $before
+                AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.mailbox = claimed.mailbox);
+                """;
+            claims.Parameters.AddWithValue("$before", messagesBefore.ToUnixTimeMilliseconds());
+            int deletedClaims = claims.ExecuteNonQuery();
             Interlocked.Exchange(ref totalBytes, SumSizes());
             Interlocked.Exchange(ref unclaimedBytes, SumUnclaimedSizes());
             senderBytes = SumSenderSizes();
 
             Interlocked.Increment(ref purgeCount);
-            return new PurgeResult(deletedMessages, deletedNonces);
+            return new PurgeResult(deletedMessages, deletedNonces, deletedClaims);
         }
     }
 
