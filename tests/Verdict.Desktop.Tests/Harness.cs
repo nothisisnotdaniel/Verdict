@@ -408,17 +408,20 @@ internal sealed class Solo : IDisposable
     }
 
     /// <summary>Writes <paramref name="bytes"/> to <c>intake/&lt;name&gt;</c>, owner-only (0600 on macOS and Linux)
-    /// as Context writes it.</summary>
+    /// as Context writes it. The file is written and made owner-only outside the intake folder, then moved in, so a
+    /// scan of a running app never sees it half written or still open to group and others.</summary>
     public string Drop(string name, byte[] bytes)
     {
         EnsureIntake();
         string path = Path.Combine(IntakePath, name);
-        File.WriteAllBytes(path, bytes);
+        string staged = Path.Combine(root.Path, "drop-" + name);
+        File.WriteAllBytes(staged, bytes);
         if (!OperatingSystem.IsWindows())
         {
-            File.SetUnixFileMode(path, OwnerFile);
+            File.SetUnixFileMode(staged, OwnerFile);
         }
 
+        File.Move(staged, path, overwrite: true);
         return path;
     }
 

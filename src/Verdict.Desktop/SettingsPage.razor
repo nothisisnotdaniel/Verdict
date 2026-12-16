@@ -1,4 +1,4 @@
-@* Card sections: Profile (the own name) and Relay (the relay URL with the relay state), saved by one Save below them,
+@* Card sections: Appearance (the theme, docs/themes.md), Profile (the own name) and Relay (the relay URL with the relay state), saved by one Save below them,
    the count of dropped inbound blobs with the last fixed reason, the count of refused intake files with the last
    fixed reason, and the update settings with the version and the last update outcome (docs/desktop.md,
    docs/intake.md, docs/update.md). *@
@@ -6,6 +6,7 @@
 @inherits LiveComponent
 
 <h1 class="page-title">Settings</h1>
+<AppearanceSection />
 <section class="profile card-section">
     <h2>Profile</h2>
     <label>Name <input class="name" @bind="name" /></label>

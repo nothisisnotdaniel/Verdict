@@ -439,7 +439,7 @@ public sealed class LayoutTests : IDisposable
             peers.FindAll("section.card-section").Select(section => section.QuerySelector("h2")!.TextContent));
         Assert.Equal(2, peers.FindAll("section.peer-list li.peer").Count);
         Assert.Equal(
-            ["Profile", "Relay", "Refused messages", "Refused pushed questions", "Updates"],
+            ["Appearance", "Profile", "Relay", "Refused messages", "Refused pushed questions", "Updates"],
             settings.FindAll("section.card-section").Select(section => section.QuerySelector("h2")!.TextContent));
         Assert.NotNull(settings.Find("section.relay-settings").QuerySelector(".relay-inline-status"));
     }
