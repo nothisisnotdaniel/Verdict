@@ -19,7 +19,7 @@ else
                 <p class="status"><StatusPill Value="@Shown.SentPill(view)" /></p>
             </div>
             <div class="meta-strip">
-                <p class="asker"><span class="line" title="@SafeText.OneLine(view.AskerName)">Asked by @SafeText.OneLine(view.AskerName)</span><VerifiedMark Verified="@view.AskerVerified" /></p>
+                <p class="asker"><span class="line" title="@SafeText.OneLine(view.AskerName)">Proposed by @SafeText.OneLine(view.AskerName)</span><VerifiedMark Verified="@view.AskerVerified" /></p>
                 <p class="rule rule-chip">@Shown.Rule(view.Rule)</p>
                 @if (view.Round >= 2)
                 {
@@ -45,7 +45,7 @@ else
         {
             <p class="escalated notice" role="status">@(view.IsMine
                 ? "The deadline passed; you decide."
-                : "The deadline passed; the asker decides.")</p>
+                : "The deadline passed; the proposer decides.")</p>
         }
         @if (view.Status == RequestStatus.Decided)
         {
@@ -78,7 +78,7 @@ else
                 }
                 else if (view.DecidedByAsker)
                 {
-                    <p class="decided-by">Decided by the asker</p>
+                    <p class="decided-by">Decided by the proposer</p>
                 }
                 @if (view.CanReopen)
                 {
@@ -164,7 +164,7 @@ else
             <section class="asker-decide panel">
                 <h2>Your decision</h2>
                 <p class="hint">Choose an option above, then decide.</p>
-                <button class="asker-decide-button btn btn-primary" @onclick="DecideAsAsker">Decide as asker</button>
+                <button class="asker-decide-button btn btn-primary" @onclick="DecideAsAsker">Decide as proposer</button>
                 @if (askerMessage is not null)
                 {
                     <p class="error asker-error" role="alert">@askerMessage</p>

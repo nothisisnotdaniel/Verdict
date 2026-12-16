@@ -1,4 +1,4 @@
-@* Inbox (requests sent to this instance) or Sent (requests it asked), newest first: one row per request with its
+@* Inbox (requests sent to this instance) or Sent (requests it proposed), newest first: one row per request with its
    status pill and a details line; Sent keeps the per-participant table. Every peer text goes through SafeText
    (docs/desktop.md). *@
 @inherits LiveComponent
@@ -7,7 +7,7 @@
 @if (items.Count == 0)
 {
     <EmptyState IconName="@(Mine ? "sent" : "inbox")"
-                Text="@(Mine ? "You have not asked anything yet." : "No requests yet. You are all caught up.")">
+                Text="@(Mine ? "You have not proposed anything yet." : "No requests yet. You are all caught up.")">
         @if (!Mine && App.RelayUrl is null)
         {
             <p class="hint no-relay">Set a relay URL in Settings to receive requests.</p>

@@ -6,7 +6,7 @@ using Verdict.Identity;
 namespace Verdict.Desktop.Tests;
 
 /// <summary>Job 709: reopening a decided request across instances (AC-12), the Reopen control and past rounds on the
-/// Request page (AC-13), and the Supersedes select on the Ask page (AC-14).</summary>
+/// Request page (AC-13), and the Supersedes select on the Propose page (AC-14).</summary>
 public sealed class ReopenSupersedeTests : IDisposable
 {
     private readonly Trio trio = new();
@@ -133,7 +133,7 @@ public sealed class ReopenSupersedeTests : IDisposable
     [Fact]
     public async Task Reopen_AskerAsDecider_ReminderDueFromReopenTime()
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.AllAgree;
         draft.Deciders.Add(trio.A.OwnId);
         draft.Deadline = trio.Net.Clock.GetUtcNow().AddHours(72);
@@ -199,7 +199,7 @@ public sealed class ReopenSupersedeTests : IDisposable
     {
         string key = await DecidedAsync(hours: 72);
 
-        Assert.Equal("Only the asker can reopen a request.", trio.B.Reopen(key, null));
+        Assert.Equal("Only the proposer can reopen a request.", trio.B.Reopen(key, null));
         Assert.Equal(VerdictApp.ReopenNotAsker, trio.C.Reopen(key, null));
         Assert.Equal("The request is not known.", trio.A.Reopen("nobody/none", null));
         Assert.Equal(
@@ -282,7 +282,7 @@ public sealed class ReopenSupersedeTests : IDisposable
         Assert.Null(trio.B.GiveVerdict(decided, "o2", null));
         await Network.PollAsync(trio.B, trio.A);
         Assert.Equal((RequestStatus.Decided, 2), (trio.A.Find(decided)!.Status, trio.A.Find(decided)!.Round));
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A);
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("select.supersedes option").Count), Wait.Limit);
         Assert.Equal(
             ["None", "Which database? (round 2: Postgres)"],
@@ -306,7 +306,7 @@ public sealed class ReopenSupersedeTests : IDisposable
     public async Task AskPage_SupersededChanged_Refused()
     {
         string decided = await DecidedAsync(hours: 72);
-        IRenderedComponent<AskPage> cut = pages.Render<AskPage>(trio.A);
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("select.supersedes option").Count), Wait.Limit);
         Assert.Equal("Which database? (round 1: SQLite)", cut.FindAll("select.supersedes option")[1].TextContent);
         Fill(cut);
@@ -328,7 +328,7 @@ public sealed class ReopenSupersedeTests : IDisposable
     /// it A reminds B; then B chooses SQLite and A has it: the request is decided everywhere.</summary>
     private async Task<string> DecidedAsync(int hours)
     {
-        AskDraft draft = trio.Draft();
+        ProposeDraft draft = trio.Draft();
         draft.Rule = DecisionRule.SingleOwner;
         draft.Deadline = trio.Net.Clock.GetUtcNow().AddHours(hours);
         (string? key, string? error) = trio.A.Send(draft);
@@ -349,7 +349,7 @@ public sealed class ReopenSupersedeTests : IDisposable
         return pages.Render<RequestPage>(app, p => p.Add(x => x.Key, key));
     }
 
-    private void Fill(IRenderedComponent<AskPage> cut)
+    private void Fill(IRenderedComponent<ProposePage> cut)
     {
         cut.Find("input.question").Change("Which cache?");
         cut.FindAll("input.option-title")[0].Change("Redis");

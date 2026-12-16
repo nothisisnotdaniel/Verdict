@@ -22,8 +22,8 @@ else
                 case NavPage.Drafts:
                     <DraftsPage OnOpen="OpenDraft" />
                     break;
-                case NavPage.Ask:
-                    <AskPage DraftKey="@draftKey" OnSent="Open" />
+                case NavPage.Propose:
+                    <ProposePage DraftKey="@draftKey" OnSent="Open" />
                     break;
                 case NavPage.Request:
                     <RequestPage Key="@openKey" OnBack="() => Show(back)" />
@@ -97,13 +97,13 @@ else
     private void OpenDraft(string key)
     {
         draftKey = key;
-        page = NavPage.Ask;
+        page = NavPage.Propose;
     }
 
     private void Open(string key)
     {
         openKey = key;
-        back = page == NavPage.Sent || page == NavPage.Ask ? NavPage.Sent : NavPage.Inbox;
+        back = page == NavPage.Sent || page == NavPage.Propose ? NavPage.Sent : NavPage.Inbox;
         page = NavPage.Request;
     }
 }

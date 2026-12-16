@@ -17,7 +17,7 @@
             <path d="M9.5 2.5H4.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.5l-3-3z"></path>
             <polyline points="9.5 2.5 9.5 5.5 12.5 5.5"></polyline>
             break;
-        case "ask":
+        case "propose":
             <circle cx="8" cy="8" r="5.5"></circle>
             <line x1="8" y1="5.5" x2="8" y2="10.5"></line>
             <line x1="5.5" y1="8" x2="10.5" y2="8"></line>
@@ -52,7 +52,7 @@
 </svg>
 
 @code {
-    /// <summary>inbox, sent, drafts, ask, peers, settings, lock, back, info; anything else draws a check.</summary>
+    /// <summary>inbox, sent, drafts, propose, peers, settings, lock, back, info; anything else draws a check.</summary>
     [Parameter]
     public string Name { get; set; } = "check";
 }
