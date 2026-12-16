@@ -38,6 +38,19 @@ internal sealed class VerdictAppOptions
 
     /// <summary>The running version: the build's channel and the version the pages and the update log show.</summary>
     public string Version { get; init; } = UpdateChannels.CurrentVersion;
+
+    /// <summary>How many stored requests one asker may have open here; a further request from them is dropped
+    /// (<see cref="VerdictApp.AskerFull"/>).</summary>
+    public int InboundOpenPerAsker { get; init; } = 50;
+
+    /// <summary>How many open stored requests other askers may have here in total; a further request is dropped
+    /// (<see cref="VerdictApp.InboxFull"/>).</summary>
+    public int InboundOpenTotal { get; init; } = 500;
+
+    /// <summary>The size <c>requests.json</c> may reach through received messages (48 MiB); a received change that
+    /// would make it larger is dropped (<see cref="VerdictApp.StoreFull"/>), so the rest of the 64 MiB file cap stays
+    /// free for the user's own actions.</summary>
+    public long InboundStoreBytes { get; init; } = 48L * 1024 * 1024;
 }
 
 /// <summary>
@@ -75,6 +88,9 @@ internal sealed class VerdictApp : IDisposable
     public const string ReminderTaken = "The reminder was already taken.";
     public const string DraftUnknown = "The draft is not known.";
     public const string UpdateIntervalRefused = "The update interval must be between 1 hour and 7 days.";
+    public const string AskerFull = "The asker has too many open requests here.";
+    public const string InboxFull = "Too many open requests are waiting here.";
+    public const string StoreFull = "The request file has no room for received messages.";
 
     /// <summary>The name used for the own key in the peer book until the user sets one.</summary>
     private const string UnsetName = "Verdict";
@@ -90,6 +106,9 @@ internal sealed class VerdictApp : IDisposable
     private readonly TimeSpan pollInterval;
     private readonly TimeSpan deadlineInterval;
     private readonly TimeSpan intakeInterval;
+    private readonly int inboundOpenPerAsker;
+    private readonly int inboundOpenTotal;
+    private readonly long inboundStoreBytes;
     private readonly Envelope envelope;
     private readonly InstanceKeys keys;
     private readonly ParticipantId own;
@@ -131,6 +150,9 @@ internal sealed class VerdictApp : IDisposable
         pollInterval = options.PollInterval;
         deadlineInterval = options.DeadlineInterval;
         intakeInterval = options.IntakeInterval;
+        inboundOpenPerAsker = options.InboundOpenPerAsker;
+        inboundOpenTotal = options.InboundOpenTotal;
+        inboundStoreBytes = options.InboundStoreBytes;
         envelope = new Envelope(options.Curve);
         keys = new KeyStore(options.Curve, options.Random).LoadOrCreate(options.Folder);
         own = ParticipantId.FromSigningKey(keys.SigningKey);
@@ -947,7 +969,9 @@ internal sealed class VerdictApp : IDisposable
 
     /// <summary>Takes one fetched blob (<see cref="MessageInbox"/>). Every blob that does not open, is refused or
     /// replays a known one is dropped: it changes nothing, is never answered, counts in <see cref="RefusedCount"/>
-    /// and returns true, so the poller deletes it. False only when a change could not be saved (it stays on the
+    /// and returns true, so the poller deletes it. So is a new request over the open caps (<see cref="AskerFull"/>,
+    /// <see cref="InboxFull"/>) and any change that would make the request file larger than the inbound byte budget
+    /// (<see cref="StoreFull"/>, nothing written). False only when a change could not be saved (it stays on the
     /// relay).</summary>
     public bool Receive(RelayMessage message)
     {
@@ -976,6 +1000,11 @@ internal sealed class VerdictApp : IDisposable
             catch (DecisionException error)
             {
                 refusal = error.Message;
+            }
+            catch (RequestFileFullException)
+            {
+                // Over the inbound byte budget: nothing was written; the blob is dropped like any refused one.
+                refusal = StoreFull;
             }
             catch (StoreException)
             {
@@ -1237,6 +1266,19 @@ internal sealed class VerdictApp : IDisposable
             return "The request is already known.";
         }
 
+        // Counted by the asker of the verified envelope (sender); requests this instance asked never count.
+        if (requests.Count(stored => stored.Record.Asker == sender && stored.Record.Status == RequestStatus.Open)
+            >= inboundOpenPerAsker)
+        {
+            return AskerFull;
+        }
+
+        if (requests.Count(stored => stored.Record.Asker != own && stored.Record.Status == RequestStatus.Open)
+            >= inboundOpenTotal)
+        {
+            return InboxFull;
+        }
+
         StoredRequest added = new()
         {
             Record = request.ToRecord(),
@@ -1248,7 +1290,7 @@ internal sealed class VerdictApp : IDisposable
             Deliveries = [],
             Reminded = null,
         };
-        CommitOrThrow([.. requests, added], []);
+        CommitOrThrow([.. requests, added], [], inboundStoreBytes);
         return null;
     }
 
@@ -1270,7 +1312,7 @@ internal sealed class VerdictApp : IDisposable
         // A new round: the verdict of the earlier round counts no more (nor its reminder, see With).
         string? ownVerdict = next.Round > stored.Record.Round ? null : stored.OwnVerdict;
         StoredRequest replaced = With(stored, next.ToRecord(), update.Revision, update.Answered, ownVerdict);
-        CommitOrThrow(Replace(stored, replaced), []);
+        CommitOrThrow(Replace(stored, replaced), [], inboundStoreBytes);
         return null;
     }
 
@@ -1293,7 +1335,7 @@ internal sealed class VerdictApp : IDisposable
 
         DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
         request.AddComment(sender, comment.Text);
-        string? failed = CommitChange(stored, request, new CommentKey(sender, comment.CommentId));
+        string? failed = CommitChange(stored, request, new CommentKey(sender, comment.CommentId), inboundStoreBytes);
         if (failed == TooLarge)
         {
             return failed;
@@ -1330,7 +1372,7 @@ internal sealed class VerdictApp : IDisposable
 
         DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
         SignedVerdicts.Apply(request, opened);
-        string? failed = CommitChange(stored, request, null);
+        string? failed = CommitChange(stored, request, null, inboundStoreBytes);
         if (failed == TooLarge)
         {
             return failed;
@@ -1375,7 +1417,7 @@ internal sealed class VerdictApp : IDisposable
             return ReminderTaken;
         }
 
-        CommitOrThrow(Replace(stored, WithReminded(stored, time.GetUtcNow())), []);
+        CommitOrThrow(Replace(stored, WithReminded(stored, time.GetUtcNow())), [], inboundStoreBytes);
         return null;
     }
 
@@ -1447,8 +1489,10 @@ internal sealed class VerdictApp : IDisposable
     }
 
     /// <summary>The asker's change of one of its requests: the next revision, stored, plus an update to every
-    /// participant other than this instance.</summary>
-    private string? CommitChange(StoredRequest stored, DecisionRequest request, CommentKey? newKey)
+    /// participant other than this instance. A received change passes the inbound byte budget as
+    /// <paramref name="maxBytes"/> (see <see cref="Commit"/>).</summary>
+    private string? CommitChange(
+        StoredRequest stored, DecisionRequest request, CommentKey? newKey, long? maxBytes = null)
     {
         long revision = stored.Revision + 1;
         byte[] payload = UpdateMessages.Payload(request, revision);
@@ -1466,17 +1510,25 @@ internal sealed class VerdictApp : IDisposable
         }
 
         StoredRequest next = With(stored, request.ToRecord(), revision, stored.Answered, stored.OwnVerdict, newKey);
-        return Commit(Replace(stored, next), items);
+        return Commit(Replace(stored, next), items, maxBytes);
     }
 
     /// <summary>Saves <paramref name="next"/> as the request list, then adds <paramref name="items"/> to the outbox;
     /// when either fails nothing changes (the request file is written back) and it returns
-    /// <see cref="SaveFailed"/>.</summary>
-    private string? Commit(List<StoredRequest> next, IReadOnlyList<OutboxItem> items)
+    /// <see cref="SaveFailed"/>. With <paramref name="maxBytes"/> (a received change) a request file that would be
+    /// larger throws <see cref="RequestFileFullException"/> before anything is written.</summary>
+    private string? Commit(List<StoredRequest> next, IReadOnlyList<OutboxItem> items, long? maxBytes = null)
     {
         try
         {
-            requestStore.Save(next);
+            if (maxBytes is long limit)
+            {
+                requestStore.Save(next, limit);
+            }
+            else
+            {
+                requestStore.Save(next);
+            }
         }
         catch (Exception error) when (IsStoreError(error))
         {
@@ -1508,9 +1560,9 @@ internal sealed class VerdictApp : IDisposable
         return null;
     }
 
-    private void CommitOrThrow(List<StoredRequest> next, IReadOnlyList<OutboxItem> items)
+    private void CommitOrThrow(List<StoredRequest> next, IReadOnlyList<OutboxItem> items, long maxBytes)
     {
-        if (Commit(next, items) is not null)
+        if (Commit(next, items, maxBytes) is not null)
         {
             throw new StoreException();
         }

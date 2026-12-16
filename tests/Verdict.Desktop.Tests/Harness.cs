@@ -76,6 +76,7 @@ internal sealed class Network : IDisposable
     private readonly List<HttpClient> clients = [];
     private readonly List<VerdictApp> apps = [];
     private readonly HighNonceSource testNonces = new();
+    private readonly Dictionary<string, FakeNonceSource> nonces = [];
 
     public Network()
     {
@@ -107,22 +108,52 @@ internal sealed class Network : IDisposable
         byte seed,
         IRandomSource? random = null,
         TimeProvider? time = null,
-        RelaySwitch? relaySwitch = null)
+        RelaySwitch? relaySwitch = null,
+        InboundCaps? caps = null)
     {
         HttpClient http = relaySwitch is null ? relay.CreateClient() : relay.CreateDefaultClient(relaySwitch);
         clients.Add(http);
-        VerdictApp app = new(new VerdictAppOptions
+        // One nonce source per data folder, so an instance reopened on it (Reopen) never repeats a nonce.
+        if (!nonces.TryGetValue(name, out FakeNonceSource? nonceSource))
+        {
+            nonceSource = new FakeNonceSource();
+            nonces[name] = nonceSource;
+        }
+
+        VerdictAppOptions defaults = new()
         {
             Folder = FolderOf(name),
             Time = time ?? Clock,
             Random = random ?? new FixedRandomSource(seed),
-            Nonces = new FakeNonceSource(),
+            Nonces = nonceSource,
             Curve = Instances.Curve,
             Http = http,
+        };
+        VerdictApp app = new(new VerdictAppOptions
+        {
+            Folder = defaults.Folder,
+            Time = defaults.Time,
+            Random = defaults.Random,
+            Nonces = defaults.Nonces,
+            Curve = defaults.Curve,
+            Http = defaults.Http,
+            InboundOpenPerAsker = caps?.OpenPerAsker ?? defaults.InboundOpenPerAsker,
+            InboundOpenTotal = caps?.OpenTotal ?? defaults.InboundOpenTotal,
+            InboundStoreBytes = caps?.StoreBytes ?? defaults.InboundStoreBytes,
         });
         apps.Add(app);
         Assert.Null(app.SaveSettings(name, RelayUrl.AbsoluteUri));
         return app;
+    }
+
+    /// <summary>Disposes <paramref name="app"/> and opens a new instance on its data folder with
+    /// <paramref name="caps"/> (job 725: a byte budget set from the file's current size).</summary>
+    public VerdictApp Reopen(VerdictApp app, byte seed, InboundCaps? caps)
+    {
+        string name = app.OwnName;
+        apps.Remove(app);
+        app.Dispose();
+        return Open(name, seed, null, null, null, caps);
     }
 
     /// <summary>A relay client signing as <paramref name="keys"/> (to post forged blobs straight to the relay).</summary>
@@ -173,6 +204,16 @@ internal sealed class Network : IDisposable
         SqliteConnection.ClearAllPools();
         TempFolders.Delete(root.Path);
     }
+}
+
+/// <summary>Inbound caps for <see cref="Network.Open"/> (job 725); null keeps the app's default.</summary>
+internal sealed class InboundCaps
+{
+    public int? OpenPerAsker { get; init; }
+
+    public int? OpenTotal { get; init; }
+
+    public long? StoreBytes { get; init; }
 }
 
 /// <summary>Three instances: A asks, B decides, C is consulted (consult, then owner), all on one relay.</summary>

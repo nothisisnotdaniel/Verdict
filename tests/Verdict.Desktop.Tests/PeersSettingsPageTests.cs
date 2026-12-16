@@ -237,6 +237,30 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(file));
     }
 
+    // Job 725 AC-9: a request over the per-asker cap is dropped; Settings shows the fixed reason with the count.
+    [Fact]
+    public async Task Settings_ShowsCapRefusal()
+    {
+        VerdictApp alice = net.Open("Alice", 1, caps: new InboundCaps { OpenPerAsker = 1 });
+        VerdictApp bob = net.Open("Bob", 2);
+        Network.Introduce(alice, bob);
+        for (int i = 0; i < 2; i++)
+        {
+            AskDraft draft = new() { Question = "<b>Which?</b>" };
+            draft.Options[0].Title = "One";
+            draft.Options[1].Title = "Two";
+            draft.Deciders.Add(alice.OwnId);
+            Assert.Null(bob.Send(draft).Error);
+        }
+
+        await Network.PollAsync(bob, alice);
+        IRenderedComponent<SettingsPage> cut = pages.Render<SettingsPage>(alice);
+
+        cut.WaitForAssertion(() => Assert.Equal("1", cut.Find("p.refused-count").TextContent), Wait.Limit);
+        Assert.Equal(VerdictApp.AskerFull, cut.Find("p.last-refusal").TextContent);
+        Assert.DoesNotContain("Which", cut.Find("p.last-refusal").TextContent, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("   ", "https://relay.example/", VerdictApp.NameBlank)]
     [InlineData("Alice", "http://relay.example/", VerdictApp.RelayRefused)]
