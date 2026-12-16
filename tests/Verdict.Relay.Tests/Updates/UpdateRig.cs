@@ -180,14 +180,31 @@ internal sealed class UpdateRig : IDisposable
         GitHub.Serve(Download(version, "SHA256SUMS"), sums);
     }
 
-    /// <summary>Every file of a folder (relative path, bytes), for byte-identical checks.</summary>
+    /// <summary>Every file of a folder (relative path, bytes), for byte-identical checks. Files are read with
+    /// shared access, so the snapshot also works while the relay holds <c>relay.db</c> open.</summary>
     public static Dictionary<string, byte[]> Snapshot(string folder)
     {
         return Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
             .ToDictionary(
                 file => Path.GetRelativePath(folder, file).Replace('\\', '/'),
-                File.ReadAllBytes,
+                ReadShared,
                 StringComparer.Ordinal);
+    }
+
+    /// <summary>The bytes of a file another handle may hold open for writing. File.ReadAllBytes allows only
+    /// read sharing, which Windows refuses while SQLite holds the database open with write access; reading with
+    /// read, write and delete sharing does not conflict with that handle (SQLite's byte-range locks lie at
+    /// 1 GiB in the database file, beyond these small files, and a shared lock never blocks a read).</summary>
+    private static byte[] ReadShared(string file)
+    {
+        using FileStream stream = new(
+            file,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        using MemoryStream copy = new();
+        stream.CopyTo(copy);
+        return copy.ToArray();
     }
 
     /// <summary>Advances to the first check and waits until it logged its outcome.</summary>
