@@ -4,7 +4,10 @@
      and appsettings.json to /usr/local/verdict-relay/, then:
        sudo cp com.verdict.relay.plist /Library/LaunchDaemons/
        sudo launchctl bootstrap system /Library/LaunchDaemons/com.verdict.relay.plist
-     Runs at boot, without a login, and restarts when it exits. -->
+     Runs at boot, without a login, and restarts when it exits (also after a self-update, exit code 75).
+     The self-update replaces the executable in /usr/local/verdict-relay/, so that folder must belong to the
+     account in UserName: sudo chown _verdictrelay /usr/local/verdict-relay (docs/relay.md, "Updates"). With
+     Relay__UpdatesEnabled set to false, keep it owned by root. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>

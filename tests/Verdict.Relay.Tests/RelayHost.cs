@@ -10,19 +10,25 @@ namespace Verdict.Relay.Tests;
 
 /// <summary>One relay in <c>WebApplicationFactory</c> on a data folder, with the fake clock and the client IP taken
 /// from the <c>X-Test-Client-Ip</c> header (the client-IP test middleware). <see cref="Restart"/> starts a new host on
-/// the same folder.</summary>
+/// the same folder. Optional service overrides replace parts of the relay (the update tests' fakes).</summary>
 internal sealed class RelayHost : IDisposable
 {
     public const string ClientIpHeader = "X-Test-Client-Ip";
     public const string DefaultClientIp = "203.0.113.10";
 
     private readonly Dictionary<string, string?> settings;
+    private readonly Action<IServiceCollection>? overrides;
     private WebApplicationFactory<Program> factory;
 
-    public RelayHost(TempFolder folder, FakeTimeProvider clock, Dictionary<string, string?>? extra = null)
+    public RelayHost(
+        TempFolder folder,
+        FakeTimeProvider clock,
+        Dictionary<string, string?>? extra = null,
+        Action<IServiceCollection>? overrides = null)
     {
         Folder = folder;
         Clock = clock;
+        this.overrides = overrides;
         settings = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Relay:DataFolder"] = folder.Path,
@@ -43,6 +49,8 @@ internal sealed class RelayHost : IDisposable
     public HttpClient Client { get; private set; }
 
     public IMailboxStore Store => factory.Services.GetRequiredService<IMailboxStore>();
+
+    public IServiceProvider Services => factory.Services;
 
     public string DatabaseFile => System.IO.Path.Combine(Folder.Path, SqliteMailboxStore.FileName);
 
@@ -74,6 +82,7 @@ internal sealed class RelayHost : IDisposable
             {
                 services.AddSingleton<TimeProvider>(Clock);
                 services.AddSingleton<IStartupFilter, ClientIpStartupFilter>();
+                overrides?.Invoke(services);
             });
         });
     }

@@ -54,6 +54,10 @@ artifact store); it cannot catch a compromised build job, which reports its own 
 | `SHA256SUMS` | `release` | `sha256sum` lines of the six files above and every `vpk` file |
 
 Each archive holds one top folder named like the archive (tarballs keep the relay's exec bit; the build checks it).
+The relay's self-update ([relay.md](relay.md), "Updates") downloads `verdict-relay-<v>-<rid>.tar.gz`/`.zip` by
+these exact names, takes `verdict-relay-<v>-<rid>/verdict-relay[.exe]` from it and checks it against its
+`SHA256SUMS` line, so renaming the archives, their top folder or `SHA256SUMS` breaks every relay's update
+(`RelayUpdateContractTests` checks the names in `release.yml`).
 Everything is built with `-p:Version=<v>`; the relay with
 `-p:PublishProfileFullPath=$GITHUB_WORKSPACE/deploy/relay/SingleFile.pubxml` (single-file, self-contained, see
 [relay.md](relay.md)). The desktop app (Photino.Blazor, [desktop.md](desktop.md)) ships as its publish output.

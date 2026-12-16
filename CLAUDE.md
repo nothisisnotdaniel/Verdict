@@ -71,7 +71,7 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Architecture](docs/architecture.md): parts, protocol, relay, trust, lifecycle, outputs, Context integration.
 - [Decision model](docs/model.md): `DecisionRequest` and its types, the decision rules, transitions and refused actions.
 - [Relay](docs/relay.md): the mailbox relay and its client: protocol, endpoints, settings, quotas, retention, backup,
-  install and setups.
+  install, setups and self-update.
 - [Identity](docs/identity.md): instance keys on disk, peer cards and the peer book, the sealed and signed envelope,
   refusals, signed verdicts.
 - [Desktop app](docs/desktop.md): the Photino.Blazor app: data folder and its files, `VerdictApp`, inbound rules,
