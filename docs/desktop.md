@@ -109,9 +109,9 @@ update still goes out; after an `Escalate` deadline they are taken on the escala
   older verdict must not replace a newer one;
 - `reminder`: it comes from the asker of a known request ("The reminder is for an unknown request."), this instance
   decides it ("The reminder is for a request this instance does not decide."), the request is open ("The reminder
-  is for a request that is not open.") and no reminder was taken before ("The reminder was already taken."). It
-  sets only `reminded`, also when this instance already sent its verdict (kept on purpose: the asker may not have
-  taken that verdict yet, and the note shows only while no verdict is sent);
+  is for a request that is not open."), this instance has not sent its verdict ("The reminder is for a request this
+  instance already gave a verdict on.") and no reminder was taken before ("The reminder was already taken."). It
+  sets only `reminded`; a reminder taken before the verdict stays stored;
 - any other kind is refused.
 
 Every other blob is dropped: it changes nothing, is never answered, is deleted from the relay (accepted, so 100

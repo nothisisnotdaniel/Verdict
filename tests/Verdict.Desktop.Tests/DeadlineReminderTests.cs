@@ -175,6 +175,57 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.Null(StoredAt(to).Reminded);
     }
 
+    // Job 722 AC-1, AC-2: a reminder that reaches a decider after its own verdict, on a request still open, is
+    // dropped with a fixed reason and stores nothing; no "Reminder" shows in the Inbox row or on the Request page.
+    [Fact]
+    public async Task Reminder_AfterOwnVerdict_Dropped()
+    {
+        string key = await AskAsync(Draft([b, c], [], DecisionRule.AllAgree, 72, DeadlineOutcome.CloseUndecided));
+        string id = StoredAt("Bob").Record.Id;
+        Assert.Null(b.GiveVerdict(key, "o1", null));
+        await Network.PollAsync(b, a, b);
+        Assert.Equal(RequestStatus.Open, b.Find(key)!.Status);
+        Assert.NotNull(StoredAt("Bob").OwnVerdict);
+        net.Clock.Advance(TimeSpan.FromHours(1));
+
+        await SealAndPostAsync(Keys("Alice"), Keys("Bob"), ReminderMessages.Payload(id));
+        await ExpectDroppedAsync(b, "Bob", VerdictApp.ReminderAfterVerdict, key);
+
+        Assert.Null(StoredAt("Bob").Reminded);
+        Assert.False(b.Find(key)!.ReminderDue);
+        Assert.False(Assert.Single(b.Inbox, view => view.Key == key).ReminderDue);
+        IRenderedComponent<RequestPage> atB = pages.Render<RequestPage>(b, p => p.Add(x => x.Key, key));
+        IRenderedComponent<RequestList> inboxB = pages.Render<RequestList>(b, p => p.Add(x => x.Mine, false));
+        atB.WaitForAssertion(() => Assert.Equal("Open", atB.Find("p.status").TextContent), Wait.Limit);
+        inboxB.WaitForAssertion(() => Assert.Single(inboxB.FindAll("span.status")), Wait.Limit);
+        Assert.Empty(atB.FindAll("p.reminder"));
+        Assert.Empty(inboxB.FindAll("span.reminder"));
+    }
+
+    // Job 722 AC-4: a reminder taken before the verdict stays stored after it; the next one is dropped because of
+    // the verdict (that check comes before "already taken").
+    [Fact]
+    public async Task Reminder_TakenBeforeVerdict_KeptThenNextDropped()
+    {
+        string key = await AskAsync(Draft([b, c], [], DecisionRule.AllAgree, 72, DeadlineOutcome.CloseUndecided));
+        string id = StoredAt("Bob").Record.Id;
+        net.Clock.Advance(TimeSpan.FromHours(1));
+        await SealAndPostAsync(Keys("Alice"), Keys("Bob"), ReminderMessages.Payload(id));
+        await b.PollOnceAsync(CancellationToken.None);
+        Assert.Equal(0, b.RefusedCount);
+        Assert.Equal(Start.AddHours(1), StoredAt("Bob").Reminded);
+
+        Assert.Null(b.GiveVerdict(key, "o1", null));
+        await Network.PollAsync(b, a, b);
+        Assert.Equal(RequestStatus.Open, b.Find(key)!.Status);
+        Assert.Equal(Start.AddHours(1), StoredAt("Bob").Reminded);
+
+        net.Clock.Advance(TimeSpan.FromHours(1));
+        await SealAndPostAsync(Keys("Alice"), Keys("Bob"), ReminderMessages.Payload(id));
+        await ExpectDroppedAsync(b, "Bob", VerdictApp.ReminderAfterVerdict, key);
+        Assert.Equal(Start.AddHours(1), StoredAt("Bob").Reminded);
+    }
+
     // AC-7: a decider holding a reminder sees the note on the Request page and "Reminder" in its Inbox row until it
     // sends a verdict or the request is no longer open.
     [Fact]

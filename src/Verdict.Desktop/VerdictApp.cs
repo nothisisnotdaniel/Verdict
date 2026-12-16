@@ -70,6 +70,8 @@ internal sealed class VerdictApp : IDisposable
     public const string ReminderUnknown = "The reminder is for an unknown request.";
     public const string ReminderNotDecider = "The reminder is for a request this instance does not decide.";
     public const string ReminderNotOpen = "The reminder is for a request that is not open.";
+    public const string ReminderAfterVerdict =
+        "The reminder is for a request this instance already gave a verdict on.";
     public const string ReminderTaken = "The reminder was already taken.";
     public const string DraftUnknown = "The draft is not known.";
     public const string UpdateIntervalRefused = "The update interval must be between 1 hour and 7 days.";
@@ -1342,8 +1344,8 @@ internal sealed class VerdictApp : IDisposable
         return null;
     }
 
-    /// <summary>A reminder from the asker of a known open request in which this instance decides, taken once: it
-    /// only stores when it came (<see cref="StoredRequest.Reminded"/>).</summary>
+    /// <summary>A reminder from the asker of a known open request in which this instance decides and has sent no
+    /// verdict, taken once: it only stores when it came (<see cref="StoredRequest.Reminded"/>).</summary>
     private string? ReceiveReminder(ParticipantId sender, byte[] payload)
     {
         ReminderPayload reminder = ReminderMessages.Read(payload);
@@ -1361,6 +1363,11 @@ internal sealed class VerdictApp : IDisposable
         if (stored.Record.Status != RequestStatus.Open)
         {
             return ReminderNotOpen;
+        }
+
+        if (stored.OwnVerdict is not null)
+        {
+            return ReminderAfterVerdict;
         }
 
         if (stored.Reminded is not null)
