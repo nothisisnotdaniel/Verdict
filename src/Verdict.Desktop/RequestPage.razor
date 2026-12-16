@@ -13,7 +13,7 @@ else
     <article class="request-detail">
         <button class="back" @onclick="() => OnBack.InvokeAsync()">Back</button>
         <h1 class="question">@SafeText.Clean(view.Question)</h1>
-        <p class="asker line" title="@SafeText.OneLine(view.AskerName)">Asked by @SafeText.OneLine(view.AskerName)</p>
+        <p class="asker"><span class="line" title="@SafeText.OneLine(view.AskerName)">Asked by @SafeText.OneLine(view.AskerName)</span><VerifiedMark Verified="@view.AskerVerified" /></p>
         @if (view.Round >= 2)
         {
             <p class="round">Round @view.Round</p>
@@ -108,7 +108,7 @@ else
             @foreach (CommentView comment in view.Comments)
             {
                 <div class="comment">
-                    <span class="author line" title="@SafeText.OneLine(comment.AuthorName)">@SafeText.OneLine(comment.AuthorName)</span>
+                    <span class="author line" title="@SafeText.OneLine(comment.AuthorName)">@SafeText.OneLine(comment.AuthorName)</span><VerifiedMark Verified="@comment.AuthorVerified" />
                     <span class="at">@Shown.Time(comment.At, App.Time)</span>
                     <p class="text">@SafeText.Clean(comment.Text)</p>
                 </div>

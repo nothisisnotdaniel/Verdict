@@ -50,6 +50,86 @@ public sealed class PeerBookTests : IDisposable
         Assert.Equal(new[] { Ann, Bob }, book.Peers);
     }
 
+    // Job 720 AC-2: a new peer is Unverified; SetVerified sets and clears the flag.
+    [Fact]
+    public void ANewPeerIsUnverifiedAndSetVerifiedSetsAndClearsTheFlag()
+    {
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        book.Add(Bob);
+
+        Assert.False(book.IsVerified(Ann.SigningKey));
+        book.SetVerified(Ann.SigningKey, true);
+        Assert.True(book.IsVerified(Ann.SigningKey));
+        Assert.False(book.IsVerified(Bob.SigningKey));
+        book.SetVerified(Ann.SigningKey, false);
+        Assert.False(book.IsVerified(Ann.SigningKey));
+        Assert.False(book.IsVerified(Own.SigningKey));
+    }
+
+    // Job 720 AC-2: an unknown key (also the own one) is refused and nothing changes.
+    [Fact]
+    public void SetVerifiedRefusesAnUnknownKey()
+    {
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        book.SetVerified(Ann.SigningKey, true);
+
+        IdentityException unknown = Assert.Throws<IdentityException>(
+            () => book.SetVerified(Instances.Bytes(99), true));
+        IdentityException own = Assert.Throws<IdentityException>(() => book.SetVerified(Own.SigningKey, true));
+
+        Assert.Equal("The peer is not known.", unknown.Message);
+        Assert.Equal("The peer is not known.", own.Message);
+        Assert.True(book.IsVerified(Ann.SigningKey));
+        Assert.False(book.IsVerified(Own.SigningKey));
+        Assert.Equal(new[] { Ann }, book.Peers);
+    }
+
+    // Job 720 AC-3: a card with a known peer's name and other keys is added Unverified and clears that name's flags.
+    [Fact]
+    public void AddOfASameNameCardClearsTheFlagOfEveryPeerWithThatName()
+    {
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        book.Add(Bob);
+        PublicIdentity bob2 = new("Bob", Instances.Bytes(41), Instances.Bytes(42));
+        book.Add(bob2);
+        book.SetVerified(Ann.SigningKey, true);
+        book.SetVerified(Bob.SigningKey, true);
+        book.SetVerified(bob2.SigningKey, true);
+        PublicIdentity bob3 = new("Bob", Instances.Bytes(51), Instances.Bytes(52));
+        PublicIdentity bobLower = new("bob", Instances.Bytes(61), Instances.Bytes(62));
+
+        book.Add(bob3);
+        book.Add(bobLower);
+
+        Assert.True(book.IsVerified(Ann.SigningKey));
+        Assert.False(book.IsVerified(Bob.SigningKey));
+        Assert.False(book.IsVerified(bob2.SigningKey));
+        Assert.False(book.IsVerified(bob3.SigningKey));
+        Assert.False(book.IsVerified(bobLower.SigningKey));
+        Assert.Equal(new[] { Ann, Bob, bob2, bob3, bobLower }, book.Peers);
+    }
+
+    // Job 720 AC-3: the existing refusals are unchanged and leave every flag as it was.
+    [Theory]
+    [MemberData(nameof(Refusals))]
+    public void ARefusedAddKeepsEveryFlag(PublicIdentity peer, string message)
+    {
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        book.Add(Bob);
+        book.SetVerified(Ann.SigningKey, true);
+
+        IdentityException error = Assert.Throws<IdentityException>(() => book.Add(peer));
+
+        Assert.Equal(message, error.Message);
+        Assert.True(book.IsVerified(Ann.SigningKey));
+        Assert.False(book.IsVerified(Bob.SigningKey));
+        Assert.Equal(new[] { Ann, Bob }, book.Peers);
+    }
+
     [Fact]
     public void FindReturnsThePeerWithTheSigningKey()
     {
@@ -112,7 +192,7 @@ public sealed class PeerBookTests : IDisposable
     [Theory]
     [InlineData("not json")]
     [InlineData("[]")]
-    [InlineData("{\"version\":2,\"peers\":[]}")]
+    [InlineData("{\"version\":3,\"peers\":[]}")]
     [InlineData("{\"version\":1,\"peers\":[1]}")]
     [InlineData("{\"version\":1,\"peers\":[\"verdict-peer-v1.bad\"]}")]
     public void LoadRefusesAnInvalidFile(string text)

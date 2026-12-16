@@ -9,6 +9,12 @@ internal sealed class PeerView
     public required string Id { get; init; }
 
     public required string Name { get; init; }
+
+    /// <summary>The peer's signing key fingerprint (<see cref="Core.Identity.Fingerprint.Of"/>).</summary>
+    public required string Fingerprint { get; init; }
+
+    /// <summary>True when the user marked the peer Verified (advisory).</summary>
+    public required bool Verified { get; init; }
 }
 
 /// <summary>One option of a shown request. Title, pros and cons are peer text.</summary>
@@ -29,6 +35,9 @@ internal sealed class OptionView
 internal sealed class CommentView
 {
     public required string AuthorName { get; init; }
+
+    /// <summary>True when the author is a peer marked Verified.</summary>
+    public required bool AuthorVerified { get; init; }
 
     public required DateTimeOffset At { get; init; }
 
@@ -59,6 +68,9 @@ internal sealed class ParticipantView
 
     public required bool IsMe { get; init; }
 
+    /// <summary>True when the participant is a peer marked Verified (never this instance).</summary>
+    public required bool Verified { get; init; }
+
     public required DeliveryState Delivery { get; init; }
 
     public required int CommentCount { get; init; }
@@ -79,6 +91,9 @@ internal sealed class RequestView
     public required bool IsMine { get; init; }
 
     public required string AskerName { get; init; }
+
+    /// <summary>True when the asker is a peer marked Verified (never this instance).</summary>
+    public required bool AskerVerified { get; init; }
 
     public required RequestStatus Status { get; init; }
 

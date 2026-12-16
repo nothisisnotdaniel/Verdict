@@ -78,7 +78,7 @@ public sealed class SafeTextTests : IDisposable
         Assert.Equal("<u>pro</u>�", cut.Find("li.option .pros li").TextContent);
         Assert.Equal("<img src=x>�", cut.Find(".comment .text").TextContent);
         Assert.Equal("<b>Eve</b>�", cut.Find(".comment .author").TextContent);
-        Assert.Equal("<b>Eve</b>�", peers.Find("li.peer").TextContent);
+        Assert.Equal("<b>Eve</b>�", peers.Find("li.peer .name").TextContent);
         Assert.Equal("<script>alert(1)</script>�", inbox.Find("button.open").TextContent);
         foreach (string tag in new[] { "script", "b", "i", "u", "img" })
         {
