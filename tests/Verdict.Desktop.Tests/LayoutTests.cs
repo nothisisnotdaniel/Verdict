@@ -359,6 +359,7 @@ public sealed class LayoutTests : IDisposable
         Assert.False(cut.Find("button.send").HasAttribute("disabled"));
         cut.Find("button.send").Click();
 
+        cut.WaitForAssertion(() => Assert.Single(trio.A.Sent), Wait.Limit);
         Assert.Empty(cut.FindAll(".error"));
         RequestView view = Assert.Single(trio.A.Sent);
         Assert.Equal(DecisionRule.ConsultThenOwner, view.Rule);
@@ -417,8 +418,8 @@ public sealed class LayoutTests : IDisposable
 
         cut.Find("button.send").Click();
 
+        cut.WaitForAssertion(() => Assert.Equal(VerdictApp.TooLarge, cut.Find("p.error").TextContent), Wait.Limit);
         IElement error = cut.Find("p.error");
-        Assert.Equal(VerdictApp.TooLarge, error.TextContent);
         Assert.Equal("alert", error.GetAttribute("role"));
         Assert.Equal("Which database?", cut.Find("input.question").GetAttribute("value"));
         Assert.Empty(trio.A.Sent);

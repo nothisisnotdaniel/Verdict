@@ -49,6 +49,7 @@ public sealed class RequestPageTests : IDisposable
         cut.Find("select.outcome").Change(nameof(DeadlineOutcome.Escalate));
         cut.Find("button.send").Click();
 
+        cut.WaitForState(() => sent != null, Wait.Limit);
         Assert.Empty(cut.FindAll(".error"));
         RequestView view = Assert.Single(trio.A.Sent);
         Assert.Equal(view.Key, sent);
@@ -152,6 +153,7 @@ public sealed class RequestPageTests : IDisposable
         atB.Find(".option[data-id=o2] input.option-radio").Change(true);
         atB.Find("input.verdict-reason").Change("Agreed.");
         atB.Find("button.give-verdict").Click();
+        atB.WaitForAssertion(() => Assert.Equal(VerdictApp.VerdictSent, atB.Find("p.blocked").TextContent), Wait.Limit);
         Assert.Empty(atB.FindAll(".verdict-error"));
         await Network.PollAsync(trio.B, trio.A, trio.B, trio.C);
 
@@ -180,6 +182,7 @@ public sealed class RequestPageTests : IDisposable
         Assert.Equal("Send again: Postgres", atB.Find("button.resend-verdict").GetAttribute("aria-label"));
         Assert.True(atB.Find("button.give-verdict").HasAttribute("disabled"));
         atB.Find("button.resend-verdict").Click();
+        atB.WaitForState(() => trio.B.Undelivered == 2, Wait.Limit);
         Assert.Empty(atB.FindAll(".verdict-error"));
         Assert.Equal(2, trio.B.Undelivered);
 

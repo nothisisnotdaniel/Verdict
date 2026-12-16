@@ -59,6 +59,7 @@ public sealed class ProposeDraftGoneTests : IDisposable
         Me(cut, solo.App.OwnId).QuerySelector("input.role-decides")!.Change(true);
         cut.Find("button.send").Click();
 
+        cut.WaitForState(() => sent != null, Wait.Limit);
         Assert.NotNull(sent);
         Assert.NotEqual("unknown", sent);
         RequestView request = solo.App.Find(sent)!;
@@ -97,6 +98,7 @@ public sealed class ProposeDraftGoneTests : IDisposable
         Me(cut, solo.App.OwnId).QuerySelector("input.role-decides")!.Change(true);
         cut.Find("button.send").Click();
 
+        cut.WaitForState(() => sent != null, Wait.Limit);
         Assert.NotNull(sent);
         Assert.NotEqual(key, sent);
         RequestView request = solo.App.Find(sent)!;
@@ -130,6 +132,7 @@ public sealed class ProposeDraftGoneTests : IDisposable
         Me(cut, solo.App.OwnId).QuerySelector("input.role-decides")!.Change(true);
         cut.Find("button.send").Click();
 
+        cut.WaitForState(() => sent != null, Wait.Limit);
         Assert.Equal(key, sent);
         Assert.NotNull(markupAtSent);
         Assert.DoesNotContain("draft-gone", markupAtSent, StringComparison.Ordinal);
