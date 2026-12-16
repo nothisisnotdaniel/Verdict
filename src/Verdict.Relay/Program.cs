@@ -43,6 +43,12 @@ public partial class Program
         builder.Host.UseWindowsService();
 
         builder.Services.Configure<RelayOptions>(builder.Configuration.GetSection(RelayOptions.Section));
+        // A zero or negative limit would refuse every post; the error names the setting and nothing else.
+        builder.Services.AddOptions<RelayOptions>()
+            .Validate(options => options.ClientMaxBytes > 0, nameof(RelayOptions.ClientMaxBytes))
+            .Validate(options => options.UnclaimedMaxBytes > 0, nameof(RelayOptions.UnclaimedMaxBytes))
+            .Validate(options => options.UnclaimedRetentionDays > 0, nameof(RelayOptions.UnclaimedRetentionDays))
+            .ValidateOnStart();
         builder.Services
             .AddOptions<Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions>()
             .Configure<Microsoft.Extensions.Options.IOptions<RelayOptions>>((kestrel, relay) =>
@@ -54,6 +60,7 @@ public partial class Program
         builder.Services.AddSingleton<IMailboxStore, SqliteMailboxStore>();
         builder.Services.AddSingleton<RequestAuthenticator>();
         builder.Services.AddSingleton<ClientRateLimiter>();
+        builder.Services.AddSingleton<ClientShare>();
         builder.Services.AddHostedService<PurgeService>();
         builder.Services.AddHostedService<BackupService>();
 

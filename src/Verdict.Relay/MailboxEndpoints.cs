@@ -40,6 +40,8 @@ internal static class MailboxEndpoints
         HttpContext context,
         IMailboxStore store,
         TimeProvider time,
+        ClientRateLimiter limiter,
+        ClientShare share,
         IOptions<RelayOptions> settings)
     {
         RelayOptions options = settings.Value;
@@ -54,18 +56,31 @@ internal static class MailboxEndpoints
             return Results.Text("too large", statusCode: StatusCodes.Status413PayloadTooLarge);
         }
 
-        if (store.TotalBytes + Math.Max(1, declared ?? 1) > options.MaxTotalBytes)
+        // The checks of docs/relay.md ("Quotas, retention and backup") in their order, from the declared length
+        // before the body is read; TryAdd checks them again under the store lock.
+        long size = Math.Max(1, declared ?? 1);
+        if (store.TotalBytes + size > options.MaxTotalBytes)
         {
             return StoreFull();
+        }
+
+        if (!store.IsClaimed(key) && store.UnclaimedBytes + size > options.UnclaimedMaxBytes)
+        {
+            return StoreFull();
+        }
+
+        string sender = share.SenderOf(limiter.ClientOf(context));
+        if (store.SenderBytes(sender) + size > options.ClientMaxBytes)
+        {
+            return ClientFull();
         }
 
         DateTimeOffset now = time.GetUtcNow();
         DateTimeOffset notBefore = now - options.Retention;
         MailboxUsage usage = store.Usage(key, notBefore);
-        if (usage.Messages >= options.MailboxMaxMessages
-            || usage.Bytes + Math.Max(1, declared ?? 1) > options.MailboxMaxBytes)
+        if (usage.Messages >= options.MailboxMaxMessages || usage.Bytes + size > options.MailboxMaxBytes)
         {
-            return Results.Text("mailbox full", statusCode: StatusCodes.Status429TooManyRequests);
+            return MailboxFull();
         }
 
         IHttpMaxRequestBodySizeFeature? limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
@@ -88,23 +103,22 @@ internal static class MailboxEndpoints
         StoredMessage? stored = store.TryAdd(
             key,
             blob,
+            sender,
             now,
             notBefore,
             options.MailboxMaxMessages,
             options.MailboxMaxBytes,
             options.MaxTotalBytes,
-            out bool storeFull);
-        if (storeFull)
+            options.UnclaimedMaxBytes,
+            options.ClientMaxBytes,
+            out AddRefusal refusal);
+        return refusal switch
         {
-            return StoreFull();
-        }
-
-        if (stored is null)
-        {
-            return Results.Text("mailbox full", statusCode: StatusCodes.Status429TooManyRequests);
-        }
-
-        return Results.Json(new PostResponse(stored.Id), statusCode: StatusCodes.Status201Created);
+            AddRefusal.StoreFull or AddRefusal.UnclaimedFull => StoreFull(),
+            AddRefusal.ClientFull => ClientFull(),
+            AddRefusal.MailboxFull => MailboxFull(),
+            _ => Results.Json(new PostResponse(stored!.Id), statusCode: StatusCodes.Status201Created),
+        };
     }
 
     private static IResult List(
@@ -125,7 +139,9 @@ internal static class MailboxEndpoints
             return Results.Text(Unauthorized, statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        DateTimeOffset notBefore = time.GetUtcNow() - settings.Value.Retention;
+        DateTimeOffset now = time.GetUtcNow();
+        store.Claim(key, now);
+        DateTimeOffset notBefore = now - settings.Value.Retention;
         List<ListedMessage> listed = store.List(key, notBefore, MaxListed)
             .Select(message => new ListedMessage(message.Id, message.ReceivedAt, Convert.ToBase64String(message.Blob)))
             .ToList();
@@ -137,7 +153,8 @@ internal static class MailboxEndpoints
         string id,
         HttpContext context,
         IMailboxStore store,
-        RequestAuthenticator authenticator)
+        RequestAuthenticator authenticator,
+        TimeProvider time)
     {
         if (!MailboxKey.TryParse(key, out byte[] publicKey))
         {
@@ -149,16 +166,30 @@ internal static class MailboxEndpoints
             return Results.Text(Unauthorized, statusCode: StatusCodes.Status401Unauthorized);
         }
 
+        store.Claim(key, time.GetUtcNow());
+
         // The id is not format-checked: it is only a bound SQL parameter, and an unknown one is a 404.
         return store.Delete(key, id)
             ? Results.NoContent()
             : Results.Text("not found", statusCode: StatusCodes.Status404NotFound);
     }
 
-    /// <summary>The relay holds <c>MaxTotalBytes</c>: 507, which a client retries later like any 5xx.</summary>
+    /// <summary>The relay holds <c>MaxTotalBytes</c>, or the unclaimed mailboxes hold <c>UnclaimedMaxBytes</c>: 507,
+    /// which a client retries later like any 5xx.</summary>
     private static IResult StoreFull()
     {
         return Results.Text("relay full", statusCode: StatusCodes.Status507InsufficientStorage);
+    }
+
+    /// <summary>The client's messages hold <c>ClientMaxBytes</c>.</summary>
+    private static IResult ClientFull()
+    {
+        return Results.Text("client full", statusCode: StatusCodes.Status429TooManyRequests);
+    }
+
+    private static IResult MailboxFull()
+    {
+        return Results.Text("mailbox full", statusCode: StatusCodes.Status429TooManyRequests);
     }
 
     /// <summary>Reads the body up to <paramref name="max"/> bytes; null when it is longer.</summary>

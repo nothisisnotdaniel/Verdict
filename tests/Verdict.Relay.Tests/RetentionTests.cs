@@ -72,9 +72,12 @@ public sealed class RetentionTests
         Assert.NotNull(host.Store.TryAdd(
             Relays.Ann.Mailbox,
             blob,
+            null,
             receivedAt,
             DateTimeOffset.MinValue,
             int.MaxValue,
+            long.MaxValue,
+            long.MaxValue,
             long.MaxValue,
             long.MaxValue,
             out _));

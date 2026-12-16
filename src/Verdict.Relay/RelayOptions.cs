@@ -19,6 +19,17 @@ internal sealed class RelayOptions
     /// <summary>Bytes all mailboxes together may hold on disk (expired messages count until the purge).</summary>
     public long MaxTotalBytes { get; set; } = 1024L * 1024 * 1024;
 
+    /// <summary>Bytes the messages of one client (an IPv4 address or an IPv6 /64) may hold, expired or not, until the
+    /// purge.</summary>
+    public long ClientMaxBytes { get; set; } = 64L * 1024 * 1024;
+
+    /// <summary>Bytes all unclaimed mailboxes together may hold (a mailbox is claimed by its first signed
+    /// request).</summary>
+    public long UnclaimedMaxBytes { get; set; } = 256L * 1024 * 1024;
+
+    /// <summary>Days the messages of an unclaimed mailbox are kept before the purge deletes them.</summary>
+    public int UnclaimedRetentionDays { get; set; } = 7;
+
     public int RequestsPerMinute { get; set; } = 120;
 
     /// <summary>Use the last <c>X-Forwarded-For</c> address, and only for connections from loopback.</summary>
@@ -30,6 +41,8 @@ internal sealed class RelayOptions
     public int BackupsKept { get; set; } = 7;
 
     public TimeSpan Retention => TimeSpan.FromDays(RetentionDays);
+
+    public TimeSpan UnclaimedRetention => TimeSpan.FromDays(UnclaimedRetentionDays);
 
     public string ResolvedDataFolder()
     {
