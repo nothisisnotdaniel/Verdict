@@ -161,7 +161,8 @@ Before sending, on every attempt:
 
 1. A request id outside `[A-Za-z0-9._:-]{1,100}`: `Failed` "The request id cannot be used as a webhook delivery id.".
 2. The secret file is opened once (on macOS and Linux with `O_NONBLOCK`, so a FIFO or device cannot hold the open);
-   its kind, mode and size are checked on that handle, never by path first. Missing, unreadable or not a regular file
+   its kind, mode and size are checked on that handle, never by path first. A symbolic link at the path is followed
+   (the path is the user's own config); the checks apply to the file it leads to. Missing, unreadable or not a regular file
    (a folder, FIFO or device) or invalid UTF-8: `RetryLater` "The webhook secret file cannot be read.". On macOS
    and Linux, read or write access for group or others: `RetryLater` "The webhook secret file can be read by other
    users.". Over 4 KB, or trimmed text under 32 characters: `RetryLater` "The webhook secret is too short or too

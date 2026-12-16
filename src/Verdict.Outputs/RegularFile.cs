@@ -7,7 +7,8 @@ namespace Verdict.Outputs;
 /// <summary>
 /// Opens a path for reading only when it is a regular file. macOS and Linux: <c>open</c> with
 /// <c>O_NONBLOCK | O_NOCTTY | O_CLOEXEC</c>, so a FIFO or a device at the path cannot block the open, then
-/// <c>fstat</c> on that handle, which must name a regular file. .NET has neither the open flag nor the file type,
+/// <c>fstat</c> on that handle, which must name a regular file. A symbolic link is followed (no <c>O_NOFOLLOW</c>):
+/// the checks apply to the file it leads to. .NET has neither the open flag nor the file type,
 /// so this calls the C library directly. Windows: <see cref="File.OpenHandle"/> (it has no FIFOs in folders).
 /// </summary>
 internal static partial class RegularFile
