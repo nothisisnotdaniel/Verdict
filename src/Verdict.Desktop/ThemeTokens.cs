@@ -537,6 +537,7 @@ internal static class ThemeTokens
         pairs.Add(new ContrastPair("--error-fg", "--bg-surface", 4.5));
         pairs.Add(new ContrastPair("--verified-fg", "--bg-surface", 4.5));
         pairs.Add(new ContrastPair("--text-on-accent", "--accent-primary", 4.5));
+        pairs.Add(new ContrastPair("--text-on-accent", "--accent-primary-hover", 4.5));
         pairs.Add(new ContrastPair("--accent-primary", "--bg-surface", 4.5));
         pairs.Add(new ContrastPair("--border-focus", "--bg-surface", 3.0));
         pairs.Add(new ContrastPair("--border-strong", "--bg-input", 3.0));
