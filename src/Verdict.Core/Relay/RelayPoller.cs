@@ -40,6 +40,11 @@ public sealed class RelayPoller
 
     public TimeSpan Interval => interval;
 
+    /// <summary>Raised once at the end of every finished poll (never for a cancelled one): true when the poll reached
+    /// the relay (its fetch succeeded or at least one outbox item was delivered), false otherwise. Raised on the
+    /// polling thread.</summary>
+    public event Action<bool>? PollFinished;
+
     /// <summary>Polls finished so far, failed or not.</summary>
     public int CompletedPolls => Volatile.Read(ref completedPolls);
 
@@ -69,9 +74,11 @@ public sealed class RelayPoller
     public async Task PollOnceAsync(CancellationToken cancel)
     {
         bool failed = false;
+        bool reached = false;
         try
         {
             IReadOnlyList<RelayMessage> messages = await client.FetchAsync(cancel);
+            reached = true;
             foreach (RelayMessage message in messages)
             {
                 if (!await AcceptedAsync(message, cancel))
@@ -96,7 +103,7 @@ public sealed class RelayPoller
 
         try
         {
-            await outbox.SendDueAsync(cancel);
+            await outbox.SendDueAsync(() => reached = true, cancel);
         }
         catch (Exception error) when (error is not OperationCanceledException || !cancel.IsCancellationRequested)
         {
@@ -109,6 +116,7 @@ public sealed class RelayPoller
         }
 
         Interlocked.Increment(ref completedPolls);
+        PollFinished?.Invoke(reached);
     }
 
     private async Task<bool> AcceptedAsync(RelayMessage message, CancellationToken cancel)

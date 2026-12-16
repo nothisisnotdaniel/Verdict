@@ -33,3 +33,16 @@ fieldset { border: 1px solid #e5e5ea; border-radius: 6px; margin: 12px 0; paddin
 .error { color: #b3261e; }
 .blocked, .note, .hint, .from-context { color: #6e6e73; }
 .card { font-family: ui-monospace, monospace; }
+.nav-footer { margin-top: auto; padding-top: 8px; border-top: 1px solid #e0e0e5; }
+.relay-status { display: block; min-width: 0; font-size: 11px; }
+button.relay-status { width: 100%; padding: 4px 0; border: none; background: none; text-align: left; cursor: pointer; font: inherit; font-size: 11px; color: inherit; }
+button.relay-status:hover .relay-label { text-decoration: underline; }
+.relay-status-line { display: flex; align-items: center; gap: 5px; font-weight: 500; white-space: nowrap; overflow: hidden; }
+.relay-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.relay-sub-line { margin-left: 12px; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.relay-inline-status { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 12px; color: #4b5563; }
+.conn-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.conn-dot-connected { background-color: #065f46; }
+.conn-dot-offline { background-color: #b91c1c; }
+.conn-dot-missing { background-color: #92400e; }
+.conn-dot-checking { background-color: #9ca3af; }

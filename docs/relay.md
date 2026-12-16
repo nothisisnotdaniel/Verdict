@@ -267,6 +267,10 @@ and `Microsoft.Extensions.Hosting.WindowsServices` (10.0.3, the installed runtim
 - `RelayPoller`: polls at its interval (default 60 s), hands each message to `IRelayInbox`, deletes it only after
   the inbox accepted it (a refusing or throwing inbox leaves it on the relay), then sends due outbox items. A
   failed poll is counted (`FailedPolls`) and the next one runs as planned; cancellation stops `RunAsync`.
+  `PollFinished` (`Action<bool>`, job 721) is raised once at the end of every finished poll, on the polling thread:
+  true when the poll reached the relay (the fetch succeeded, or at least one outbox item came back `Delivered`),
+  false otherwise (for example the fetch failed with a connection error or a 5xx and nothing was delivered). A
+  cancelled poll raises nothing. The desktop shows it as the relay state ([desktop.md](desktop.md)).
 - `IRelaySigner` gives the instance's Ed25519 public key and signs; #2 supplies the real key (tests use a
   BouncyCastle test signer).
 

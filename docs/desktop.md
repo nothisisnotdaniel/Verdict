@@ -148,9 +148,39 @@ visible label have an `aria-label` ("Option 2 title", "Decides: <name>", ...).
   a day before the deadline (or halfway there, if sooner)." A refusal shows next to Send and the form stays filled in.
 - **Peers**: the own card with a Copy button (`verdict.js` writes the clipboard; the only script besides Blazor's),
   a box to paste a peer's card, and the peer list.
-- **Settings**: name, relay URL, the refused-message count and last reason, the refused pushed questions
+- **Sidebar footer**: the relay state below the navigation (see "Relay state").
+- **Settings**: name, relay URL with the one-line relay state below it (see "Relay state"), the refused-message count and last reason, the refused pushed questions
   (count since start and last fixed reason), and "Updates": on/off, channel, interval, its own Save, the version and
   the last update outcome ([update.md](update.md)).
+
+## Relay state
+
+`VerdictApp.RelayState` (job 721) says whether the app reaches its relay; `RelayHost` is the `Uri.Host` of the relay
+URL and `LastContact` the clock's time at the end of the last poll that reached the relay (in memory only, never
+saved; a restart starts without one). The state comes from `RelayPoller.PollFinished` ([relay.md](relay.md)), for
+the background loop and `PollOnceAsync` alike; a poll of a poller for an earlier URL is ignored. Retrying is
+unchanged: the next poll runs at its interval and outbox items keep their retry times.
+
+| State | When | Sidebar (label / sub-line) | Settings line |
+|-------|------|----------------------------|---------------|
+| `NotSet` | no relay URL | "No relay — set one in Settings" (a button that opens Settings) | "No relay — enter a URL above" |
+| `Checking` | a URL, no finished poll since start or since the URL changed | "Connecting to relay…" / host | "Connecting to relay… · host" |
+| `Connected` | the last poll reached the relay (fetch succeeded, or a post was delivered) | "Relay connected" / host | "Relay connected · host" |
+| `Offline` | the last poll did not reach the relay | "Relay offline · retrying" / last contact | "Relay offline · retrying (last contact)" |
+
+The last contact reads "Last contact N min ago" with N the whole minutes from `LastContact` to the clock's now,
+rounded down; under one minute "Last contact just now"; without a contact since start (or since the URL changed)
+"No contact since start". It is computed on each render, so it moves on every `Changed` (at least every poll), not
+on a timer of its own.
+
+Saving another relay URL sets `Checking` and clears `LastContact`; saving a blank URL gives `NotSet`; the same URL
+again keeps the state. Every change raises `Changed`, so the sidebar and Settings render it without a reload.
+
+Only the fixed texts above and the host of the own relay URL (through `SafeText.OneLine`, Razor-encoded) are shown,
+never an exception, a status code, a relay answer or peer text. The coloured dot (`RelayStatus.razor`, colours of
+the mockup: green, red, amber; grey while connecting) is `aria-hidden="true"`; the text alone carries the state. The
+sidebar block has no `role="status"` so screen readers are not interrupted on every poll; the Settings line has
+`role="status"`.
 
 ## Peer text
 
@@ -166,6 +196,8 @@ the rest, so markup shows as literal text. One-line fields are cut with an ellip
 
 `tests/Verdict.Desktop.Tests/` (bUnit 2.13.3, with `Microsoft.Extensions.Validation` 10.0.16 pinned for
 GHSA-rqwp-67g9-2w53): `Network` runs one real relay in `WebApplicationFactory` with the fake clock and opens
-instances on their own folders; tests call `PollOnceAsync` per instance, never the background loop, and post forged
-blobs straight to the relay. Page tests render one bUnit context per instance; every `WaitForAssertion` takes
+instances on their own folders; tests call `PollOnceAsync` per instance (only a few tests of the loops themselves call `Start`), and post forged
+blobs straight to the relay. `Open(.., relaySwitch:)` puts a `RelaySwitch` (a `DelegatingHandler`) between an
+instance and the relay: `Down` makes every request fail with a connection error, `GetsOnly` limits that to the
+fetch. `Solo`'s `CountingHandler` answers 500, with an optional `Body`. Page tests render one bUnit context per instance; every `WaitForAssertion` takes
 `Wait.Limit` (10 s). The fixed random and nonce sources and the temp folder are linked from `Verdict.Core.Tests`.
