@@ -40,7 +40,7 @@ public sealed class ProposeInputTests : IDisposable
         IElement preview = cut.FindAll("div.preview-option")[0];
         Assert.Contains("Vim", preview.QuerySelector("span.preview-title")!.TextContent, StringComparison.Ordinal);
         Assert.Equal("+ Fast", preview.QuerySelector("p.preview-pro")!.TextContent);
-        Assert.Equal("Steep", preview.QuerySelector("p.preview-con")!.TextContent.TrimStart('−', '-', ' '));
+        Assert.Equal("\u2212 Steep", preview.QuerySelector("p.preview-con")!.TextContent);
     }
 
     // AC-2: context is not in the preview; its value survives a re-render caused by another input.
@@ -52,8 +52,7 @@ public sealed class ProposeInputTests : IDisposable
         cut.Find("textarea.context").Input("Because of reasons");
         cut.Find("input.question").Input("Which editor?");
 
-        Assert.Equal("Because of reasons", cut.Find("textarea.context").GetAttribute("value")
-            ?? cut.Find("textarea.context").TextContent);
+        Assert.Equal("Because of reasons", cut.Find("textarea.context").GetAttribute("value"));
     }
 
     // AC-3 and AC-4: Send follows input events alone, enabled when valid and disabled again when the question clears.
