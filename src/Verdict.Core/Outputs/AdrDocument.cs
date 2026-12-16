@@ -97,7 +97,7 @@ public static partial class AdrDocument
 
     /// <summary>
     /// Text for one line: CR, LF, CRLF and the Unicode line and paragraph separators become a space, other control
-    /// characters are removed.
+    /// characters and Unicode format characters are removed.
     /// </summary>
     public static string SingleLine(string text)
     {
@@ -115,7 +115,7 @@ public static partial class AdrDocument
             {
                 clean.Append(' ');
             }
-            else if (!char.IsControl(c))
+            else if (!Removed(c))
             {
                 clean.Append(c);
             }
@@ -125,7 +125,8 @@ public static partial class AdrDocument
     }
 
     /// <summary>
-    /// Text over several lines: CRLF, CR and the Unicode separators become LF; other control characters are removed.
+    /// Text over several lines: CRLF, CR and the Unicode separators become LF; other control characters and Unicode
+    /// format characters are removed.
     /// </summary>
     public static string MultiLine(string text)
     {
@@ -143,7 +144,7 @@ public static partial class AdrDocument
             {
                 clean.Append('\n');
             }
-            else if (!char.IsControl(c))
+            else if (!Removed(c))
             {
                 clean.Append(c);
             }
@@ -241,6 +242,13 @@ public static partial class AdrDocument
         }
 
         return null;
+    }
+
+    /// <summary>Control characters and Unicode format characters (bidi overrides, zero-width marks, BOM), which
+    /// could make the shown text differ from the stored one.</summary>
+    private static bool Removed(char c)
+    {
+        return char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format;
     }
 
     private static string Participants(IEnumerable<ParticipantId> participants)

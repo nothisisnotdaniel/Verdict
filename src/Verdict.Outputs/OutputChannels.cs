@@ -26,6 +26,11 @@ public static class OutputChannels
 /// <summary>Reads the user's output config file.</summary>
 public static class OutputConfigFile
 {
+    public const string TooLarge = "The output config file is larger than 1 MB.";
+
+    /// <summary>The largest config file read.</summary>
+    public const long MaxBytes = 1024 * 1024;
+
     /// <summary>The parsed file; a missing file gives no channels. A bad file throws
     /// <see cref="OutputConfigException"/>.</summary>
     public static OutputConfig Load(string path)
@@ -34,6 +39,11 @@ public static class OutputConfigFile
         if (!File.Exists(path))
         {
             return OutputConfig.Empty;
+        }
+
+        if (new FileInfo(path).Length > MaxBytes)
+        {
+            throw new OutputConfigException(TooLarge);
         }
 
         return OutputConfig.Parse(File.ReadAllText(path));

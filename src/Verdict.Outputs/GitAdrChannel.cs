@@ -17,10 +17,14 @@ public sealed class GitAdrChannel : IOutputChannel
     public const string NotAWorkTree = "The ADR repository folder is not a git work tree.";
     public const string WrongBranch = "The ADR repository is not on the configured branch.";
     public const string FolderOutside = "The ADR folder is outside the repository.";
+    public const string FolderLinked = "The ADR folder or a folder above it in the repository is a symbolic link.";
     public const string FileNotWritten = "The ADR file could not be written.";
 
-    /// <summary>The leading lines of an ADR read to find its <c>verdict-request</c> id.</summary>
-    private const int FrontMatterLines = 40;
+    /// <summary>The leading bytes of an ADR read to find its <c>verdict-request</c> id.</summary>
+    private const int FrontMatterBytes = 8192;
+
+    /// <summary>A larger file in the ADR folder is not read (and so never taken as a request's ADR).</summary>
+    private const long MaxAdrBytes = 1024 * 1024;
 
     private readonly AdrGitChannelConfig config;
     private readonly TimeProvider time;
@@ -87,6 +91,11 @@ public sealed class GitAdrChannel : IOutputChannel
             return PublishResult.RetryLater(FolderOutside);
         }
 
+        if (HasLinkBelow(repository, folder))
+        {
+            return PublishResult.RetryLater(FolderLinked);
+        }
+
         string? file;
         try
         {
@@ -124,13 +133,62 @@ public sealed class GitAdrChannel : IOutputChannel
             || path.StartsWith(prefix, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// True when the folder, or a folder between it and the repository, is a symbolic link (or junction): the files
+    /// of the folder come from the repository, which others commit to, and a link could lead the ADR outside it.
+    /// </summary>
+    private static bool HasLinkBelow(string repository, string folder)
+    {
+        string relative = Path.GetRelativePath(repository, folder);
+        if (relative == ".")
+        {
+            return false;
+        }
+
+        string current = repository;
+        foreach (string part in relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, part);
+            FileSystemInfo entry = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+            if (entry.LinkTarget is not null)
+            {
+                return true;
+            }
+
+            if (!entry.Exists)
+            {
+                return false;
+            }
+
+            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The request's ADR: a regular <c>NNNN-*.md</c> file (no link, at most 1 MB) whose front matter, in its first
+    /// 8 KB, names the request. Every other entry is skipped unread.
+    /// </summary>
     private static string? FindExisting(string folder, string requestId)
     {
         IEnumerable<string> files = Directory.EnumerateFiles(folder, "*.md")
+            .Where(path => AdrDocument.NumberOf(Path.GetFileName(path)) is not null)
             .Order(StringComparer.Ordinal);
         foreach (string path in files)
         {
-            string? id = AdrDocument.RequestIdOf(File.ReadLines(path).Take(FrontMatterLines));
+            FileInfo info = new(path);
+            if (info.LinkTarget is not null
+                || info.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                || info.Length > MaxAdrBytes)
+            {
+                continue;
+            }
+
+            string? id = AdrDocument.RequestIdOf(ReadHead(path));
             if (string.Equals(id, requestId, StringComparison.Ordinal))
             {
                 return path;
@@ -138,6 +196,26 @@ public sealed class GitAdrChannel : IOutputChannel
         }
 
         return null;
+    }
+
+    /// <summary>The lines of the first <see cref="FrontMatterBytes"/> bytes of the file.</summary>
+    private static string[] ReadHead(string path)
+    {
+        byte[] buffer = new byte[FrontMatterBytes];
+        int read = 0;
+        using (FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            int count;
+            while (read < buffer.Length && (count = stream.Read(buffer, read, buffer.Length - read)) > 0)
+            {
+                read += count;
+            }
+        }
+
+        return System.Text.Encoding.UTF8.GetString(buffer, 0, read)
+            .Split('\n')
+            .Select(line => line.TrimEnd('\r'))
+            .ToArray();
     }
 
     private static async Task WriteNewAsync(string file, string text, CancellationToken cancel)

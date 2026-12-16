@@ -94,6 +94,17 @@ public sealed class OutputConfigTests : IDisposable
     }
 
     [Fact]
+    public void LoadRefusesAFileOverOneMegabyte()
+    {
+        string file = Path.Combine(temp.FullName, "outputs.json");
+        File.WriteAllText(file, "{\"channels\":[]}" + new string(' ', 1024 * 1024));
+
+        OutputConfigException error = Assert.Throws<OutputConfigException>(() => OutputConfigFile.Load(file));
+
+        Assert.Equal(OutputConfigFile.TooLarge, error.Message);
+    }
+
+    [Fact]
     public void LoadReadsTheFileAndCreateBuildsItsChannels()
     {
         string file = Path.Combine(temp.FullName, "outputs.json");

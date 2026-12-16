@@ -36,7 +36,7 @@ public sealed class JsonOutputStoreTests : IDisposable
         Assert.Equal(AdrDocument.Render(record, 1), AdrDocument.Render(item.Record, 1));
         Assert.Equal(record.Asker, item.Record.Asker);
         Assert.Equal(record.Recommendation, item.Record.Recommendation);
-        Assert.False(File.Exists(file + ".tmp"));
+        Assert.Equal(["outputs-queue.json"], Directory.GetFiles(Path.GetDirectoryName(file)!).Select(Path.GetFileName));
     }
 
     [Fact]

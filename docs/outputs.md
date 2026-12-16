@@ -23,12 +23,13 @@ and webhook channels follow with #8.
   - `Failures` lists the items whose last attempt failed (pending a retry or failed for good), with attempts and last
     error, until they are published.
 - Stores: `InMemoryOutputStore` (tests) and `JsonOutputStore(path)`: one JSON file with every item and its record,
-  rewritten on each change through a temp file (`<path>.tmp`) renamed over it, so a restart keeps pending items. An
+  rewritten on each change through a new temp file (`<path>.<random>.tmp`, created, never reused) renamed over it, so a restart keeps pending items. An
   unreadable file throws `InvalidDataException` "The output queue file cannot be read.".
 
 ## Config file
 
-`OutputConfigFile.Load(path)` reads it; a missing file means no channels. `OutputConfig.Parse(json)`:
+`OutputConfigFile.Load(path)` reads it; a missing file means no channels, and a file over 1 MB is refused ("The output
+config file is larger than 1 MB."). `OutputConfig.Parse(json)`:
 
 ```json
 {
@@ -90,9 +91,14 @@ Rule: <single owner | all agree | majority | consult, then owner>.
 ```
 
 Peer text is cleaned where it is written: in single-line fields (question, titles, pros, cons, reasons, participant
-ids) CR, LF, CRLF and U+2028/U+2029 become a space and every other control character is removed, so peer text cannot
-start a heading, list item or front-matter key. The context keeps its line breaks (all turned into LF) and loses the
-other control characters.
+ids) CR, LF, CRLF and U+2028/U+2029 become a space, and every other control character and every Unicode format
+character (bidi overrides, zero-width marks, BOM) is removed, so peer text cannot start a heading, list item or
+front-matter key, nor show different text than it holds. The context keeps its line breaks (all turned into LF) and
+loses the same characters.
+
+Beyond that, ADRs hold the peers' Markdown **unescaped**: HTML, links and emphasis in the question, titles, pros, cons,
+reasons and context reach whatever renders the ADR (GitHub sanitises it; another renderer may not). Front-matter
+values are written unquoted; the request id is limited to a safe set, participant ids are not.
 
 ## File name and number
 
@@ -109,9 +115,14 @@ repository.
 2. The repository folder must exist ("The ADR repository folder does not exist.") and be a git work tree itself
    ("The ADR repository folder is not a git work tree."; git does not look above it). With `branch` set, HEAD must be
    on it ("The ADR repository is not on the configured branch."). Each is `RetryLater`.
-3. The folder is created. A `.md` file whose front matter has `verdict-request: <id>` is the request's ADR and keeps
-   its number; otherwise a new file is written (never overwriting one).
-4. When that file is already in HEAD, the result is `Published` with no commit (even if it was edited since). Otherwise
+3. The folder, and every folder between it and the repository, must not be a symbolic link or junction ("The ADR
+   folder or a folder above it in the repository is a symbolic link.", `RetryLater`): the repository's content comes
+   from others, and a link could lead the ADR outside it. Then the folder is created.
+4. The request's ADR is a regular `NNNN-*.md` file (not a link, at most 1 MB) whose front matter, in its first 8 KB,
+   has `verdict-request: <id>`; it keeps its number. Any other entry is skipped unread. Such a file is trusted: anyone
+   who can commit to the repository can plant one and the request then counts as published. Otherwise a new file is
+   written (never overwriting one, never through a link at its name).
+5. When that file is already in HEAD, the result is `Published` with no commit (even if it was edited since). Otherwise
    `git add -- <file>` and `git commit --only --file=- -- <file>`: one commit with only that file (other staged and
    unstaged changes stay as they were), message `ADR NNNN: <question>` on stdin, author and committer dates from the
    `TimeProvider`. A failing git command is `RetryLater` "A git command failed."; the file stays, so the retry commits

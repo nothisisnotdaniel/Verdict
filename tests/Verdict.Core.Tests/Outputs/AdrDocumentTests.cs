@@ -122,6 +122,23 @@ public sealed class AdrDocumentTests
         Assert.Contains("\n\nLine one\nLinetwo\nLine three\nLine four\n\n", text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void FormatCharactersAreRemovedFromEveryField()
+    {
+        DecisionRecord record = Records.With(
+            question: "Use \u202Eesab\u202C\u200B?",
+            context: "a\u2066b\u2069\uFEFF\nc",
+            titleB: "B\u200F",
+            reason: "r\u200Dr");
+
+        string text = AdrDocument.Render(record, 1);
+
+        Assert.Contains("# Use esab?\n", text, StringComparison.Ordinal);
+        Assert.Contains("\nab\nc\n", text, StringComparison.Ordinal);
+        Assert.Contains("because rr\n", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(text, c => char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
+    }
+
     [Theory]
     [InlineData("Which database?", "which-database")]
     [InlineData("  --Use PostgreSQL 16 (or 17)!!  ", "use-postgresql-16-or-17")]

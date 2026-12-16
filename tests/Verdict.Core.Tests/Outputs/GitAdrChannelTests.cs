@@ -191,6 +191,55 @@ public sealed class GitAdrChannelTests
         Assert.False(Directory.Exists(Path.Combine(repo.Root, "outside")));
     }
 
+    [UnixTheory]
+    [InlineData("docs/adr")]
+    [InlineData("docs")]
+    public async Task SymlinkedAdrFolderRetriesLaterAndWritesNothingOutside(string linked)
+    {
+        using GitRepo repo = new();
+        string outside = Path.Combine(repo.Root, "outside");
+        Directory.CreateDirectory(Path.Combine(outside, "adr"));
+        string link = Path.Combine(repo.Path, linked);
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        Directory.CreateSymbolicLink(link, linked == "docs" ? outside : Path.Combine(outside, "adr"));
+
+        PublishResult result = await repo.Channel().PublishAsync(Records.Decided(), CancellationToken.None);
+
+        Assert.Equal(PublishOutcome.RetryLater, result.Outcome);
+        Assert.Equal(GitAdrChannel.FolderLinked, result.Error);
+        Assert.Empty(Directory.GetFiles(outside, "*", SearchOption.AllDirectories));
+        Assert.Empty(repo.Subjects());
+    }
+
+    [UnixFact]
+    public async Task SymlinkedAdrFileIsNotRead()
+    {
+        using GitRepo repo = new();
+        Directory.CreateDirectory(Path.Combine(repo.Path, "docs", "adr"));
+        File.CreateSymbolicLink(repo.Adr("0001-zero.md"), "/dev/zero");
+
+        PublishResult result = await repo.Channel().PublishAsync(Records.Decided(), CancellationToken.None);
+
+        Assert.Equal(PublishOutcome.Published, result.Outcome);
+        Assert.Equal(["0001-zero.md", "0002-which-database.md"], repo.AdrFiles());
+        Assert.Equal(["docs/adr/0002-which-database.md"], repo.FilesOfLastCommit());
+    }
+
+    [UnixFact]
+    public async Task OversizedOrUnnumberedFilesAreNotTakenAsTheRequestsAdr()
+    {
+        using GitRepo repo = new();
+        Directory.CreateDirectory(Path.Combine(repo.Path, "docs", "adr"));
+        string frontMatter = AdrDocument.Render(Records.Decided(), 1);
+        File.WriteAllText(repo.Adr("0001-huge.md"), frontMatter + new string('x', 2 * 1024 * 1024));
+        File.WriteAllText(repo.Adr("planted.md"), frontMatter);
+
+        PublishResult result = await repo.Channel().PublishAsync(Records.Decided(), CancellationToken.None);
+
+        Assert.Equal(PublishOutcome.Published, result.Outcome);
+        Assert.Equal(["docs/adr/0002-which-database.md"], repo.FilesOfLastCommit());
+    }
+
     [Fact]
     public void ErrorTextsAreDistinct()
     {
@@ -198,6 +247,7 @@ public sealed class GitAdrChannelTests
         [
             GitAdrChannel.RepositoryMissing, GitAdrChannel.NotAWorkTree, GitAdrChannel.WrongBranch,
             GitAdrChannel.BadRequestId, GitAdrChannel.FolderOutside, GitAdrChannel.FileNotWritten,
+            GitAdrChannel.FolderLinked,
             "A git command failed.",
         ];
 

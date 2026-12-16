@@ -7,7 +7,7 @@ namespace Verdict.Outputs;
 
 /// <summary>
 /// An output store in one JSON file, so pending items (with their records) survive a restart. Every change rewrites
-/// the file: written to a temp file next to it, then renamed over it.
+/// the file: written to a new temp file with a random name next to it, then renamed over it.
 /// </summary>
 public sealed class JsonOutputStore : IOutputStore
 {
@@ -105,8 +105,13 @@ public sealed class JsonOutputStore : IOutputStore
             Directory.CreateDirectory(folder);
         }
 
-        string temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(stored, Options));
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        FileStreamOptions create = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        using (StreamWriter writer = new(temp, new System.Text.UTF8Encoding(false), create))
+        {
+            writer.Write(JsonSerializer.Serialize(stored, Options));
+        }
+
         File.Move(temp, path, overwrite: true);
     }
 
