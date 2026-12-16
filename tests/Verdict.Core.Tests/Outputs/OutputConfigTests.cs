@@ -112,9 +112,7 @@ public sealed class OutputConfigTests : IDisposable
         File.WriteAllText(file, $$"""{"channels":[{"type":"adr-git","name":"adr","repository":{{repository}}}]}""");
 
         OutputConfig config = OutputConfigFile.Load(file);
-        using HttpClient http = new();
-        IReadOnlyList<IOutputChannel> channels = OutputChannels.Create(
-            config, new FakeTimeProvider(Requests.Start), http);
+        IReadOnlyList<IOutputChannel> channels = OutputChannels.Create(config, new FakeTimeProvider(Requests.Start));
 
         IOutputChannel channel = Assert.Single(channels);
         Assert.IsType<GitAdrChannel>(channel);
@@ -240,10 +238,9 @@ public sealed class OutputConfigTests : IDisposable
                "secretFile":{{Quote(Path.Combine(temp.FullName, "s"))}}}
             ]}
             """;
-        using HttpClient http = new();
 
         IReadOnlyList<IOutputChannel> channels = OutputChannels.Create(
-            OutputConfig.Parse(json), new FakeTimeProvider(Requests.Start), http);
+            OutputConfig.Parse(json), new FakeTimeProvider(Requests.Start));
 
         Assert.Collection(
             channels,
