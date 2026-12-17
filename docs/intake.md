@@ -76,6 +76,25 @@ taken. Refusals raise `IntakeRefusedCount` (since start) and set `LastIntakeRefu
 both. `Start` runs the intake loop at once and then every `VerdictAppOptions.IntakeInterval` (5 s) on the clock,
 with or without a relay URL.
 
+One call runs in four steps, so the pages and actions never wait for the folder (job 753):
+
+1. `IntakeFolder.Scan()` lists, reads and checks the files, outside the app lock.
+2. Inside the app lock: the scan's refusals are counted and, when files were taken, their drafts are built (in the
+   scan's ordinal file-name order) and saved in one `Commit`. When the save fails, the call returns 0 and the taken
+   files stay for the next scan; the refusals stay counted.
+3. After a successful save the taken files are deleted, outside the app lock.
+4. Only when a delete failed, the app lock is taken once more to count it ("The pushed file could not be deleted.").
+
+Two locks are involved. The **intake lock** (private to `VerdictApp`) is held over steps 1 to 4, so two
+`TakeIntake()` calls never overlap and one file never becomes two drafts. The **app lock** is taken only in steps 2
+and 4. The order is always intake lock, then app lock; no code takes the intake lock while it holds the app lock.
+`Changed` is raised once, after both are released, by a call that took a file or counted a refusal.
+
+`VerdictAppOptions.Intake` lets a test pass its own `IntakeFolder` (null: one on the data folder). `IntakeFolder`
+has two internal test hooks, `BeforeRead` and `BeforeDelete` (`Action<string>?`, given the file name only, null in
+production): the first is called before a scan reads a file, the second before `Delete` deletes one, also for the
+delete of a file whose content the scan refuses. Tests use them to hold a scan or a delete (`IntakeLockTests`).
+
 The Drafts page lists drafts; Open fills the Propose form (`ProposeDraft.From`, texts cleaned with `SafeText`), and Send
 with `ProposeDraft.DraftKey` opens that draft in place (same id and source) instead of creating a request; Discard
 (`DiscardDraft`) removes it. When the Propose page is opened for a draft that has since been sent or discarded, or
