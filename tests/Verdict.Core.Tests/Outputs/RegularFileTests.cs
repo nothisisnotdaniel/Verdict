@@ -1,7 +1,6 @@
 using System.Net.Sockets;
 using Microsoft.Win32.SafeHandles;
 using Verdict.Core.Tests.Identity;
-using Verdict.Core.Tests.Relay;
 using Verdict.Outputs;
 using Verdict.Tests.Shared;
 

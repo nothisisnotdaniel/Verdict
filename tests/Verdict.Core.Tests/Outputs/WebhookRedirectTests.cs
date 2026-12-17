@@ -1,7 +1,6 @@
 using System.Net;
 using System.Reflection;
 using Verdict.Core.Outputs;
-using Verdict.Core.Tests.Relay;
 using Verdict.Outputs;
 using Verdict.Tests.Shared;
 
