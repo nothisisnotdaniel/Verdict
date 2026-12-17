@@ -365,10 +365,12 @@ internal sealed partial class VerdictApp
             bool lookalike = string.Equals(SafeText.OneLine(settings.Name), shown, StringComparison.Ordinal)
                 || current.Peers.Any(
                     other => string.Equals(SafeText.OneLine(other.Name), shown, StringComparison.Ordinal));
-            // Refuses the own keys and a known signing or sealing key with another partner key.
+            // Mirrors the lookalike rule of PeerBook.Add (exact name, ordinal), which clears the Verified flag of
+            // such a peer: when that rule changes, this check changes with it.
             bool clears = current.Peers.Any(
                 other => string.Equals(other.Name, peer.Name, StringComparison.Ordinal)
                     && current.IsVerified(other.SigningKey));
+            // Refuses the own keys and a known signing or sealing key with another partner key.
             current.Add(peer);
             if (!lookalike)
             {
