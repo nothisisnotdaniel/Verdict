@@ -61,17 +61,17 @@ public sealed class VerifiedMarkTests : IDisposable
 
         // Bob's Inbox: the asker Alice is verified at Bob.
         IRenderedComponent<RequestList> inbox = pages.Render<RequestList>(bob, p => p.Add(x => x.Mine, false));
-        inbox.WaitForAssertion(() => Assert.Single(inbox.FindAll("li.request")), Wait.Limit);
+        inbox.WaitForAssertion(() => Assert.Single(inbox.FindAll(".request")), Wait.Limit);
         Assert.Equal("Alice", inbox.Find(".asker").TextContent);
-        AssertMark(Assert.Single(inbox.FindAll("li.request .verified")));
+        AssertMark(Assert.Single(inbox.FindAll(".request .verified")));
 
         // Bob's Request page: asker marked; participants Bob (me), Carol (Unverified) and Dave ("Unknown peer") not;
         // comment author Alice marked, Carol and Bob (me) not.
         IRenderedComponent<RequestPage> atBob = pages.Render<RequestPage>(bob, p => p.Add(x => x.Key, bobKey));
         atBob.WaitForAssertion(() => Assert.Equal(3, atBob.FindAll(".comment").Count), Wait.Limit);
         atBob.WaitForAssertion(() => Assert.Equal(3, atBob.FindAll("li.participant-chip").Count), Wait.Limit);
-        AssertMark(Assert.Single(atBob.FindAll("p.asker .verified")));
-        Assert.Equal("Proposed by Alice", atBob.Find("p.asker").TextContent.Replace("✓", "", StringComparison.Ordinal));
+        AssertMark(Assert.Single(atBob.FindAll("span.asker .verified")));
+        Assert.Equal("Proposed by Alice", atBob.Find("span.asker").TextContent.Trim());
         Assert.Equal(
             ["Bob (me)", "Carol", "Unknown peer"],
             atBob.FindAll("li.participant-chip .chip-name").Select(cell => cell.TextContent));
@@ -94,7 +94,7 @@ public sealed class VerifiedMarkTests : IDisposable
         IRenderedComponent<RequestPage> atAlice = pages.Render<RequestPage>(alice, p => p.Add(x => x.Key, key!));
         atAlice.WaitForAssertion(() => Assert.Equal(3, atAlice.FindAll(".comment").Count), Wait.Limit);
         atAlice.WaitForAssertion(() => Assert.Equal(3, atAlice.FindAll("li.participant-chip").Count), Wait.Limit);
-        Assert.Empty(atAlice.FindAll("p.asker .verified"));
+        Assert.Empty(atAlice.FindAll("span.asker .verified"));
         Assert.Equal(["Bob:1", "Carol:0", "Dave:0"], Chips(atAlice));
         Assert.Equal(["Alice:0", "Carol:0", "Bob:1"], Authors(atAlice));
     }
@@ -102,7 +102,7 @@ public sealed class VerifiedMarkTests : IDisposable
     private static void AssertMark(IElement mark)
     {
         Assert.Equal("SPAN", mark.TagName);
-        Assert.Equal("verified", mark.ClassName);
+        Assert.Equal("verified verified-icon", mark.ClassName);
         Assert.Equal("img", mark.GetAttribute("role"));
         Assert.Equal("Verified peer", mark.GetAttribute("title"));
         Assert.Equal("Verified peer", mark.GetAttribute("aria-label"));

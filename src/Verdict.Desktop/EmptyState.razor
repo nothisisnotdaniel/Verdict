@@ -1,8 +1,8 @@
 @* An empty list (docs/desktop.md, "Look"): an icon and a friendly line, with optional content below. *@
 
 <div class="empty-state">
-    <span class="empty-state-icon"><Icon Name="@IconName" /></span>
-    <p class="empty">@Text</p>
+    <div class="empty-state-icon" aria-hidden="true"><Icon Name="@IconName" Size="18" /></div>
+    <p class="empty empty-state-text">@Text</p>
     @ChildContent
 </div>
 

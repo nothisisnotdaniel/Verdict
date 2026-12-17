@@ -1,4 +1,5 @@
-@* The window: the sidebar and one page at a time (docs/desktop.md); applies the theme through verdictTheme on the
+@* The window: the sidebar and one page at a time (docs/desktop.md); a request keeps the list it was opened from
+   marked in the sidebar; applies the theme through verdictTheme on the
    first render and after every theme change (docs/themes.md). *@
 @implements IDisposable
 @using Microsoft.JSInterop
@@ -9,8 +10,9 @@
 else
 {
     <div class="shell">
-        <Sidebar Current="page" OnShow="Show" />
-        <main class="page">
+        <Sidebar Current="@(page == NavPage.Request ? back : page)" OnShow="Show" />
+        <main class="page main-pane">
+            <div class="page-body">
             @switch (page)
             {
                 case NavPage.Inbox:
@@ -35,6 +37,7 @@ else
                     <SettingsPage />
                     break;
             }
+            </div>
         </main>
     </div>
 }

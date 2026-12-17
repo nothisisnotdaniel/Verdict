@@ -26,7 +26,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         context.JSInterop.SetupVoid("verdictCopy", alice.OwnCard).SetVoidResult();
         IRenderedComponent<PeersPage> cut = context.Render<PeersPage>();
 
-        Assert.Equal(alice.OwnCard, CardText(cut.Find("textarea.card")));
+        Assert.Equal(alice.OwnCard, CardText(cut.Find("textarea.own-card-text")));
         cut.Find("button.copy").Click();
 
         cut.WaitForAssertion(() => Assert.Equal("Copied.", cut.Find(".note").TextContent), Wait.Limit);
@@ -103,7 +103,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
 
         Assert.Equal(Fingerprint.Of(Convert(alice.OwnId)), alice.OwnFingerprint);
-        Assert.Contains(cut.FindAll(".own-card h2"), heading => heading.TextContent == "Your fingerprint");
+        Assert.Equal("Your fingerprint", cut.Find("code.own-fingerprint").GetAttribute("aria-label"));
         Assert.Equal(alice.OwnFingerprint, cut.Find("code.own-fingerprint").TextContent);
         IElement row = Row(cut, bob.OwnId);
         Assert.Equal(bob.OwnFingerprint, row.QuerySelector("code.fingerprint")!.TextContent);
@@ -152,7 +152,7 @@ public sealed class PeersSettingsPageTests : IDisposable
             [alice.OwnFingerprint, Fingerprint.Of(eve.SigningKey)],
             compare.QuerySelectorAll("code.fingerprint").Select(code => code.TextContent));
         Assert.Equal(
-            ["They match: mark verified", "Cancel"],
+            ["Cancel", "They match: mark verified"],
             compare.QuerySelectorAll("button").Select(button => button.TextContent));
         Assert.Empty(cut.FindAll("b"));
 

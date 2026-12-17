@@ -38,7 +38,7 @@ public sealed class RelayStatusTests : IDisposable
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("input.relay")), Wait.Limit);
         IElement current = Assert.Single(cut.FindAll("nav button[aria-current=page]"));
         Assert.Equal("Settings", current.QuerySelector(".nav-label")!.TextContent);
-        Assert.Equal("No relay — enter a URL above", cut.Find("p.relay-inline-status").TextContent.Trim());
+        Assert.Equal("No relay — enter a URL above", cut.Find("span.relay-inline-status").TextContent.Trim());
         Assert.Equal(0, solo.Handler.Calls);
     }
 

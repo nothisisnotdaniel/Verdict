@@ -1,0 +1,28 @@
+@* The pros and cons of one option as one list, each line with its + or − marker (docs/desktop.md, "Pages").
+   Peer text goes through SafeText. *@
+
+<ul class="pro-con-list">
+    @foreach (string pro in Pros)
+    {
+        <li class="pro-con-item pro"><span class="marker pro-con-marker marker-pro" role="img"
+            aria-label="@App.Texts.Get("Pro")">+</span><span class="text wrap-text">@SafeText.Clean(pro)</span></li>
+    }
+    @foreach (string con in Cons)
+    {
+        <li class="pro-con-item con"><span class="marker pro-con-marker marker-con" role="img"
+            aria-label="@App.Texts.Get("Con")">−</span><span class="text wrap-text">@SafeText.Clean(con)</span></li>
+    }
+</ul>
+
+@code {
+    [Inject]
+    internal VerdictApp App { get; set; } = null!;
+
+    [Parameter]
+    [EditorRequired]
+    public IReadOnlyList<string> Pros { get; set; } = [];
+
+    [Parameter]
+    [EditorRequired]
+    public IReadOnlyList<string> Cons { get; set; } = [];
+}

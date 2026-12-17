@@ -1,87 +1,117 @@
-@* Card sections: Appearance (the theme, docs/themes.md), Language (System, English or Deutsch, applied at once),
-   Profile (the own name) and Relay (the relay URL with the relay state), saved by one Save below them,
-   the count of dropped inbound blobs with the last fixed reason, the count of refused intake files with the last
-   fixed reason, and the update settings with the version and the last update outcome (docs/desktop.md,
-   docs/intake.md, docs/update.md). *@
+@* Settings in the mockup's order: one group with the own name and the relay URL (the relay state under the field)
+   and their Save; two metric cards with the count of dropped inbound blobs and of refused intake files, each with
+   its last fixed reason; the update settings with the version and the last update outcome; Appearance (the theme,
+   docs/themes.md); Language (System, English or Deutsch, applied at once) (docs/desktop.md, docs/intake.md,
+   docs/update.md). *@
 @using Verdict.Identity
 @inherits LiveComponent
 
-<h1 class="page-title">@Texts.Get("NavSettings")</h1>
-<AppearanceSection />
-<section class="language card-section">
-    <h2 id="language-heading">@Texts.Get("Language")</h2>
-    <span class="segmented" role="radiogroup" aria-labelledby="language-heading">
-        @foreach ((string value, string label) in Languages())
-        {
-            string choice = value;
-            <label class="seg-item"><input type="radio" class="language-option" name="language" value="@choice"
-                checked="@(language == choice)" data-language="@choice"
-                @onchange="() => SetLanguage(choice)" /><span>@label</span></label>
-        }
-    </span>
-    @if (languageMessage is not null)
-    {
-        <p class="error language-error" role="alert">@Texts.Fixed(languageMessage)</p>
-    }
-</section>
-<section class="profile card-section">
-    <h2>@Texts.Get("Profile")</h2>
-    <label>@Texts.Get("Name") <input class="name" @bind="name" /></label>
-</section>
-<section class="relay-settings card-section">
-    <h2>@Texts.Get("Relay")</h2>
-    <label>@Texts.Get("RelayUrl") <input class="relay" placeholder="https://" @bind="relayUrl" /></label>
-    <RelayStatus Inline="true" />
-</section>
-<div class="settings-save">
-    <button class="save btn btn-primary" title="@Texts.Get("SaveSettingsTitle")" @onclick="Save">@Texts.Get("Save")</button>
-    @if (message is not null)
-    {
-        <p class="@(saved ? "note" : "error")" role="@(saved ? "status" : "alert")">@(saved ? Texts.Get("Saved") : Texts.Fixed(message))</p>
-    }
+<div class="page-header">
+    <h1 class="page-title">@Texts.Get("NavSettings")</h1>
 </div>
-<section class="refused card-section">
-    <h2>@Texts.Get("RefusedMessages")</h2>
-    <p class="refused-count">@Texts.Number(refusedCount)</p>
-    @if (lastRefusal is not null)
-    {
-        <p class="last-refusal">@Texts.Fixed(lastRefusal)</p>
-    }
+<section class="profile relay-settings settings-group form-stack form-stack-tight" aria-label="@Texts.Get("Profile")">
+    <div class="form-row">
+        <label for="settings-name" class="form-label">@Texts.Get("Name")</label>
+        <input id="settings-name" type="text" class="name input" @bind="name" />
+    </div>
+    <div class="form-row form-row-top">
+        <label for="settings-relay" class="form-label">@Texts.Get("RelayUrl")</label>
+        <div class="relay-field-stack">
+            <input id="settings-relay" type="text" class="relay input" placeholder="https://" @bind="relayUrl" />
+            <div class="relay-field-meta">
+                <RelayStatus Inline="true" />
+            </div>
+        </div>
+    </div>
+    <div class="form-row">
+        <span></span>
+        <div class="settings-save action-row">
+            <button class="save btn btn-primary" title="@Texts.Get("SaveSettingsTitle")" @onclick="Save">@Texts.Get("Save")</button>
+            @if (message is not null)
+            {
+                <span class="@(saved ? "note helper-note" : "error")" role="@(saved ? "status" : "alert")">@(saved ? Texts.Get("Saved") : Texts.Fixed(message))</span>
+            }
+        </div>
+    </div>
 </section>
-<section class="intake-refused card-section">
-    <h2>@Texts.Get("RefusedPushed")</h2>
-    <p class="intake-refused-count">@Texts.Number(intakeRefusedCount)</p>
-    @if (lastIntakeRefusal is not null)
-    {
-        <p class="last-intake-refusal">@Texts.Fixed(lastIntakeRefusal)</p>
-    }
-</section>
-<section class="updates card-section">
-    <h2>@Texts.Get("Updates")</h2>
-    <label><input type="checkbox" class="update-enabled" @bind="updateEnabled" /> @Texts.Get("UpdateAutomatically")</label>
-    <label>@Texts.Get("Channel")
-        <select class="update-channel" @bind="updateChannel">
+<div class="metrics-grid">
+    <section class="refused metric-card">
+        <h2 class="metric-label">@Texts.Get("RefusedMessages")</h2>
+        <p class="refused-count metric-value">@Texts.Number(refusedCount)</p>
+        @if (lastRefusal is not null)
+        {
+            <p class="last-refusal helper-note">@Texts.Fixed(lastRefusal)</p>
+        }
+    </section>
+    <section class="intake-refused metric-card">
+        <h2 class="metric-label">@Texts.Get("RefusedPushed")</h2>
+        <p class="intake-refused-count metric-value">@Texts.Number(intakeRefusedCount)</p>
+        @if (lastIntakeRefusal is not null)
+        {
+            <p class="last-intake-refusal helper-note">@Texts.Fixed(lastIntakeRefusal)</p>
+        }
+    </section>
+</div>
+<section class="updates settings-group form-stack form-stack-tight" aria-labelledby="updates-heading">
+    <h2 id="updates-heading" class="settings-group-title">@Texts.Get("Updates")</h2>
+    <div class="form-row">
+        <span></span>
+        <label class="checkbox-label">
+            <input type="checkbox" class="update-enabled" @bind="updateEnabled" />
+            <span>@Texts.Get("UpdateAutomatically")</span>
+        </label>
+    </div>
+    <div class="form-row">
+        <label for="settings-channel" class="form-label">@Texts.Get("Channel")</label>
+        <select id="settings-channel" class="update-channel select input-compact" @bind="updateChannel">
             <option value="">@Texts.Format("SameAsBuild", UpdateChannels.Label(App.BuildChannel, Texts))</option>
             <option value="@UpdateSettings.Release">@UpdateChannels.Label(UpdateChannel.Release, Texts)</option>
             <option value="@UpdateSettings.Develop">@UpdateChannels.Label(UpdateChannel.Develop, Texts)</option>
         </select>
-    </label>
-    <label>@Texts.Get("CheckEvery")
-        <select class="update-interval" @bind="updateInterval">
+    </div>
+    <div class="form-row">
+        <label for="settings-interval" class="form-label">@Texts.Get("CheckEvery")</label>
+        <select id="settings-interval" class="update-interval select input-compact" @bind="updateInterval">
             @foreach ((int hours, string label) in Intervals())
             {
                 <option value="@hours.ToString(CultureInfo.InvariantCulture)">@label</option>
             }
         </select>
-    </label>
-    <button class="update-save btn btn-primary" @onclick="SaveUpdates">@Texts.Get("Save")</button>
-    @if (updateMessage is not null)
+    </div>
+    <div class="form-row">
+        <span></span>
+        <div class="action-row">
+            <button class="update-save btn" @onclick="SaveUpdates">@Texts.Get("Save")</button>
+            @if (updateMessage is not null)
+            {
+                <span class="update-message @(updateSaved ? "note helper-note" : "error")"
+                      role="@(updateSaved ? "status" : "alert")">@(updateSaved ? Texts.Get("Saved") : Texts.Fixed(updateMessage))</span>
+            }
+        </div>
+    </div>
+    <div class="settings-meta-footer">
+        <span class="app-version">@Texts.Format("Version", ShownVersion)</span>
+        <span class="update-last" role="status">@LastUpdate()</span>
+    </div>
+</section>
+<AppearanceSection />
+<section class="language settings-group form-stack form-stack-tight" aria-labelledby="language-heading">
+    <h2 id="language-heading" class="settings-group-title">@Texts.Get("Language")</h2>
+    <div>
+        <div class="segmented segmented-control" role="radiogroup" aria-labelledby="language-heading">
+            @foreach ((string value, string label) in Languages())
+            {
+                string choice = value;
+                <label class="seg-item"><input type="radio" class="language-option" name="language" value="@choice"
+                    checked="@(language == choice)" data-language="@choice"
+                    @onchange="() => SetLanguage(choice)" /><span>@label</span></label>
+            }
+        </div>
+    </div>
+    @if (languageMessage is not null)
     {
-        <p class="update-message @(updateSaved ? "note" : "error")"
-           role="@(updateSaved ? "status" : "alert")">@(updateSaved ? Texts.Get("Saved") : Texts.Fixed(updateMessage))</p>
+        <p class="error language-error" role="alert">@Texts.Fixed(languageMessage)</p>
     }
-    <p class="app-version">@Texts.Format("Version", ShownVersion)</p>
-    <p class="update-last" role="status">@LastUpdate()</p>
 </section>
 
 @code {

@@ -196,7 +196,7 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.False(Assert.Single(b.Inbox, view => view.Key == key).ReminderDue);
         IRenderedComponent<RequestPage> atB = pages.Render<RequestPage>(b, p => p.Add(x => x.Key, key));
         IRenderedComponent<RequestList> inboxB = pages.Render<RequestList>(b, p => p.Add(x => x.Mine, false));
-        atB.WaitForAssertion(() => Assert.Equal("Open", atB.Find("p.status").TextContent), Wait.Limit);
+        atB.WaitForAssertion(() => Assert.Equal("Open", atB.Find("span.status").TextContent), Wait.Limit);
         inboxB.WaitForAssertion(() => Assert.Single(inboxB.FindAll("span.status-pill")), Wait.Limit);
         Assert.Empty(atB.FindAll("p.reminder"));
         Assert.Empty(inboxB.FindAll("span.status-reminder"));
@@ -266,7 +266,7 @@ public sealed class DeadlineReminderTests : IDisposable
         net.Clock.Advance(TimeSpan.FromHours(24));
         a.CheckDeadlines();
         await Network.PollAsync(a, c);
-        atC.WaitForAssertion(() => Assert.Equal("Undecided", atC.Find("p.status").TextContent), Wait.Limit);
+        atC.WaitForAssertion(() => Assert.Equal("Undecided", atC.Find("span.status").TextContent), Wait.Limit);
         Assert.Empty(atC.FindAll("p.reminder"));
         inboxC.WaitForAssertion(() => Assert.Empty(inboxC.FindAll("span.status-reminder")), Wait.Limit);
     }
@@ -313,7 +313,7 @@ public sealed class DeadlineReminderTests : IDisposable
             IRenderedComponent<RequestPage> page = pages.Render<RequestPage>(app, p => p.Add(x => x.Key, key));
             inbox.WaitForAssertion(
                 () => Assert.Equal("Undecided", inbox.Find("span.status-pill").TextContent), Wait.Limit);
-            page.WaitForAssertion(() => Assert.Equal("Undecided", page.Find("p.status").TextContent), Wait.Limit);
+            page.WaitForAssertion(() => Assert.Equal("Undecided", page.Find("span.status").TextContent), Wait.Limit);
         }
     }
 
@@ -338,7 +338,7 @@ public sealed class DeadlineReminderTests : IDisposable
         IRenderedComponent<RequestList> sent = pages.Render<RequestList>(a, p => p.Add(x => x.Mine, true));
         Assert.Equal("Escalated", sent.Find("span.status-pill").TextContent);
         IRenderedComponent<RequestPage> atA = pages.Render<RequestPage>(a, p => p.Add(x => x.Key, key));
-        Assert.Equal("Escalated", atA.Find("p.status").TextContent);
+        Assert.Equal("Escalated", atA.Find("span.status").TextContent);
         Assert.Equal("The deadline passed; you decide.", atA.Find("p.escalated").TextContent);
         Assert.Equal(2, atA.FindAll("[role=radiogroup] input.option-radio:not([disabled])").Count);
         Assert.Equal("Decide as proposer", atA.Find("button.asker-decide-button").TextContent);
@@ -351,7 +351,7 @@ public sealed class DeadlineReminderTests : IDisposable
             page.WaitForAssertion(
                 () => Assert.Equal("The deadline passed; the proposer decides.", page.Find("p.escalated").TextContent),
                 Wait.Limit);
-            Assert.Equal("Escalated", page.Find("p.status").TextContent);
+            Assert.Equal("Escalated", page.Find("span.status").TextContent);
             Assert.Empty(page.FindAll("section.asker-decide"));
         }
 
@@ -359,7 +359,7 @@ public sealed class DeadlineReminderTests : IDisposable
         atA.Find(".option[data-id=o2] input.option-radio").Change(true);
         atA.Find("button.asker-decide-button").Click();
 
-        atA.WaitForAssertion(() => Assert.Equal("Decided: Postgres", atA.Find("p.status").TextContent), Wait.Limit);
+        atA.WaitForAssertion(() => Assert.Equal("Decided: Postgres", atA.Find("span.status").TextContent), Wait.Limit);
         Assert.Empty(atA.FindAll(".asker-error"));
         Assert.Empty(atA.FindAll("section.asker-decide"));
         await Network.PollAsync(a, b, c);
@@ -367,7 +367,7 @@ public sealed class DeadlineReminderTests : IDisposable
         {
             IRenderedComponent<RequestPage> page = pages.Render<RequestPage>(app, p => p.Add(x => x.Key, key));
             page.WaitForAssertion(
-                () => Assert.Equal("Decided: Postgres", page.Find("p.status").TextContent), Wait.Limit);
+                () => Assert.Equal("Decided: Postgres", page.Find("span.status").TextContent), Wait.Limit);
         }
     }
 

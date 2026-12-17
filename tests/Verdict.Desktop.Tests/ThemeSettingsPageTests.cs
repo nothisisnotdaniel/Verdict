@@ -27,10 +27,10 @@ public sealed class ThemeSettingsPageTests : IDisposable
 
     private string ThemesPath => Path.Combine(solo.Folder, ThemeStore.FolderName);
 
-    // AC-1: Appearance comes first; its heading labels a group of aria-pressed buttons in order, Verdict pressed with
-    // no settings file.
+    // AC-1: Appearance follows Updates; its heading labels a group of aria-pressed buttons in order, Verdict pressed
+    // with no settings file.
     [Fact]
-    public void Appearance_IsFirstWithTheButtonsInOrder()
+    public void Appearance_FollowsUpdatesWithTheButtonsInOrder()
     {
         Assert.False(File.Exists(SettingsPath));
         Create("Zebra");
@@ -39,9 +39,9 @@ public sealed class ThemeSettingsPageTests : IDisposable
 
         IRenderedComponent<SettingsPage> cut = Page();
 
-        IElement first = cut.FindAll("section")[0];
-        Assert.Contains("appearance", first.ClassList);
-        IElement heading = first.QuerySelector("h2")!;
+        IElement section = cut.FindAll("section")[4];
+        Assert.Contains("appearance", section.ClassList);
+        IElement heading = section.QuerySelector("h2")!;
         Assert.Equal(("Appearance", "appearance-heading"), (heading.TextContent, heading.Id));
         IElement group = cut.Find("div.theme-choice");
         Assert.Equal(("group", "appearance-heading"),

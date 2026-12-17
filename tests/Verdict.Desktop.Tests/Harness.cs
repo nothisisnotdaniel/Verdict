@@ -80,8 +80,15 @@ internal sealed class Network : IDisposable
     private readonly Dictionary<string, FakeNonceSource> nonces = [];
 
     public Network()
+        : this(Start)
     {
-        Clock = new FakeTimeProvider(Start);
+    }
+
+    /// <summary>A network whose clock starts at <paramref name="start"/> (job 741: scenes with older
+    /// requests).</summary>
+    public Network(DateTimeOffset start)
+    {
+        Clock = new FakeTimeProvider(start);
         Clock.SetLocalTimeZone(TimeZoneInfo.Utc);
         string relayFolder = Path.Combine(root.Path, "relay");
         Directory.CreateDirectory(relayFolder);

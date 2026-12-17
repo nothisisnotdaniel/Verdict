@@ -4,28 +4,43 @@
 @inherits LiveComponent
 
 <aside class="sidebar">
-    <div class="sidebar-header">
-        <span class="app-brand"><span class="app-brand-mark"><Icon Name="check" /></span>Verdict</span>
-        <span class="e2ee" title="@Texts.Get("E2eeTitle")"><Icon Name="lock" />E2EE</span>
-    </div>
-    <nav class="nav" aria-label="@Texts.Get("NavPages")">
-        @foreach ((NavPage target, string label, string icon, int count) in Items())
-        {
-            NavPage to = target;
-            <button class="@(to == Current ? "nav-item active" : "nav-item")"
-                    aria-current="@(to == Current ? "page" : null)" @onclick="() => OnShow.InvokeAsync(to)">
-                <Icon Name="@icon" /><span class="nav-label" title="@label">@label</span>
-                @if (count > 0)
+    <div>
+        <div class="sidebar-header">
+            <div class="app-brand">
+                <span class="app-brand-mark" aria-hidden="true"><Icon Name="check" Size="13" Stroke="2.2" /></span>
+                <span>Verdict</span>
+            </div>
+            <span class="e2ee e2ee-indicator" title="@Texts.Get("E2eeTitle")">
+                <Icon Name="lock" Size="10" Stroke="1.8" />E2EE
+            </span>
+        </div>
+        <nav class="nav" aria-label="@Texts.Get("NavPages")">
+            <ul class="nav-list">
+                @foreach ((NavPage target, string label, string icon, int count) in Items())
                 {
-                    <span class="nav-badge">@Texts.Number(count)</span>
+                    NavPage to = target;
+                    <li>
+                        <button class="@(to == Current ? "nav-item active" : "nav-item")"
+                                aria-current="@(to == Current ? "page" : null)"
+                                @onclick="() => OnShow.InvokeAsync(to)">
+                            <span class="nav-item-label">
+                                <Icon Name="@icon" Class="nav-icon" />
+                                <span class="nav-label truncate" title="@label">@label</span>
+                            </span>
+                            @if (count > 0)
+                            {
+                                <span class="nav-badge">@Texts.Number(count)</span>
+                            }
+                        </button>
+                    </li>
                 }
-            </button>
-        }
-    </nav>
+            </ul>
+        </nav>
+    </div>
     <div class="sidebar-footer">
-        <span class="avatar" aria-hidden="true">@Shown.Initial(name)</span>
+        <span class="avatar user-avatar" aria-hidden="true">@Shown.Initial(name)</span>
         <div class="user-meta">
-            <span class="user-name line" title="@ShownName">@ShownName</span>
+            <span class="user-name" title="@ShownName">@ShownName</span>
             <RelayStatus OnOpenSettings="() => OnShow.InvokeAsync(NavPage.Settings)" />
         </div>
     </div>
