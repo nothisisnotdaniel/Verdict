@@ -35,6 +35,23 @@ public sealed class ThemeSettingsPageTests : IDisposable
         "Contra-Argumente",
     ];
 
+    // Job 750: the frame (sidebar) set of a Cream base, where "Sidebar: " comes first, so no label says it again.
+    private static readonly string[] EnglishSidebarLabels =
+        [.. EnglishLabels.Select(label => label switch
+        {
+            "Sidebar background" => "Bar background",
+            "Sidebar text" => "Navigation text",
+            _ => label,
+        })];
+
+    private static readonly string[] GermanSidebarLabels =
+        [.. GermanLabels.Select(label => label switch
+        {
+            "Hintergrund der Seitenleiste" => "Hintergrund der Leiste",
+            "Text der Seitenleiste" => "Navigationstext",
+            _ => label,
+        })];
+
     private readonly Pages pages = new();
     private readonly Solo solo = new();
 
@@ -304,7 +321,9 @@ public sealed class ThemeSettingsPageTests : IDisposable
         Assert.StartsWith("Cards: ", cardBackground.ParentElement!.TextContent.Trim(), StringComparison.Ordinal);
 
         // Job 744, AC-4: the frame set says "Sidebar: ", the card set "Cards: ", and all 48 texts differ.
-        Assert.Equal(EnglishLabels.Select(label => "Sidebar: " + label), LabelTexts(cut, card: false));
+        // Job 750, AC-1, AC-2, AC-6: frame and sidebar-text of the frame set have their own words, in each language.
+        Assert.Equal(EnglishSidebarLabels.Select(label => "Sidebar: " + label), LabelTexts(cut, card: false));
+        Assert.Equal(("Sidebar: Bar background", "Sidebar: Navigation text"), SidebarPair(cut));
         Assert.Equal(EnglishLabels.Select(label => "Cards: " + label), LabelTexts(cut, card: true));
         Assert.Equal(2 * ThemeColours.Keys.Count,
             LabelTexts(cut, card: false).Concat(LabelTexts(cut, card: true)).Distinct(StringComparer.Ordinal).Count());
@@ -314,13 +333,17 @@ public sealed class ThemeSettingsPageTests : IDisposable
         Assert.Null(solo.App.SetLanguage(VerdictSettings.LanguageGerman));
         cut.WaitForAssertion(
             () => Assert.Equal("Design: Mine", cut.Find("div.theme-editor h3").TextContent), Wait.Limit);
-        Assert.Equal(GermanLabels.Select(label => "Seitenleiste: " + label), LabelTexts(cut, card: false));
+        Assert.Equal(GermanSidebarLabels.Select(label => "Seitenleiste: " + label), LabelTexts(cut, card: false));
+        Assert.Equal(("Seitenleiste: Hintergrund der Leiste", "Seitenleiste: Navigationstext"), SidebarPair(cut));
         Assert.Equal(GermanLabels.Select(label => "Karten: " + label), LabelTexts(cut, card: true));
         Assert.Equal(2 * ThemeColours.Keys.Count,
             LabelTexts(cut, card: false).Concat(LabelTexts(cut, card: true)).Distinct(StringComparer.Ordinal).Count());
         Assert.Null(solo.App.SetLanguage(VerdictSettings.LanguageEnglish));
         cut.WaitForAssertion(
             () => Assert.Equal("Theme: Mine", cut.Find("div.theme-editor h3").TextContent), Wait.Limit);
+        Assert.Equal(EnglishSidebarLabels.Select(label => "Sidebar: " + label), LabelTexts(cut, card: false));
+        Assert.Equal(EnglishLabels.Select(label => "Cards: " + label), LabelTexts(cut, card: true));
+        Assert.Equal(("Sidebar: Bar background", "Sidebar: Navigation text"), SidebarPair(cut));
         cardBackground = cut.Find("label.theme-card-field[data-key=background] input");
 
         cardBackground.Input("#fafafa");
@@ -430,6 +453,64 @@ public sealed class ThemeSettingsPageTests : IDisposable
         Assert.All(Enum.GetValues<ThemeBase>().Where(theme => theme != ThemeBase.Cream), theme =>
             Assert.Equal(labels, ThemeColours.Keys.Select(
                 key => AppearanceSection.ColourLabel(texts, key, theme, card: false))));
+    }
+
+    // Job 750, AC-4, AC-5: through the lookup the page uses, no label of any base, set and key says its group word
+    // (the text before the first ": ") again after it; the 48 Cream labels are distinct, not blank and no resource
+    // name; the Cream sets are the expected lists and every other base has the job 744 labels (AC-2, AC-3).
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de-DE")]
+    public void ColourLabel_NoLabelRepeatsItsGroupWord(string culture)
+    {
+        Texts texts = new(CultureInfo.GetCultureInfo(culture));
+        string[] plain = texts.German ? GermanLabels : EnglishLabels;
+        string[] sidebar = texts.German ? GermanSidebarLabels : EnglishSidebarLabels;
+        string sidebarPrefix = texts.German ? "Seitenleiste: " : "Sidebar: ";
+        string cardsPrefix = texts.German ? "Karten: " : "Cards: ";
+
+        Assert.All(Enum.GetValues<ThemeBase>(), theme =>
+        {
+            foreach (bool card in new[] { false, true })
+            {
+                Assert.All(ThemeColours.Keys, key =>
+                {
+                    string label = AppearanceSection.ColourLabel(texts, key, theme, card);
+                    Assert.False(RepeatsGroupWord(label), theme + "/" + key + ": " + label);
+                });
+            }
+        });
+
+        List<string> frameSet = Labels(texts, ThemeBase.Cream, card: false);
+        List<string> cardSet = Labels(texts, ThemeBase.Cream, card: true);
+        Assert.Equal(sidebar.Select(label => sidebarPrefix + label), frameSet);
+        Assert.Equal(plain.Select(label => cardsPrefix + label), cardSet);
+        List<string> cream = [.. frameSet, .. cardSet];
+        Assert.Equal(2 * ThemeColours.Keys.Count, cream.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(cream, label =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(label));
+            Assert.DoesNotContain("Colour-", label, StringComparison.Ordinal);
+        });
+        Assert.All(Enum.GetValues<ThemeBase>().Where(theme => theme != ThemeBase.Cream), theme =>
+            Assert.Equal(plain, Labels(texts, theme, card: false)));
+    }
+
+    // Job 750, AC-4: the check itself refuses the texts before this job and takes the new ones.
+    [Theory]
+    [InlineData("Sidebar: Sidebar background", true)]
+    [InlineData("Sidebar: Sidebar text", true)]
+    [InlineData("Seitenleiste: Hintergrund der Seitenleiste", true)]
+    [InlineData("Seitenleiste: Text der seitenleiste", true)]
+    [InlineData("Sidebar: Bar background", false)]
+    [InlineData("Seitenleiste: Navigationstext", false)]
+    [InlineData("Cards: Sidebar text", false)]
+    [InlineData("Sidebar: Status: Open", false)]
+    [InlineData("Status: Open", false)]
+    [InlineData("Sidebar text", false)]
+    public void RepeatsGroupWord_FindsTheGroupWordAfterThePrefix(string label, bool repeats)
+    {
+        Assert.Equal(repeats, RepeatsGroupWord(label));
     }
 
     // AC-12: Cancel writes nothing and re-applies the saved theme; so does leaving Settings while editing.
@@ -610,6 +691,28 @@ public sealed class ThemeSettingsPageTests : IDisposable
         return cut.FindAll("label.theme-colour-field" + (card ? ".theme-card-field" : ":not(.theme-card-field)"))
             .Select(field => field.TextContent.Trim())
             .ToList();
+    }
+
+    // The frame-set labels of frame and sidebar-text (job 750, AC-1).
+    private static (string Frame, string SidebarText) SidebarPair<T>(IRenderedComponent<T> cut)
+        where T : IComponent
+    {
+        const string Field = "label.theme-colour-field:not(.theme-card-field)";
+        return (cut.Find(Field + "[data-key=frame]").TextContent.Trim(),
+            cut.Find(Field + "[data-key=sidebar-text]").TextContent.Trim());
+    }
+
+    private static List<string> Labels(Texts texts, ThemeBase theme, bool card)
+    {
+        return ThemeColours.Keys.Select(key => AppearanceSection.ColourLabel(texts, key, theme, card)).ToList();
+    }
+
+    // True when a label with ": " has the text before its first ": " again after it, ignoring case.
+    private static bool RepeatsGroupWord(string label)
+    {
+        int split = label.IndexOf(": ", StringComparison.Ordinal);
+        return split > 0
+            && label[(split + 2)..].Contains(label[..split], StringComparison.OrdinalIgnoreCase);
     }
 
     private static IElement Nav<T>(IRenderedComponent<T> cut, string label)

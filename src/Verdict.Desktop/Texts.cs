@@ -42,6 +42,14 @@ internal sealed class Texts
         return StringsManager.GetString(key, culture) ?? key;
     }
 
+    /// <summary>The UI string <paramref name="key"/>, or null when no resource has it: for a text that only some
+    /// keys have, so a missing one never shows its resource name.</summary>
+    public string? Find(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return StringsManager.GetString(key, culture);
+    }
+
     /// <summary>The UI string <paramref name="key"/> with its <c>{n}</c> placeholders filled in this culture.</summary>
     public string Format(string key, params object?[] args)
     {
