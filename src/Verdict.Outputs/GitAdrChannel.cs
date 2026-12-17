@@ -200,7 +200,17 @@ public sealed class GitAdrChannel : IOutputChannel
         string temp = oldFile + "." + Path.GetRandomFileName() + ".tmp";
         try
         {
-            await WriteMarkedAsync(temp, marked, mode, beforeMode, cancel);
+            await WriteNewAsync(temp, marked, cancel, stream =>
+            {
+                beforeMode?.Invoke(temp);
+                if (mode is { } kept && !OperatingSystem.IsWindows())
+                {
+                    // The replaced ADR keeps the file mode it had (the temp file is created with the default one).
+                    // Set on the handle the temp file was created with, never by path: an entry swapped in at the
+                    // temp path in between cannot get it.
+                    File.SetUnixFileMode(stream.SafeFileHandle, kept);
+                }
+            });
             File.Move(temp, oldFile, overwrite: true);
         }
         finally
@@ -209,32 +219,6 @@ public sealed class GitAdrChannel : IOutputChannel
             {
                 File.Delete(temp);
             }
-        }
-    }
-
-    /// <summary>Writes the marked text to the new file <paramref name="temp"/> and gives it the mode the replaced
-    /// ADR had (the file is created with the default one). The mode is set on the handle the file was created with,
-    /// after the flush and before that handle closes, never by path: an entry swapped in at the temp path in between
-    /// cannot get it.</summary>
-    private static async Task WriteMarkedAsync(
-        string temp,
-        string marked,
-        UnixFileMode? mode,
-        Action<string>? beforeMode,
-        CancellationToken cancel)
-    {
-        FileStreamOptions options = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        await using FileStream stream = new(temp, options);
-        await using (StreamWriter writer = new(stream, new System.Text.UTF8Encoding(false), leaveOpen: true))
-        {
-            await writer.WriteAsync(marked.AsMemory(), cancel);
-        }
-
-        await stream.FlushAsync(cancel);
-        beforeMode?.Invoke(temp);
-        if (mode is { } kept && !OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(stream.SafeFileHandle, kept);
         }
     }
 
@@ -383,12 +367,27 @@ public sealed class GitAdrChannel : IOutputChannel
         return buffer[..read];
     }
 
-    private static async Task WriteNewAsync(string file, string text, CancellationToken cancel)
+    /// <summary>Writes the text (UTF-8, no byte order mark) to a file that must not exist yet.</summary>
+    /// <param name="written">Called with the stream after the text is flushed and before the file closes (the
+    /// superseded ADR's mode is set there, on the open handle).</param>
+    private static async Task WriteNewAsync(
+        string file,
+        string text,
+        CancellationToken cancel,
+        Action<FileStream>? written = null)
     {
         FileStreamOptions options = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         await using FileStream stream = new(file, options);
-        await using StreamWriter writer = new(stream, new System.Text.UTF8Encoding(false));
-        await writer.WriteAsync(text.AsMemory(), cancel);
+        await using (StreamWriter writer = new(stream, new System.Text.UTF8Encoding(false), leaveOpen: true))
+        {
+            await writer.WriteAsync(text.AsMemory(), cancel);
+        }
+
+        if (written is not null)
+        {
+            await stream.FlushAsync(cancel);
+            written(stream);
+        }
     }
 
     private static string Relative(string repository, string file)
