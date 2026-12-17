@@ -157,17 +157,19 @@ What the code gives and does not give:
   there. A code is therefore worth as much as the channel it travelled over, in both directions.
 - A reply under a name that reads as the inviter's own name or as another peer's name is not marked Verified: a
   new sender is added Unverified, and a sender already in the book keeps the flag it has. The names are compared
-  by a key made for this decision only: `SafeText.OneLine`, then without the soft hyphen (U+00AD) and the
-  zero-width joiners (U+200C, U+200D), every Unicode white space as one space, runs collapsed, trimmed.
-  The key does not catch every name that looks the same. Not covered are: letters of another script
-  (homoglyphs, a Cyrillic "о" for a Latin "o"); the same letter written in two ways (canonical equivalents, "ë" as
-  one code point or as "e" with a combining mark; nothing is normalised); and invisible code points other than
-  the ones named here and the ones `SafeText` replaces (for example U+2061 to U+2064, U+034F, variation
-  selectors, tag characters). A sender with such a name is still marked Verified, so these stay with the
-  fingerprint compare, as for a pasted card. With the exact name of a known peer, `PeerBook.Add` also clears
-  that
-  peer's Verified flag, as a pasted card of that name does: whoever holds a code can so make the inviter compare
-  one fingerprint again, and nothing more. The Peers page says so in a fixed line under the note
+  by a key made for this decision only (`NameKey`): `SafeText.OneLine`; then without every invisible code point,
+  which is the Unicode category Format (Cf: the soft hyphen, the zero-width joiners, U+061C, U+180E, U+2061 to
+  U+2064 and more), U+034F, U+17B4, U+17B5, the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0), the variation
+  selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) and the tag characters (U+E0000 to U+E007F); then normalised
+  to NFKC, so a composed and a decomposed letter ("ë" as one code point or as "e" with a combining mark) and a
+  letter and its compatibility forms (a fullwidth "Ｂ") are one; then every Unicode white space as one space,
+  runs collapsed, trimmed. NFKC and not NFC because the key only decides whether a sender is marked Verified
+  without a compare, so folding more is the safe side; the key is never stored or shown. Not covered: letters of
+  another script that look the same (homoglyphs, a Cyrillic "о" for a Latin "o"). A sender with such a name is
+  still marked Verified, so these stay with the fingerprint compare, as for a pasted card. With the exact name
+  of a known peer, `PeerBook.Add` also clears that peer's Verified flag, as a pasted card of that name does:
+  whoever holds a code can so make the inviter compare one fingerprint again, and nothing more.
+  The Peers page says so in a fixed line under the note
   ([desktop.md](desktop.md), "Pages"), and the peer list shows both as Unverified.
 - Both apps mark the other side Verified without a fingerprint compare: the code is the out-of-band check, just
   as the manual compare is worth as much as the channel used to compare. Both cover the signing key and the

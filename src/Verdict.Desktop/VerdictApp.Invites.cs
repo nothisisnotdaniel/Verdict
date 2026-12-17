@@ -290,22 +290,34 @@ internal sealed partial class VerdictApp
     }
 
     /// <summary>The key two names are compared by for the decision to mark an invite reply's sender Verified, and
-    /// for nothing else: <see cref="SafeText.OneLine"/>, then without the soft hyphen (U+00AD) and the zero-width
-    /// joiners (U+200C, U+200D), every Unicode white space a space, runs of spaces one space, and trimmed. Names
-    /// the pages show alike so get the same key; letters of other scripts that look alike (homoglyphs) do not, they
-    /// stay with the fingerprint compare.</summary>
+    /// for nothing else: <see cref="SafeText.OneLine"/>, then without every invisible code point
+    /// (<see cref="IsInvisible"/>), normalised to NFKC (so a composed and a decomposed letter, and a letter and its
+    /// compatibility forms, are one), every Unicode white space a space, runs of spaces one space, and trimmed.
+    /// Names the pages show alike so get the same key; letters of other scripts that look alike (homoglyphs) do
+    /// not, they stay with the fingerprint compare.</summary>
     private static string NameKey(string name)
     {
+        // Invisible code points go first, so a letter and its combining mark with one of them in between still
+        // compose; EnumerateRunes reads a lone surrogate as U+FFFD, so Normalize never sees one.
+        StringBuilder visible = new();
+        foreach (Rune rune in SafeText.OneLine(name).EnumerateRunes())
+        {
+            if (!IsInvisible(rune))
+            {
+                visible.Append(rune.ToString());
+            }
+        }
+
         StringBuilder builder = new();
         bool space = false;
-        foreach (char c in SafeText.OneLine(name))
+        foreach (Rune rune in visible.ToString().Normalize(NormalizationForm.FormKC).EnumerateRunes())
         {
-            if (c == '\u00AD' || c == '\u200C' || c == '\u200D')
+            if (IsInvisible(rune))
             {
                 continue;
             }
 
-            if (char.IsWhiteSpace(c))
+            if (Rune.IsWhiteSpace(rune))
             {
                 space = builder.Length > 0;
                 continue;
@@ -317,10 +329,28 @@ internal sealed partial class VerdictApp
                 space = false;
             }
 
-            builder.Append(c);
+            builder.Append(rune.ToString());
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>True for a code point a page shows as nothing: the Unicode category Format (Cf: the soft hyphen,
+    /// the zero-width joiners, U+061C, U+180E, U+2061 to U+2064, the tag characters and more), the combining
+    /// grapheme joiner (U+034F), the Khmer inherent vowels (U+17B4, U+17B5), the Hangul fillers (U+115F, U+1160,
+    /// U+3164, U+FFA0), the variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) and the whole tag block
+    /// (U+E0000 to U+E007F).</summary>
+    private static bool IsInvisible(Rune rune)
+    {
+        int value = rune.Value;
+        return Rune.GetUnicodeCategory(rune) == System.Globalization.UnicodeCategory.Format
+            || value == 0x034F || value == 0x180E
+            || value == 0x17B4 || value == 0x17B5
+            || value == 0x115F || value == 0x1160 || value == 0x3164 || value == 0xFFA0
+            || (value >= 0x2061 && value <= 0x2064)
+            || (value >= 0xFE00 && value <= 0xFE0F)
+            || (value >= 0xE0000 && value <= 0xE007F)
+            || (value >= 0xE0100 && value <= 0xE01EF);
     }
 
     private void DropExpiredInvites()

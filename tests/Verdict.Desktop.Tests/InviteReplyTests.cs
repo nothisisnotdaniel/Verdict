@@ -372,6 +372,9 @@ public sealed class InviteReplyTests : IDisposable
     [InlineData("Bob  Doe", "Bob Doe", false)]
     [InlineData("Bob Doe", "Bob Doe", false)]
     [InlineData("Alice\u00A0Doe", "Alice Doe", true)]
+    [InlineData("Bo\u2063b Doe", "Bob Doe", false)]
+    [InlineData("Zoe\u0308 Doe", "Zo\u00EB Doe", false)]
+    [InlineData("Alice\uFE0F Doe", "Alice Doe", true)]
     public async Task Reply_FromAKnownPeerWhoseNameReadsAsAnother_StaysUnverified(string name, string taken, bool own)
     {
         VerdictApp alice = net.Open("Alice", 1);
@@ -520,6 +523,22 @@ public sealed class InviteReplyTests : IDisposable
     [InlineData("Bo\u200Db Doe", "Bob Doe")]
     [InlineData("Alice \u00A0Doe", "Alice Doe")]
     [InlineData("Al\u00ADice Doe", "Alice Doe")]
+    // Round 4: every invisible code point and both ways to write a letter: an invisible operator, a variation
+    // selector, a Hangul filler, a tag character, the combining grapheme joiner, a decomposed against a composed
+    // letter (both ways round, and with an invisible code point between letter and mark), a fullwidth letter.
+    [InlineData("Bo\u2063b Doe", "Bob Doe")]
+    [InlineData("Bob\uFE0F Doe", "Bob Doe")]
+    [InlineData("Bo\u3164b Doe", "Bob Doe")]
+    [InlineData("Bo\u1160b Doe", "Bob Doe")]
+    [InlineData("Bo\U000E0062b Doe", "Bob Doe")]
+    [InlineData("Bo\u034Fb Doe", "Bob Doe")]
+    [InlineData("Bo\u061Cb Doe", "Bob Doe")]
+    [InlineData("Zoe\u0308 Doe", "Zo\u00EB Doe")]
+    [InlineData("Zo\u00EB Doe", "Zoe\u0308 Doe")]
+    [InlineData("Zoe\u2063\u0308 Doe", "Zo\u00EB Doe")]
+    [InlineData("\uFF22ob Doe", "Bob Doe")]
+    [InlineData("Al\u2063ice Doe", "Alice Doe")]
+    [InlineData("Alice\U000E0020 Do\uFE00e", "Alice Doe")]
     public async Task Reply_UnderANameThatReadsAsAKnownOrTheOwnName_IsAddedUnverified(string name, string taken)
     {
         Assert.NotEqual(taken, name);
