@@ -446,27 +446,38 @@ internal sealed class Solo : IDisposable
     private readonly Func<UpdateChannel, IUpdateSource>? updateSources;
     private readonly string? version;
     private readonly CultureInfo systemCulture;
+    private readonly Func<string, IntakeFolder>? intake;
 
     public Solo()
         : this(null, null)
     {
     }
 
+    /// <summary>An instance whose intake folder is the one <paramref name="intake"/> makes for the data folder
+    /// (job 753: one with test hooks, passed as <see cref="VerdictAppOptions.Intake"/>).</summary>
+    public Solo(Func<string, IntakeFolder> intake)
+        : this(null, null, TestCulture.English, intake)
+    {
+    }
+
     /// <summary>An instance on a system whose UI culture is <paramref name="systemCulture"/> (job 737).</summary>
     public Solo(CultureInfo systemCulture)
-        : this(null, null, systemCulture)
+        : this(null, null, systemCulture, null)
     {
     }
 
     /// <summary>An instance whose update loop uses <paramref name="updateSources"/> and reports
     /// <paramref name="version"/> as the running version (job 716).</summary>
     public Solo(Func<UpdateChannel, IUpdateSource>? updateSources, string? version)
-        : this(updateSources, version, TestCulture.English)
+        : this(updateSources, version, TestCulture.English, null)
     {
     }
 
-    private Solo(Func<UpdateChannel, IUpdateSource>? updateSources, string? version, CultureInfo systemCulture)
+    private Solo(
+        Func<UpdateChannel, IUpdateSource>? updateSources, string? version, CultureInfo systemCulture,
+        Func<string, IntakeFolder>? intake)
     {
+        this.intake = intake;
         this.updateSources = updateSources;
         this.version = version;
         this.systemCulture = systemCulture;
@@ -555,6 +566,7 @@ internal sealed class Solo : IDisposable
             UpdateSources = updateSources,
             Version = version ?? UpdateChannels.CurrentVersion,
             SystemCulture = systemCulture,
+            Intake = intake?.Invoke(Folder),
         });
         apps.Add(app);
         return app;

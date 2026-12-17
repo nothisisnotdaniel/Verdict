@@ -114,6 +114,15 @@ public sealed class IntakeFolder
         }
     }
 
+    /// <summary>Test-only (job 753): called with the file name before <see cref="Scan"/> reads a file, so a test
+    /// can hold a scan there. Null in production; it never gets a path or any file content.</summary>
+    internal Action<string>? BeforeRead { get; set; }
+
+    /// <summary>Test-only (job 753): called with the file name before <see cref="Delete"/> deletes a file (also
+    /// the delete of a file whose content a scan refuses). Null in production; it never gets a path or any file
+    /// content.</summary>
+    internal Action<string>? BeforeDelete { get; set; }
+
     /// <summary>One scan; see the class summary.</summary>
     public IntakeScan Scan()
     {
@@ -163,6 +172,7 @@ public sealed class IntakeFolder
 
                 looked++;
                 string file = Path.Combine(path, name);
+                BeforeRead?.Invoke(name);
                 byte[] bytes;
                 try
                 {
@@ -218,6 +228,7 @@ public sealed class IntakeFolder
         }
 
         string file = Path.Combine(path, name);
+        BeforeDelete?.Invoke(name);
         lock (gate)
         {
             try

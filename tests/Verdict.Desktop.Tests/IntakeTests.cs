@@ -17,7 +17,7 @@ namespace Verdict.Desktop.Tests;
 /// names and the per-scan limit (AC-6), the intake loop (AC-7) and no listener in the sources (AC-9).</summary>
 public sealed class IntakeTests : IDisposable
 {
-    private const string Invalid = "The pushed question is not valid.";
+    internal const string Invalid = "The pushed question is not valid.";
 
     private readonly Solo solo = new();
 

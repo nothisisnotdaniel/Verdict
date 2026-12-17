@@ -66,6 +66,10 @@ internal sealed class VerdictAppOptions
     /// <summary>The store of <c>peers.json</c>; null: one on <see cref="Folder"/>. Tests pass one whose wait for
     /// the identity lock is zero.</summary>
     public PeerStore? PeerStore { get; init; }
+
+    /// <summary>The intake folder; null: one on <see cref="Folder"/>. Tests pass one whose test hooks hold a scan
+    /// or a delete (job 753).</summary>
+    public IntakeFolder? Intake { get; init; }
 }
 
 /// <summary>
@@ -126,6 +130,10 @@ internal sealed partial class VerdictApp : IDisposable
     private static readonly string QuietRepeat = new(['r', 'e', 'p', 'e', 'a', 't']);
 
     private readonly Lock gate = new();
+
+    // Held over one whole TakeIntake (scan, save, deletes), so two calls never scan the same file. Always taken
+    // before gate, never while gate is held; Changed is raised after both are released.
+    private readonly Lock intakeGate = new();
     private readonly TimeProvider time;
     private readonly IRandomSource random;
     private readonly INonceSource nonces;
@@ -209,7 +217,7 @@ internal sealed partial class VerdictApp : IDisposable
         }
 
         outbox = new FileOutboxStore(options.Folder);
-        intake = new IntakeFolder(options.Folder);
+        intake = options.Intake ?? new IntakeFolder(options.Folder);
         version = options.Version;
         if (options.UpdateSources is { } sources)
         {
@@ -736,45 +744,70 @@ internal sealed partial class VerdictApp : IDisposable
     /// becomes a <see cref="RequestStatus.Draft"/> request proposed by this instance (a new id, options <c>o1</c>, …,
     /// the Context source), stored before its file is deleted; nothing is sent. Refusals raise
     /// <see cref="IntakeRefusedCount"/>. Returns the number of drafts made; 0 when the save failed (the files stay
-    /// for the next scan).</summary>
+    /// for the next scan). The folder is scanned and the taken files are deleted outside the app lock, which is held
+    /// only to count refusals and to add and save the drafts; the intake lock makes the whole call one unit
+    /// (docs/intake.md, "Drafts").</summary>
     public int TakeIntake()
     {
         int made = 0;
         bool changed;
-        lock (gate)
+        lock (intakeGate)
         {
+            // 1. List, read and check the files: no app lock.
             IntakeScan scan = intake.Scan();
             changed = scan.Refusals.Count > 0;
-            if (scan.Refusals.Count > 0)
-            {
-                intakeRefusedCount += scan.Refusals.Count;
-                lastIntakeRefusal = scan.Refusals[^1];
-            }
+            bool saved = false;
 
-            if (scan.Taken.Count > 0)
+            // 2. Count the refusals, then add and save the drafts.
+            if (scan.Refusals.Count > 0 || scan.Taken.Count > 0)
             {
-                DateTimeOffset now = time.GetUtcNow();
-                List<StoredRequest> next = [.. requests];
-                foreach (IntakeFile file in scan.Taken)
+                lock (gate)
                 {
-                    next.Add(DraftOf(file.Question, now));
-                }
-
-                if (Commit(next, []) is null)
-                {
-                    foreach (IntakeFile file in scan.Taken)
+                    if (scan.Refusals.Count > 0)
                     {
-                        if (!intake.Delete(file.Name))
-                        {
-                            // Remembered by the folder, so the next scan does not make the draft again.
-                            intakeRefusedCount++;
-                            lastIntakeRefusal = IntakeFolder.NotDeleted;
-                        }
+                        intakeRefusedCount += scan.Refusals.Count;
+                        lastIntakeRefusal = scan.Refusals[^1];
                     }
 
-                    made = scan.Taken.Count;
-                    changed = true;
+                    if (scan.Taken.Count > 0)
+                    {
+                        DateTimeOffset now = time.GetUtcNow();
+                        List<StoredRequest> next = [.. requests];
+                        foreach (IntakeFile file in scan.Taken)
+                        {
+                            next.Add(DraftOf(file.Question, now));
+                        }
+
+                        saved = Commit(next, []) is null;
+                    }
                 }
+            }
+
+            if (saved)
+            {
+                // 3. Delete the taken files: no app lock.
+                int kept = 0;
+                foreach (IntakeFile file in scan.Taken)
+                {
+                    if (!intake.Delete(file.Name))
+                    {
+                        // Remembered by the folder, so the next scan does not make the draft again.
+                        kept++;
+                    }
+                }
+
+                // 4. Count the files that could not be deleted.
+                if (kept > 0)
+                {
+                    lock (gate)
+                    {
+                        intakeRefusedCount += kept;
+                        lastIntakeRefusal = IntakeFolder.NotDeleted;
+                    }
+                }
+
+                made = scan.Taken.Count;
+                changed = true;
             }
         }
 
