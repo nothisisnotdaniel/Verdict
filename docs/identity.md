@@ -138,8 +138,8 @@ What the code gives and does not give:
   first can only deny an invite this way; it cannot swap the card, which the check refuses.
 - The invitee's app marks the inviter Verified without a fingerprint compare: the code is the out-of-band check,
   so it is worth as much as the channel it travelled over, just as the manual compare is worth as much as the
-  channel used to compare. Both cover the signing key and the sealing key: the code's check covers the whole card,
-  and the fingerprint of the manual compare covers both keys.
+  channel used to compare. Both cover the signing key and the sealing key: the code's check covers the whole card
+  (see the check above), and the fingerprint of the manual compare covers both keys.
 - It works one way: the inviter does not learn who took the card and gets no peer. The invitee sends their own
   card or their own invite code back.
 - While the relay holds the card it can read the display name and the public keys in it ([relay.md](relay.md)).
@@ -195,9 +195,9 @@ card's `Fingerprint.Of` (signing key and sealing key), so a hand-edited or repla
 sealing key was replaced, loads Unverified. A `verified` written by a build before job 748 (the signing-key-only
 fingerprint) never equals it either: the file loads without error, still version 2 with the same shape and no
 migration, that peer is Unverified, and the next `Save` writes null for it (no `peers.v1.json`). Flags are applied
-after every card is added (two peers of one name can both stay Verified). Each entry has exactly `card` (a string) and `verified` (a
-string or null), each once; any other entry (missing or extra property, duplicate, other type) is refused with "The
-peer file is not valid." and the file is left as it is.
+after every card is added (two peers of one name can both stay Verified). Each entry has exactly `card` (a string)
+and `verified` (a string or null), each once; any other entry (missing or extra property, duplicate, other type) is
+refused with "The peer file is not valid." and the file is left as it is.
 
 A version 1 file (`{"version":1,"peers":["verdict-peer-v1.…", …]}`) loads with every peer Unverified. The next `Save`
 first copies it owner-only to `peers.v1.json` (never over an existing copy), then writes version 2. Older builds
