@@ -276,4 +276,22 @@
   <data name="The relay refused the invite." xml:space="preserve">
     <value>Das Relay hat die Einladung abgelehnt.</value>
   </data>
+  <data name="Set your name before you accept an invite." xml:space="preserve">
+    <value>Legen Sie Ihren Namen fest, bevor Sie eine Einladung annehmen.</value>
+  </data>
+  <data name="The inviter was added, but your card could not be sent back." xml:space="preserve">
+    <value>Der Einladende wurde hinzugefügt, aber Ihre Karte konnte nicht zurückgesendet werden.</value>
+  </data>
+  <data name="The invite reply matches no open invite." xml:space="preserve">
+    <value>Die Einladungsantwort passt zu keiner offenen Einladung.</value>
+  </data>
+  <data name="The invite reply payload is not valid." xml:space="preserve">
+    <value>Der Inhalt der Einladungsantwort ist ungültig.</value>
+  </data>
+  <data name="This peer is not verified, because its name reads like your own or like a peer you know. Compare fingerprints before you trust it." xml:space="preserve">
+    <value>Dieser Kontakt ist nicht bestätigt, weil sein Name wie Ihr eigener oder wie der eines bekannten Kontakts aussieht. Vergleichen Sie die Fingerabdrücke, bevor Sie ihm vertrauen.</value>
+  </data>
+  <data name="This peer is not verified, and a peer you had verified under the same name is no longer verified either. Compare both fingerprints before you trust them." xml:space="preserve">
+    <value>Dieser Kontakt ist nicht bestätigt, und ein Kontakt, den Sie unter demselben Namen bestätigt hatten, ist es auch nicht mehr. Vergleichen Sie beide Fingerabdrücke, bevor Sie ihnen vertrauen.</value>
+  </data>
 </root>

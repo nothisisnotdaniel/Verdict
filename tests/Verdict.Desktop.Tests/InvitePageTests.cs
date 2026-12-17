@@ -239,20 +239,206 @@ public sealed class InvitePageTests : IDisposable
         Assert.False(cut.Find("button.add").HasAttribute("aria-busy"));
     }
 
-    // AC-11: text with the invite prefix never goes to AddPeer, so a bad code gets the invite text.
-    [Fact]
-    public void AddPeer_ABadInviteCode_ShowsTheInviteRefusal()
+    // AC-11, job 749 AC-12: every text that starts with "verdict-invite-" goes to AcceptInviteAsync, never to
+    // AddPeer, so a broken code, an old v1 code and an unknown version all get the invite text.
+    [Theory]
+    [InlineData("verdict-invite-v2.broken")]
+    [InlineData("verdict-invite-v1.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("verdict-invite-v9")]
+    [InlineData("verdict-invite-")]
+    public void AddPeer_ABadInviteCode_ShowsTheInviteRefusal(string code)
     {
         VerdictApp bob = net.Open("Bob", 2);
         IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(bob);
 
-        cut.Find("textarea.paste").Change("verdict-invite-v1.broken");
+        cut.Find("textarea.paste").Change(code);
         cut.Find("button.add").Click();
 
         cut.WaitForAssertion(
             () => Assert.Equal("The invite code is not valid.", cut.Find(".add-peer .error").TextContent),
             Wait.Limit);
-        Assert.Equal("verdict-invite-v1.broken", BoxText(cut));
+        Assert.Equal(code, BoxText(cut));
+    }
+
+    // Job 749 AC-12: after the reply is taken the inviter's page shows who accepted, and the used code is gone.
+    [Fact]
+    public async Task YourCard_AfterTheReplyIsTaken_ShowsWhoAccepted_AndNoCode()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        cut.Find("button.create-invite").Click();
+        WaitForCode(cut);
+        Assert.Empty(cut.FindAll("p.invite-accepted"));
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        await Network.PollAsync(bob, alice);
+
+        // State: the page shows p.invite-accepted and the new peer's row.
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Equal(
+                    "Bob accepted your invite and is now in your peers.", cut.Find("p.invite-accepted").TextContent);
+                Assert.Single(cut.FindAll("li.peer"));
+            },
+            Wait.Limit);
+        Assert.Equal("status", cut.Find("p.invite-accepted").GetAttribute("role"));
+        Assert.Empty(cut.FindAll("p.invite-accepted-warning"));
+        Assert.Null(alice.Invite);
+        Assert.Empty(cut.FindAll("textarea.invite-code"));
+        Assert.Empty(cut.FindAll(".invite-note"));
+        Assert.Equal("Verified", cut.Find("li.peer .verification").TextContent);
+        Assert.Equal("Bob", cut.Find("li.peer .name").TextContent);
+    }
+
+    // Job 749 AC-12: the accepted note in German.
+    [Fact]
+    public async Task YourCard_AfterTheReplyIsTaken_InGerman()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.SetLanguage("de"));
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        await Network.PollAsync(bob, alice);
+
+        cut.WaitForAssertion(
+            () => Assert.Equal(
+                "Bob hat Ihre Einladung angenommen und ist jetzt in Ihren Kontakten.",
+                cut.Find("p.invite-accepted").TextContent),
+            Wait.Limit);
+    }
+
+    // Job 749 AC-12: the invitee's name is peer text: the note shows it cleaned (no markup, no direction override,
+    // one line), as the peer list does.
+    [Fact]
+    public async Task YourCard_TheAcceptedName_RendersThroughSafeText()
+    {
+        const string Name = "<b>Bo\u202Eb</b>\nMallory";
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(bob.SaveSettings(Name, net.RelayUrl.AbsoluteUri));
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        await Network.PollAsync(bob, alice);
+
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Single(cut.FindAll("p.invite-accepted"));
+                Assert.Single(cut.FindAll("li.peer"));
+            },
+            Wait.Limit);
+        Assert.Equal(Name, alice.InviteAcceptedBy);
+        IElement note = cut.Find("p.invite-accepted");
+        Assert.Equal(
+            SafeText.OneLine(Name) + " accepted your invite and is now in your peers.", note.TextContent);
+        Assert.NotEqual(Name, SafeText.OneLine(Name));
+        Assert.DoesNotContain('\u202E', note.TextContent);
+        Assert.DoesNotContain('\n', note.TextContent);
+        // The markup characters are text, not elements.
+        Assert.Empty(note.Children);
+        Assert.Contains("<b>", note.TextContent, StringComparison.Ordinal);
+    }
+
+    // Job 749 round 2 (AC-12): a reply under the name of a verified peer shows the fixed line that both are
+    // unverified now (role alert), in English and German; a new invite clears it with the note.
+    [Theory]
+    [InlineData(
+        "en",
+        "This peer is not verified, and a peer you had verified under the same name is no longer verified either. "
+        + "Compare both fingerprints before you trust them.")]
+    [InlineData(
+        "de",
+        "Dieser Kontakt ist nicht bestätigt, und ein Kontakt, den Sie unter demselben Namen bestätigt hatten, "
+        + "ist es auch nicht mehr. Vergleichen Sie beide Fingerabdrücke, bevor Sie ihnen vertrauen.")]
+    public async Task YourCard_AReplyUnderAVerifiedPeersName_ShowsTheClearedLine(string language, string text)
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(carol.SaveSettings("Bob", net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        Assert.Null(alice.SetLanguage(language));
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        await Network.PollAsync(bob, alice);
+
+        // State: the page shows the note, the line and both peer rows.
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Single(cut.FindAll("p.invite-accepted"));
+                Assert.Equal(text, cut.Find("p.invite-accepted-warning").TextContent);
+                Assert.Equal(2, cut.FindAll("li.peer").Count);
+            },
+            Wait.Limit);
+        Assert.Equal("alert", cut.Find("p.invite-accepted-warning").GetAttribute("role"));
+
+        cut.Find("button.create-invite").Click();
+
+        WaitForCode(cut);
+        Assert.Empty(cut.FindAll("p.invite-accepted-warning"));
+    }
+
+    // Job 749 round 2 (AC-12): a name that only reads like the own name shows the plain line.
+    [Theory]
+    [InlineData(
+        "en",
+        "This peer is not verified, because its name reads like your own or like a peer you know. "
+        + "Compare fingerprints before you trust it.")]
+    [InlineData(
+        "de",
+        "Dieser Kontakt ist nicht bestätigt, weil sein Name wie Ihr eigener oder wie der eines bekannten Kontakts "
+        + "aussieht. Vergleichen Sie die Fingerabdrücke, bevor Sie ihm vertrauen.")]
+    public async Task YourCard_AReplyUnderANameLikeTheOwn_ShowsTheUnverifiedLine(string language, string text)
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.SaveSettings("Alice Doe", net.RelayUrl.AbsoluteUri));
+        Assert.Null(bob.SaveSettings("Alice\nDoe", net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.SetLanguage(language));
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        await Network.PollAsync(bob, alice);
+
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Equal(text, cut.Find("p.invite-accepted-warning").TextContent);
+                Assert.Single(cut.FindAll("li.peer"));
+            },
+            Wait.Limit);
+        Assert.NotEqual("Verified", cut.Find("li.peer .verification").TextContent);
+    }
+
+    // Job 749 AC-12: a newer invite clears the note.
+    [Fact]
+    public async Task YourCard_ANewInvite_ClearsTheAcceptedNote()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.invite-accepted")), Wait.Limit);
+
+        cut.Find("button.create-invite").Click();
+
+        WaitForCode(cut);
+        Assert.Empty(cut.FindAll("p.invite-accepted"));
+        Assert.Null(alice.InviteAcceptedBy);
     }
 
     // AC-11: a card still goes to AddPeer and is added Unverified.
@@ -335,7 +521,7 @@ public sealed class InvitePageTests : IDisposable
         cut.WaitForAssertion(
             () =>
             {
-                Assert.StartsWith("verdict-invite-v1.", CodeShown(cut), StringComparison.Ordinal);
+                Assert.StartsWith("verdict-invite-v2.", CodeShown(cut), StringComparison.Ordinal);
                 Assert.False(cut.Find("button.create-invite").HasAttribute("disabled"));
             },
             Wait.Limit);

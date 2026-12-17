@@ -110,9 +110,11 @@ is the setting's name) and by the error line. No rule relates two settings: a `C
 
 An invite lets a Verdict user hand their peer card to someone with a short one-time code instead of the whole card
 ([identity.md](identity.md), "Invite code"). The relay only parks the card: it never parses it, and it never
-learns the code's check.
+learns the code's check. Since job 749 the `id` is derived from the code's secret by a one-way hash, so the relay
+does not learn the secret either, and the invitee's answer to the inviter is an ordinary sealed blob in the
+inviter's mailbox.
 
-- `POST /invites/{id}` stores the body under `id` (16 random bytes from the inviter, canonical base64url, 22
+- `POST /invites/{id}` stores the body under `id` (16 bytes the inviter derives from its code, canonical base64url, 22
   characters). The checks run in this order and the first that fails gives the answer: the client's rate (`429`
   `too many requests`), the id (`400`), the Content-Type (`415`, the same no-preflight rule as mailbox posts), the
   body size (`413` over 512 bytes, declared or chunked; `400` for an empty body), `MaxInvites` unexpired invites
