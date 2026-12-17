@@ -6,7 +6,11 @@ namespace Verdict.Identity;
 /// <summary>Keeps the peer book in <c>peers.json</c> in the data folder (docs/identity.md):
 /// <c>{"version":2,"peers":[{"card":"&lt;peer card&gt;","verified":"&lt;fingerprint&gt;"|null}, …]}</c>, written
 /// owner-only (0600 on Unix) and replaced atomically. A version 1 file (<c>"peers":["&lt;card&gt;", …]</c>) loads
-/// with every peer Unverified; the next save keeps it as <c>peers.v1.json</c> first.</summary>
+/// with every peer Unverified; the next save keeps it as <c>peers.v1.json</c> first. Every write holds
+/// <see cref="IdentityLock"/> and goes through a temp file with a random name; loading takes no lock. Another
+/// program (Context) may write the same file: <see cref="Change"/> applies a change to the book on disk, and
+/// <see cref="LoadIfChanged"/> tells when the file differs from what this store last loaded or saved. One store is
+/// not thread-safe; its user serialises the calls.</summary>
 public sealed class PeerStore
 {
     public const string FileName = "peers.json";
@@ -22,6 +26,11 @@ public sealed class PeerStore
     private readonly string folder;
     private readonly uint? owner;
     private readonly NativePlatform platform;
+    private readonly TimeSpan lockWait;
+    private int lockBusyCount;
+
+    /// <summary>The bytes of peers.json this store last loaded or saved; null when there was no file.</summary>
+    private byte[]? seen;
 
     public PeerStore(string folder)
         : this(folder, NativeFile.EffectiveUser(), NativePlatform.Current)
@@ -33,12 +42,23 @@ public sealed class PeerStore
     /// <param name="platform">The Unix flavour (<see cref="NativePlatform.Current"/>; tests pass an unknown
     /// one).</param>
     internal PeerStore(string folder, uint? owner, NativePlatform platform)
+        : this(folder, owner, platform, IdentityLock.DefaultWait)
+    {
+    }
+
+    /// <param name="lockWait">How long a write waits for <see cref="IdentityLock"/> (tests pass zero: one
+    /// try).</param>
+    internal PeerStore(string folder, uint? owner, NativePlatform platform, TimeSpan lockWait)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         this.folder = folder;
         this.owner = owner;
         this.platform = platform;
+        this.lockWait = lockWait;
     }
+
+    /// <summary>How many tries for the lock found it held by another holder.</summary>
+    internal int LockBusyCount => Volatile.Read(ref lockBusyCount);
 
     /// <summary>The book of <paramref name="own"/> with the stored peers; empty when there is no file yet. Throws
     /// <see cref="IdentityException"/> when the file is not valid, or is not a regular owner-only file (a link, a
@@ -48,7 +68,68 @@ public sealed class PeerStore
     public PeerBook Load(PublicIdentity own)
     {
         ArgumentNullException.ThrowIfNull(own);
-        PeerBook book = new(own);
+        byte[]? bytes = ReadOrNull();
+        PeerBook book = Parse(own, bytes);
+        seen = bytes;
+        return book;
+    }
+
+    /// <summary>Null when the bytes of <c>peers.json</c> equal those this store last loaded or saved (also when
+    /// there was and is no file); otherwise the book of the file as it is now, as <see cref="Load"/> returns it.
+    /// Throws as <see cref="Load"/> does for a file that is not valid or not safe; the next call reads again
+    /// then.</summary>
+    public PeerBook? LoadIfChanged(PublicIdentity own)
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        byte[]? bytes = ReadOrNull();
+        if (bytes is null ? seen is null : seen is not null && bytes.AsSpan().SequenceEqual(seen))
+        {
+            return null;
+        }
+
+        PeerBook book = Parse(own, bytes);
+        seen = bytes;
+        return book;
+    }
+
+    /// <summary>Writes every peer of <paramref name="book"/> (creating the folder 0700 if missing), holding the
+    /// lock. It replaces whatever another program wrote since the load: use <see cref="Change"/> to keep that.
+    /// Throws <see cref="IdentityException"/> "The data folder is in use by another program." (nothing written)
+    /// when the lock stays held past the wait limit.</summary>
+    public void Save(PeerBook book)
+    {
+        ArgumentNullException.ThrowIfNull(book);
+        OwnerOnlyFile.PrepareFolder(folder, owner, platform);
+        using IdentityLock held = Lock();
+        Write(held, book);
+    }
+
+    /// <summary>Reads <c>peers.json</c> from disk, applies <paramref name="change"/> to that book, saves it and
+    /// returns it, all under the lock, so a peer another program added in between is kept. When
+    /// <paramref name="change"/> throws, nothing is written and its exception passes through. Throws as
+    /// <see cref="Load"/> and <see cref="Save"/> do.</summary>
+    public PeerBook Change(PublicIdentity own, Action<PeerBook> change)
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        ArgumentNullException.ThrowIfNull(change);
+        OwnerOnlyFile.PrepareFolder(folder, owner, platform);
+        using IdentityLock held = Lock();
+        PeerBook book = Parse(own, ReadOrNull());
+        change(book);
+        Write(held, book);
+        return book;
+    }
+
+    private IdentityLock Lock()
+    {
+        return IdentityLock.Acquire(
+            folder, owner, platform, lockWait, () => Interlocked.Increment(ref lockBusyCount));
+    }
+
+    /// <summary>The bytes of peers.json, or null when there is no file; the folder and the file are checked as
+    /// <see cref="Load"/> says.</summary>
+    private byte[]? ReadOrNull()
+    {
         if (OwnerOnlyFile.Exists(folder))
         {
             // As KeyStore does: a data folder that others can write lets them swap peers.json.
@@ -56,12 +137,17 @@ public sealed class PeerStore
         }
 
         string path = Path.Combine(folder, FileName);
-        if (!OwnerOnlyFile.Exists(path))
+        return OwnerOnlyFile.Exists(path) ? ReadFile(path) : null;
+    }
+
+    private static PeerBook Parse(PublicIdentity own, byte[]? bytes)
+    {
+        PeerBook book = new(own);
+        if (bytes is null)
         {
             return book;
         }
 
-        byte[] bytes = ReadFile(path);
         List<(PublicIdentity Peer, string? Verified)> entries = [];
         try
         {
@@ -103,11 +189,8 @@ public sealed class PeerStore
         return book;
     }
 
-    /// <summary>Writes every peer of <paramref name="book"/> (creating the folder 0700 if missing).</summary>
-    public void Save(PeerBook book)
+    private void Write(IdentityLock held, PeerBook book)
     {
-        ArgumentNullException.ThrowIfNull(book);
-        OwnerOnlyFile.PrepareFolder(folder, owner, platform);
         using MemoryStream buffer = new();
         using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { Indented = true }))
         {
@@ -134,12 +217,10 @@ public sealed class PeerStore
             writer.WriteEndObject();
         }
 
-        string path = Path.Combine(folder, FileName);
-        KeepVersion1(path);
-        string temporary = path + ".new";
-        File.Delete(temporary);
-        KeyStore.CreateOwnerOnly(temporary, buffer.ToArray());
-        File.Move(temporary, path, overwrite: true);
+        byte[] bytes = buffer.ToArray();
+        KeepVersion1(Path.Combine(folder, FileName));
+        held.Write(FileName, bytes, overwrite: true);
+        seen = bytes;
     }
 
     private static int VersionOf(JsonElement root)

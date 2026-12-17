@@ -356,21 +356,26 @@ public sealed class InviteTests : IDisposable
         Assert.Empty(bob.Peers);
     }
 
-    // AC-9: the save is made to fail by a folder at peers.json.new; the book is reloaded from disk.
+    // AC-9: a failed save gives the fixed text; the book and peers.json stay as they were.
     [Fact]
     public async Task Accept_SaveFails_FixedTextAndTheBookIsReloaded()
     {
         VerdictApp alice = net.Open("Alice", 1);
-        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp bob = net.Open("Bob", 2, peerStore: net.ImpatientPeers("Bob"));
         VerdictApp carol = net.Open("Carol", 3);
         Assert.Null(bob.AddPeer(carol.OwnCard!));
         byte[] before = File.ReadAllBytes(PeersFile("Bob"));
         Assert.Null(await alice.CreateInviteAsync());
-        Directory.CreateDirectory(PeersFile("Bob") + ".new");
         int changes = 0;
         bob.Changed += () => Interlocked.Increment(ref changes);
 
-        string? refusal = await bob.AcceptInviteAsync(alice.Invite!.Code);
+        // The save fails as on develop since job 745: another holder of the identity lock, and a store that does
+        // not wait for it.
+        string? refusal;
+        using (net.HoldLock("Bob"))
+        {
+            refusal = await bob.AcceptInviteAsync(alice.Invite!.Code);
+        }
 
         Assert.Equal("The change could not be saved.", refusal);
         PeerView peer = Assert.Single(bob.Peers);

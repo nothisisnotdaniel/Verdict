@@ -29,7 +29,10 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
 
-Every store writes a `.new` file (created owner-only) and renames it over the old one. A file that is a link, not a
+Every store writes a `.new` file (created owner-only) and renames it over the old one; the key files and
+`peers.json`, which Context may write too, instead go through the identity lock (`identity.lock` in the same
+folder) and a temp file with a random name ([identity.md](identity.md), "Two apps, one folder"). A file that is a
+link, not a
 regular file, owned by another user, open to group or others, over its size limit (settings 64 KiB, requests
 64 MiB, outbox 96 MiB) or of another shape or version is refused with a fixed `IdentityException` ("The request
 file is not valid.", "The outbox file is a link.", ...) and left as it is.
@@ -57,19 +60,24 @@ Actions return null or a fixed text (never peer text):
   the clock reaches the expiry. A new invite replaces the shown one; the earlier code still works until it is
   taken or expires.
 - `AcceptInviteAsync(code)`: `InviteCode.Parse`, `RelayClient.TakeInviteAsync`, `InviteCode.Matches` on the bytes,
-  `PeerCard.Parse`, then the inviter is added to the peer book and marked Verified, `peers.json` is saved once and
-  `Changed` fires. A peer already known with the same signing and sealing key is only marked Verified and keeps its
+  `PeerCard.Parse`, then the inviter is added to the peer book and marked Verified in one change of the
+  `peers.json` on disk (`PeerStore.Change`, as `AddPeer` since job 745: under the identity lock, and a peer
+  another program added there is kept), and `Changed` fires. A peer already known with the same signing and sealing key is only marked Verified and keeps its
   stored name. Refusals, with the book and `peers.json` unchanged: "The invite code is not valid." (no request is
   sent), "Set a relay before you use invites.", "The invite was not found: it is used up or has expired." (`404`),
   "The invite does not match its code." (the card fails `Matches` or `PeerCard.Parse`: the relay handed out other
   bytes), the `PeerBook.Add` text for the own card or a known signing key with another sealing key, "The relay
   could not be reached." for any `RelayException` of the take (with the relay down the invite stays on it), and
-  "The change could not be saved." with the book reloaded. A card that was taken and then refused is gone from the
-  relay: the inviter makes a new code. Neither action holds the state lock during its HTTP call.
+  "The change could not be saved." with book and file unchanged. A card that was taken and then refused is gone
+  from the relay: the inviter makes a new code. Neither action holds the state lock during its HTTP call.
 - `SetPeerVerified(id, verified)`: sets or clears the peer's Verified flag and saves `peers.json`: "The peer is not
-  known." for an id that is no peer (also the own one), "The change could not be saved." with the book reloaded from
-  disk (the flag as it was) when the save fails; `Changed` fires on success. `OwnFingerprint` is the own signing
-  key's `Fingerprint.Of` ([identity.md](identity.md)), also before a name is set.
+  known." for an id that is no peer (also the own one); `Changed` fires on success. `OwnFingerprint` is the own
+  signing key's `Fingerprint.Of` ([identity.md](identity.md)), also before a name is set.
+- Both go through `PeerStore.Change` (job 745): the change is applied to the `peers.json` of that moment, under the
+  identity lock, and the saved book becomes the one in memory. So a peer Context added since the start is kept,
+  listed by `Peers` afterwards, and can be verified here. When the file cannot be read or written, or the lock is
+  held by another program past the wait limit (10 s), the answer is "The change could not be saved." and neither
+  the book in memory nor the file changes.
 - `TakeIntake()`, `DiscardDraft(key)`: drafts pushed from Context ([intake.md](intake.md)); `Send` with
   `ProposeDraft.DraftKey` opens that draft (same id and source) instead of a new request ("The draft is not known.").
 - `Send(draft)`: builds the request (id: 16 bytes from `IRandomSource`, base64url; option ids `o1`, `o2`, ...;
@@ -123,7 +131,11 @@ update still goes out; after an `Escalate` deadline they are taken on the escala
 
 ## Inbound rules
 
-`MessageInbox` (the poller's `IRelayInbox`) hands each blob to `VerdictApp.Receive`. A blob is taken only when:
+`MessageInbox` (the poller's `IRelayInbox`) hands each blob to `VerdictApp.Receive`. Before it opens a blob,
+`Receive` reads `peers.json` again when its bytes changed (`PeerStore.LoadIfChanged`, job 745): a peer that Context
+added is accepted without a restart, and one it removed is refused from then on. When the file cannot be read
+safely, `Receive` returns false: nothing changes, nothing is counted as refused and the blob stays on the relay
+for the next poll; the old book is never used in its place. A blob is taken only when:
 
 - it opens (`Envelope.Open`: addressed to this instance, signed by a peer);
 - `request`: it names this instance as decider or consulted, and its (asker, id) is new;

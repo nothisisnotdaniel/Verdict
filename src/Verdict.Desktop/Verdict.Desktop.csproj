@@ -9,6 +9,9 @@
     <!-- The UI languages (docs/desktop.md, "Language"): Resources/*.resx are embedded by the SDK's default items;
          the .de.resx files build the de satellite assembly. -->
     <SatelliteResourceLanguages>en;de</SatelliteResourceLanguages>
+    <!-- CS8002: Photino.Blazor and Photino.NET have no strong name. The app is public-signed only so that
+         InternalsVisibleTo can name it by key; .NET does not check strong names when it loads assemblies. -->
+    <NoWarn>$(NoWarn);CS8002</NoWarn>
   </PropertyGroup>
 
   <!-- Photino.Blazor: the webview host Context uses and audits (spec 704). -->
@@ -36,7 +39,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Verdict.Desktop.Tests" />
+    <InternalsVisibleTo Include="Verdict.Desktop.Tests" Key="$(VerdictPublicKey)" />
   </ItemGroup>
 
 </Project>

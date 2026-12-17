@@ -32,8 +32,9 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
 | `signing.key` | the Ed25519 private key (seed): exactly 32 raw bytes |
 | `sealing.key` | the X25519 private key: exactly 32 raw bytes |
 
-- A missing key file is created with 32 new random bytes: written to `<file>.new` (created with `CreateNew`), then
-  moved to its name. A missing folder is created.
+- A missing key file is created with 32 new random bytes, under the identity lock and through a temp file with a
+  random name (see "Two apps, one folder"), then moved to its name without replacing a file that is there. When
+  both key files exist they are only read: no lock, no write. A missing folder is created.
 - The data folder (`OwnerOnlyFile.PrepareFolder`, also used by `PeerStore`) is created `0700` when nothing is
   there. Otherwise it is opened without following a link (below) and refused, with nothing created in it, when it
   is a symbolic link ("The data folder is a link."), not a folder ("The data folder is not a folder.") or, on macOS
@@ -188,8 +189,9 @@ first copies it owner-only to `peers.v1.json` (never over an existing copy), the
 refuse version 2 (a downgrade); `peers.v1.json` keeps the old file for them.
 
 `Load` first checks an existing data folder as `KeyStore` does (a link, not a folder or another owner is refused; a
-wider folder is narrowed to `0700`); `Save` checks it the same way and creates a missing one. `Save` writes
-`peers.json.new` owner-only (`0600` on Unix, from creation) and moves it over `peers.json`. `Load(own)` gives an
+wider folder is narrowed to `0700`); `Save` checks it the same way and creates a missing one. `Save` takes the
+identity lock, writes a temp file with a random name owner-only (`0600` on Unix, from creation) and moves it over
+`peers.json` (see "Two apps, one folder", also for `Change` and `LoadIfChanged`). `Load(own)` gives an
 empty book when there is no file, reads each card through `PeerCard.Parse` and `PeerBook.Add`, and refuses an empty
 file or one over 1 MiB, any other shape, a version other than 1 or 2, or a bad card with `IdentityException`. The peer book is the trust
 anchor (only its keys can sign a message `Open` accepts), so `Load` reads `peers.json` through the same
@@ -197,6 +199,78 @@ anchor (only its keys can sign a message `Open` accepts), so `Load` reads `peers
 is not a regular file." (a folder, a FIFO or device), "The peer file is owned by another user." and "The peer file
 grants access to group or others." (macOS and Linux), "The peer file is not valid." (the size), "The peer file
 could not be opened." and "The peer file could not be checked."
+
+## Two apps, one folder
+
+Verdict and Context can run at the same time on one data folder, with one identity and one peer book (job 745).
+Three rules keep them from damaging each other's files. They cover `signing.key`, `sealing.key` and `peers.json`
+only; the other files of the folder belong to one app each.
+
+**The lock.** Every write of those three files holds `identity.lock`, a file in the data folder (`IdentityLock`):
+
+- macOS and Linux: an exclusive `flock` on the open file, taken without blocking. It works between processes and
+  between two opens in one process, and the system ends it when the holder exits or crashes. Windows: the file is
+  opened with no sharing, so a second open fails while the first is open.
+- A try that finds the lock held is repeated every 20 ms until the wait limit has passed (10 s; the stores'
+  internal constructors take another, zero meaning one try). Then the write fails with the `IdentityException`
+  "The data folder is in use by another program." and has changed nothing.
+- The lock file is empty, created owner-only (`0600`) with `CreateNew` and never deleted (deleting it would let
+  two programs lock two different files). It is opened without following a link and checked on the open handle:
+  "The lock file is a link.", "The lock file is not a regular file.", "The lock file is owned by another user."
+  (macOS and Linux), "The lock file could not be opened." and "The lock file could not be checked." refuse the
+  write. The folder itself was checked before (`OwnerOnlyFile.PrepareFolder`).
+- Letting go unlocks first and closes then: a child process started at that moment holds a copy of the open file
+  until its `exec`, and a close alone would keep the lock that long.
+- Reading takes no lock. A reader sees the old file or the new one, never a half-written one, because every
+  write is a move of a complete file.
+
+**Temp names.** A write goes to `<file>.<32 lower-case hex digits>.tmp` (for example
+`peers.json.0123456789abcdef0123456789abcdef.tmp`): 16 bytes from `RandomNumberGenerator`, so no other program can
+know the name before; the file is created with `CreateNew` (an existing file or link makes the write fail) and
+owner-only from its creation. It is then moved to its name and is gone after the write, also when the write fails.
+A crash can leave one behind: each write, once it holds the lock, first deletes every file of that pattern for the
+three names, and the `<file>.new` earlier versions used. No other file is deleted.
+
+**The file is the truth.** A book in memory is a copy that another program may have outdated:
+
+- `PeerStore.Change(own, change)` is how a running program edits the book: under the lock it reads `peers.json`
+  as `Load` does, applies `change` to that book, writes it and returns it. So a peer the other app added a moment
+  ago is kept. When `change` throws, nothing is written and the exception passes through. `Save(book)` still
+  replaces the whole file with the book given (the last writer wins); use it only for a book that was read under
+  the caller's own control, such as in a test or a first setup.
+- `PeerStore.LoadIfChanged(own)` returns null while the bytes of `peers.json` are the ones this store last loaded
+  or wrote, and the newly loaded book otherwise (an empty one when the file is gone). It compares the bytes, never
+  size or time, so two changes within one clock tick are seen. A file that cannot be read safely throws exactly as
+  `Load` does, every time, until it is valid again; a caller must never go on with its old book then.
+- `KeyStore.LoadOrCreate` creates missing keys under the lock and looks again once it holds it: of two programs
+  that start on an empty folder at the same time, the second loads the keys the first wrote. Both return the
+  identity on disk.
+
+**Every program on the folder must be from job 745 or later.** A Verdict from before it takes no lock, writes
+`<file>.new` (which a newer program deletes as a leftover, so the older one's save fails) and replaces the whole
+`peers.json` with the book it loaded at its start, which drops a peer the other app added since. Update Verdict
+before Context shares its data folder.
+
+The desktop app uses `Change` for `AddPeer` and `SetPeerVerified` and `LoadIfChanged` before each received message
+([desktop.md](desktop.md)).
+
+### Strong name
+
+Context is strong-named, so the assemblies it references must be too (`CS8002` otherwise). `Directory.Build.props`
+sets `SignAssembly`, `PublicSign` and `AssemblyOriginatorKeyFile` (`Verdict.snk`) for every project, the way
+Context does with `Context.snk`:
+
+- `Verdict.snk` (repo root, 288 bytes) is a **public key blob only**: a 2048-bit RSA public key. There is no
+  private key. The key pair was made once in memory (`openssl genrsa 2048` piped into
+  `openssl rsa -noout -modulus`); only the modulus was written, in the blob format, and the private half was
+  never stored and is gone. Nobody can full-sign with it, and nothing needs to: a public-signed assembly carries
+  the key and its token, which is all the compiler asks for. .NET does not verify strong names when it loads an
+  assembly, so the name is an identity, not a protection.
+- `VerdictPublicKey` in `Directory.Build.props` is the hex text of that file. Every `InternalsVisibleTo` names its
+  friend with `Key="$(VerdictPublicKey)"`; a friend without the key no longer compiles.
+- `Verdict.Core`, `Verdict.Identity` and `Verdict.Outputs` build without `CS8002` (BouncyCastle is strong-named).
+  Only `Verdict.Desktop` turns the warning off, for `Photino.Blazor` and `Photino.NET`, which have no strong name.
+- `StrongNameTests` check the token of the three libraries, the file's size and kind, and the friends' keys.
 
 ## Envelope (one message, one recipient)
 

@@ -160,35 +160,16 @@ internal sealed partial class VerdictApp
 
     private string? AddVerified(PublicIdentity peer)
     {
-        lock (gate)
+        return ChangePeers(current =>
         {
-            PublicIdentity? known = book.Find(peer.SigningKey);
-            try
+            PublicIdentity? known = current.Find(peer.SigningKey);
+            if (known is null || !known.HasSealingKey(peer.SealingKey))
             {
-                if (known is null || !known.HasSealingKey(peer.SealingKey))
-                {
-                    // Refuses the own keys and a known signing key with another sealing key.
-                    book.Add(peer);
-                }
-
-                book.SetVerified(peer.SigningKey, true);
-            }
-            catch (IdentityException error)
-            {
-                return error.Message;
+                // Refuses the own keys and a known signing key with another sealing key.
+                current.Add(peer);
             }
 
-            try
-            {
-                peerStore.Save(book);
-            }
-            catch (Exception error) when (IsStoreError(error))
-            {
-                book = peerStore.Load(OwnIdentity(settings.Name));
-                return SaveFailed;
-            }
-        }
-
-        return null;
+            current.SetVerified(peer.SigningKey, true);
+        });
     }
 }
