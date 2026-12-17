@@ -180,7 +180,10 @@ public sealed class GitAdrModeTests : IDisposable
             .ToArray();
 
         Assert.NotEmpty(targets);
-        Assert.All(targets, target => Assert.EndsWith(".SafeFileHandle", target, StringComparison.Ordinal));
+        Assert.All(targets, target => Assert.True(
+            target.EndsWith(".SafeFileHandle", StringComparison.Ordinal),
+            "GitAdrChannel.cs sets a file mode on '" + target + "'. Pass the stream's handle directly "
+            + "(stream.SafeFileHandle), never a path: this check reads only the first argument's text."));
     }
 
     private string Marked()
