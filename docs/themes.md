@@ -185,8 +185,8 @@ what it changes in the app's language ("Keys and tokens", Label). On a Cream bas
 frame set reads `Sidebar: <label>` (German `Seitenleiste: `) and the card set `Cards: <label>` (`Karten: `); no other
 base has a prefix. A group label never repeats its group word, so the frame set reads `Sidebar: Bar background` and
 `Sidebar: Navigation text` (`Seitenleiste: Hintergrund der Leiste`, `Seitenleiste: Navigationstext`) for `frame` and
-`sidebar-text` ("Keys and tokens", Labels); field order, `data-key` values and the group are the same on every base. The editor previews every change and lists contrast warnings (English, naming tokens); while it is
-open the theme buttons are disabled. Opening the form, the editor, a rename or a delete confirm moves keyboard focus
-to its name field, heading, rename field or Cancel. Save writes the file (nothing before Save) and chooses a new
-theme. Every theme name goes through `SafeText.OneLine`, is Razor-encoded and is cut by CSS with the full text in
-`title`.
+`sidebar-text` ("Keys and tokens", Labels); field order, `data-key` values and the group are the same on every base.
+The editor previews every change and lists contrast warnings (English, naming tokens); while it is open the theme
+buttons are disabled. Opening the form, the editor, a rename or a delete confirm moves keyboard focus to its name
+field, heading, rename field or Cancel. Save writes the file (nothing before Save) and chooses a new theme. Every
+theme name goes through `SafeText.OneLine`, is Razor-encoded and is cut by CSS with the full text in `title`.
