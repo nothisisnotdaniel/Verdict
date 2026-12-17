@@ -256,13 +256,14 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   set) the "Create invite code" button (`button.create-invite`, disabled and `aria-busy="true"` while the upload
   runs, so two clicks make one invite); after a click the code shows in a read-only field labelled "Invite code"
   (`textarea#invite-code.invite-code`, a text area as the card above it, so the code wraps in a narrow window)
-  with its own Copy button (`button.copy-invite`, `aria-label` "Copy invite code", note in `role="status"`) and the note "Valid until <time>. Works once." (`.invite-note`); a refusal shows
-  in `p.invite-error` (`role="alert"`). The page reads `App.Invite` on every render, so the first render after
-  the expiry shows no code. "Add a peer": one box to paste a
-  peer's card or an invite code (the placeholder names both). Text that starts with `verdict-invite-v1.` after
-  trimming goes to `AcceptInviteAsync`, anything else to `AddPeer`; while the fetch runs the Add button is disabled
-  and `aria-busy="true"`; on success the box is cleared and the inviter is listed as Verified, on a refusal the
-  text stays and the alert shows it. "Your peers": each peer's name, its fingerprint (`<code class="fingerprint">`, monospace) and its
+  with its own Copy button (`button.copy-invite`, `aria-label` "Copy invite code", note in `role="status"`) and
+  the note "Valid until <time>. Works once." (`.invite-note`); a refusal shows in `p.invite-error`
+  (`role="alert"`). The page reads `App.Invite` on every render, so the first render after the expiry shows no
+  code. "Add a peer": one box to paste a peer's card or an invite code (the placeholder names both). Text that
+  starts with `verdict-invite-v1.` after trimming goes to `AcceptInviteAsync`, anything else to `AddPeer`; while
+  the fetch runs the Add button is disabled and `aria-busy="true"`; on success the box is cleared and the inviter
+  is listed as Verified, on a refusal the text stays and the alert shows it. "Your peers": each peer's name, its
+  fingerprint (`<code class="fingerprint">`, monospace) and its
   status as text, "Verified" or "Unverified", or an empty state without peers. An Unverified peer has Verify, which
   opens the compare step inline under that peer (one at a time): "Your fingerprint" and "<name>'s fingerprint" side
   by side, with "Cancel" (changes and saves nothing) and then "They match: mark verified" (marks the peer Verified
