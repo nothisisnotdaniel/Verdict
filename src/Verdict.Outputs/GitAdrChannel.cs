@@ -180,9 +180,15 @@ public sealed class GitAdrChannel : IOutputChannel
     }
 
     /// <summary>Changes the superseded ADR's status and adds the link to the new one (only when it is not marked
-    /// yet): written to a new temp file next to it with the old file's mode (macOS and Linux), then moved over
-    /// it.</summary>
-    private static async Task MarkSupersededAsync(string oldFile, string newName, CancellationToken cancel)
+    /// yet): written to a new temp file next to it, which gets the old file's mode on its open handle (macOS and
+    /// Linux), then moved over it.</summary>
+    /// <param name="beforeMode">A test seam, null in production: called with the temp file's path after the text is
+    /// written and before the mode is set.</param>
+    internal static async Task MarkSupersededAsync(
+        string oldFile,
+        string newName,
+        CancellationToken cancel,
+        Action<string>? beforeMode = null)
     {
         (string text, UnixFileMode? mode) = ReadAdr(oldFile);
         string? marked = AdrDocument.MarkSuperseded(text, newName);
@@ -194,13 +200,7 @@ public sealed class GitAdrChannel : IOutputChannel
         string temp = oldFile + "." + Path.GetRandomFileName() + ".tmp";
         try
         {
-            await WriteNewAsync(temp, marked, cancel);
-            if (mode is { } kept && !OperatingSystem.IsWindows())
-            {
-                // The replaced ADR keeps the file mode it had (the temp file got the default one).
-                File.SetUnixFileMode(temp, kept);
-            }
-
+            await WriteMarkedAsync(temp, marked, mode, beforeMode, cancel);
             File.Move(temp, oldFile, overwrite: true);
         }
         finally
@@ -209,6 +209,32 @@ public sealed class GitAdrChannel : IOutputChannel
             {
                 File.Delete(temp);
             }
+        }
+    }
+
+    /// <summary>Writes the marked text to the new file <paramref name="temp"/> and gives it the mode the replaced
+    /// ADR had (the file is created with the default one). The mode is set on the handle the file was created with,
+    /// after the flush and before that handle closes, never by path: an entry swapped in at the temp path in between
+    /// cannot get it.</summary>
+    private static async Task WriteMarkedAsync(
+        string temp,
+        string marked,
+        UnixFileMode? mode,
+        Action<string>? beforeMode,
+        CancellationToken cancel)
+    {
+        FileStreamOptions options = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        await using FileStream stream = new(temp, options);
+        await using (StreamWriter writer = new(stream, new System.Text.UTF8Encoding(false), leaveOpen: true))
+        {
+            await writer.WriteAsync(marked.AsMemory(), cancel);
+        }
+
+        await stream.FlushAsync(cancel);
+        beforeMode?.Invoke(temp);
+        if (mode is { } kept && !OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(stream.SafeFileHandle, kept);
         }
     }
 

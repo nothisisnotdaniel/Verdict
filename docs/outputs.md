@@ -295,8 +295,11 @@ repository.
    becomes `status: superseded by <new file>` and the line `Superseded by [ADR MMMM](<new file>).` is added under
    its title (its line ends kept; nothing else changes; no change when it is already marked); it is read once
    through a handle opened without following a link at its name and checked on that handle (a regular file, at
-   most 1 MB; otherwise `RetryLater` "The ADR file could not be written."), then written to a new temp file with
-   the old file's mode (macOS and Linux) and moved over the old one.
+   most 1 MB; otherwise `RetryLater` "The ADR file could not be written."), then written to a new temp file
+   (`<old file>.<random>.tmp`, created, never reused) and moved over the old one. On macOS and Linux the temp file
+   gets the old file's mode before the move: it is set on the temp file's open handle (the one the file was created
+   and written with, after the flush), never by path, so an entry swapped in at the temp path cannot get the mode
+   (job 755). When the write fails, the temp file is removed and the old ADR stays as it was.
    One commit holds both files. No such ADR: the new ADR has no link
    lines and no other file is touched. A rerun after the commit is `Published`; a rerun before it uses the old file
    its front matter names.
