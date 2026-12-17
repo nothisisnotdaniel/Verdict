@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
+using Verdict.Core.Tests;
 
 namespace Verdict.Desktop.Tests;
 
@@ -28,5 +30,88 @@ public sealed class RenameTests
         Assert.Equal("Your verdict is sent; the proposer has not taken it yet.", VerdictApp.VerdictSent);
         Assert.Equal("Only the proposer can reopen a request.", VerdictApp.ReopenNotAsker);
         Assert.Equal("The proposer has too many open requests here.", VerdictApp.AskerFull);
+    }
+
+    // Job 757, AC-1 and AC-2: the comments of the desktop sources say proposer in prose; the model term asker
+    // shows only in identifiers and in paramref and cref tags.
+    [Fact]
+    public void DesktopComments_SayProposerNotAsker()
+    {
+        string folder = RepoFiles.PathOf("src", "Verdict.Desktop");
+        List<string> found = [];
+        HashSet<string> sayProposer = [];
+        foreach (string path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(folder, path).Replace('\\', '/');
+            bool source = relative.EndsWith(".cs", StringComparison.Ordinal)
+                || relative.EndsWith(".razor", StringComparison.Ordinal);
+            if (!source || IsBuildOutput(relative))
+            {
+                continue;
+            }
+
+            string text = File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal);
+            foreach ((int line, string comment) in CommentsOf(text))
+            {
+                if (AskerWord.IsMatch(comment))
+                {
+                    found.Add($"{relative}:{line}: {comment.Trim()}");
+                }
+
+                if (ProposerWord.IsMatch(comment))
+                {
+                    sayProposer.Add(relative);
+                }
+            }
+        }
+
+        Assert.True(found.Count == 0, "Comments that say asker:\n" + string.Join("\n", found));
+        Assert.Contains("VerdictApp.cs", sayProposer);
+        Assert.Contains("Views.cs", sayProposer);
+        Assert.Contains("RequestPage.razor", sayProposer);
+    }
+
+    private static readonly Regex AskerWord = new(@"\baskers?\b", RegexOptions.CultureInvariant);
+
+    private static readonly Regex ProposerWord = new(@"\bproposer", RegexOptions.CultureInvariant);
+
+    private static readonly Regex ReferenceTag = new(
+        @"<(?:paramref\s+name|see\s+cref)=""[^""]*""\s*/>",
+        RegexOptions.CultureInvariant);
+
+    private static readonly Regex RazorComment = new(@"@\*.*?\*@", RegexOptions.Singleline);
+
+    private static bool IsBuildOutput(string relative)
+    {
+        string[] parts = relative.Split('/');
+        return parts.Contains("bin") || parts.Contains("obj");
+    }
+
+    /// <summary>The comment text per line (1-based): the rest of a line from its first <c>//</c>, and each line of
+    /// a Razor <c>@* … *@</c> block, without paramref and cref tags.</summary>
+    private static List<(int Line, string Comment)> CommentsOf(string text)
+    {
+        List<(int Line, string Comment)> comments = [];
+        string[] lines = text.Split('\n');
+        for (int index = 0; index < lines.Length; index++)
+        {
+            int start = lines[index].IndexOf("//", StringComparison.Ordinal);
+            if (start >= 0)
+            {
+                comments.Add((index + 1, ReferenceTag.Replace(lines[index][start..], string.Empty)));
+            }
+        }
+
+        foreach (Match block in RazorComment.Matches(text))
+        {
+            int line = text[..block.Index].Count(character => character == '\n') + 1;
+            foreach (string part in block.Value.Split('\n'))
+            {
+                comments.Add((line, ReferenceTag.Replace(part, string.Empty)));
+                line++;
+            }
+        }
+
+        return comments;
     }
 }

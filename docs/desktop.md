@@ -282,7 +282,9 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   Sent list no drafts. The Request page of a request with a source shows the same "From Context" line. No drafts:
   an empty state.
 - **Propose** (`ProposePage`, job 735; users see "Propose" and "proposer", while the model, the stored files and
-  the wire keep the term `asker`): four numbered sections. 1 Question: question and context. 2 Options: two or more options (title, pros
+  the wire keep the term `asker`; comments in `src/Verdict.Desktop/` say "proposer" in prose and name the model term
+  only through identifiers such as `DecideAsAsker`, job 757, checked by `RenameTests`): four numbered sections.
+  1 Question: question and context. 2 Options: two or more options (title, pros
   and cons one per line, add and remove) and the recommendation. 3 People: "me" and every peer, each with a
   segmented control (`role="radiogroup"`, `aria-label` "Role for <name>") Decides / Consulted / — (none); choosing
   one replaces the person's earlier role. 4 Rules: a segmented control of the four rules with a one-line

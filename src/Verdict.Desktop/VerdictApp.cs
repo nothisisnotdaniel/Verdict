@@ -40,11 +40,11 @@ internal sealed class VerdictAppOptions
     /// <summary>The running version: the build's channel and the version the pages and the update log show.</summary>
     public string Version { get; init; } = UpdateChannels.CurrentVersion;
 
-    /// <summary>How many stored requests one asker may have open here; a further request from them is dropped
+    /// <summary>How many stored requests one proposer may have open here; a further request from them is dropped
     /// (<see cref="VerdictApp.AskerFull"/>).</summary>
     public int InboundOpenPerAsker { get; init; } = 50;
 
-    /// <summary>How many open stored requests other askers may have here in total; a further request is dropped
+    /// <summary>How many open stored requests other proposers may have here in total; a further request is dropped
     /// (<see cref="VerdictApp.InboxFull"/>).</summary>
     public int InboundOpenTotal { get; init; } = 500;
 
@@ -57,7 +57,7 @@ internal sealed class VerdictAppOptions
     /// it, so their results do not depend on the machine.</summary>
     public CultureInfo SystemCulture { get; init; } = CultureInfo.CurrentUICulture;
 
-    /// <summary>The bytes the stored requests one asker proposed may take in <c>requests.json</c>, open or closed
+    /// <summary>The bytes the stored requests one proposer proposed may take in <c>requests.json</c>, open or closed
     /// (8 MiB); a received request, update or reminder that would make that share larger than this, and larger than
     /// it was, is dropped (<see cref="VerdictApp.AskerShareFull"/>), so one peer cannot fill the inbound budget for
     /// every other one.</summary>
@@ -75,9 +75,9 @@ internal sealed class VerdictAppOptions
 /// <summary>
 /// The desktop app's service (docs/desktop.md): keys, settings, peers, requests and the outbox of one data folder;
 /// the actions the pages call (settings, add peer, send, comment, verdict); and the inbound side the relay poller
-/// feeds (<see cref="Receive"/>). The asker's instance is the authority: participants send comments and verdicts to
-/// the asker, the asker applies them and sends every participant a signed update with a higher revision
-/// (docs/messages.md). The asker's instance also keeps the deadlines (<see cref="CheckDeadlines"/>): one reminder to
+/// feeds (<see cref="Receive"/>). The proposer's instance is the authority: participants send comments and verdicts to
+/// the proposer, the proposer applies them and sends every participant a signed update with a higher revision
+/// (docs/messages.md). The proposer's instance also keeps the deadlines (<see cref="CheckDeadlines"/>): one reminder to
 /// the deciders who have not answered, then the outcome at the deadline. Questions pushed from Context into
 /// <c>intake/</c> become drafts (<see cref="TakeIntake"/>, docs/intake.md). Every action returns null or a fixed
 /// refusal text; peer text never appears in one. Thread-safe: one lock guards the state.
@@ -819,8 +819,8 @@ internal sealed partial class VerdictApp : IDisposable
         return made;
     }
 
-    /// <summary>Comments on a request: the asker adds it at once and sends an update; a participant sends it to the
-    /// asker (it shows once the asker's update arrives).</summary>
+    /// <summary>Comments on a request: the proposer adds it at once and sends an update; a participant sends it to the
+    /// proposer (it shows once the proposer's update arrives).</summary>
     public string? Comment(string key, string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -871,8 +871,8 @@ internal sealed partial class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>Gives this instance's verdict: the asker applies it at once and sends an update; a decider who is
-    /// not the asker sends a signed verdict to the asker. The model's refusals come back as their text.</summary>
+    /// <summary>Gives this instance's verdict: the proposer applies it at once and sends an update; a decider who is
+    /// not the proposer sends a signed verdict to the proposer. The model's refusals come back as their text.</summary>
     public string? GiveVerdict(string key, string optionId, string? reason)
     {
         ArgumentNullException.ThrowIfNull(optionId);
@@ -898,7 +898,7 @@ internal sealed partial class VerdictApp : IDisposable
             if (ownChoice is not null
                 && (Taken(stored, request) || !string.Equals(ownChoice, optionId, StringComparison.Ordinal)))
             {
-                // A verdict is final; a decider may only send the same one again while the asker has not taken it.
+                // A verdict is final; a decider may only send the same one again while the proposer has not taken it.
                 return VerdictGiven;
             }
 
@@ -938,7 +938,7 @@ internal sealed partial class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>The asker decides its escalated request (<see cref="DecisionRequest.DecideAsAsker"/>) and sends the
+    /// <summary>The proposer decides its escalated request (<see cref="DecisionRequest.DecideAsAsker"/>) and sends the
     /// update; a deadline that is due but not yet applied is applied first. The model's refusals come back as their
     /// text.</summary>
     public string? DecideAsAsker(string key, string optionId)
@@ -980,7 +980,7 @@ internal sealed partial class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>The asker reopens its decided request (<see cref="DecisionRequest.Reopen"/>) with an optional new
+    /// <summary>The proposer reopens its decided request (<see cref="DecisionRequest.Reopen"/>) with an optional new
     /// deadline, saves it and sends the update to every participant; a reminder sent for the earlier round counts no
     /// more. The model's refusals come back as their text.</summary>
     public string? Reopen(string key, DateTimeOffset? deadline)
@@ -1062,7 +1062,7 @@ internal sealed partial class VerdictApp : IDisposable
     /// <summary>Takes one fetched blob (<see cref="MessageInbox"/>). Every blob that does not open, is refused or
     /// replays a known one is dropped: it changes nothing, is never answered, counts in <see cref="RefusedCount"/>
     /// and returns true, so the poller deletes it. So is a new request over the open caps (<see cref="AskerFull"/>,
-    /// <see cref="InboxFull"/>), a request, update or reminder that would grow its asker's share past the limit
+    /// <see cref="InboxFull"/>), a request, update or reminder that would grow its proposer's share past the limit
     /// (<see cref="AskerShareFull"/>) and any change that would make the request file larger than the inbound byte
     /// budget (<see cref="StoreFull"/>, nothing written). The one exception is an identical repeat of a verdict already
     /// held (same decider, current round, same option, any reason): it is dropped the same way but not counted.
@@ -1465,7 +1465,7 @@ internal sealed partial class VerdictApp : IDisposable
             return "The request is already known.";
         }
 
-        // Counted by the asker of the verified envelope (sender); requests this instance proposed never count.
+        // Counted by the proposer of the verified envelope (sender); requests this instance proposed never count.
         if (requests.Count(stored => stored.Record.Asker == sender && stored.Record.Status == RequestStatus.Open)
             >= inboundOpenPerAsker)
         {
@@ -1610,7 +1610,7 @@ internal sealed partial class VerdictApp : IDisposable
         return null;
     }
 
-    /// <summary>A reminder from the asker of a known open request in which this instance decides and has sent no
+    /// <summary>A reminder from the proposer of a known open request in which this instance decides and has sent no
     /// verdict, taken once: it only stores when it came (<see cref="StoredRequest.Reminded"/>).</summary>
     private string? ReceiveReminder(ParticipantId sender, byte[] payload)
     {
@@ -1651,7 +1651,7 @@ internal sealed partial class VerdictApp : IDisposable
         return null;
     }
 
-    /// <summary>The asker's share: the saved bytes of every stored request <paramref name="asker"/> proposed, open
+    /// <summary>The proposer's share: the saved bytes of every stored request <paramref name="asker"/> proposed, open
     /// or closed (<see cref="RequestStore.EntryBytes"/>); 0 for this instance, whose requests never count.</summary>
     private long ShareOf(ParticipantId asker)
     {
@@ -1664,7 +1664,7 @@ internal sealed partial class VerdictApp : IDisposable
     }
 
     /// <summary>True when replacing <paramref name="old"/> (a request of <paramref name="asker"/>) by
-    /// <paramref name="next"/> makes the asker's share larger than the limit and larger than it was; a change that
+    /// <paramref name="next"/> makes the proposer's share larger than the limit and larger than it was; a change that
     /// does not grow the share is taken even over the limit.</summary>
     private bool OverShare(ParticipantId asker, StoredRequest old, StoredRequest next)
     {
@@ -1677,7 +1677,7 @@ internal sealed partial class VerdictApp : IDisposable
         return growth > 0 && ShareOf(asker) + growth > inboundBytesPerAsker;
     }
 
-    /// <summary>Seals one reminder per decider of the asker's open request who has no verdict and is not this
+    /// <summary>Seals one reminder per decider of the proposer's open request who has no verdict and is not this
     /// instance, and stores the time; true when saved.</summary>
     private bool SendReminders(StoredRequest stored, DateTimeOffset now)
     {
@@ -1744,7 +1744,7 @@ internal sealed partial class VerdictApp : IDisposable
         return current;
     }
 
-    /// <summary>The asker's change of one of its requests: the next revision, stored, plus an update to every
+    /// <summary>The proposer's change of one of its requests: the next revision, stored, plus an update to every
     /// participant other than this instance. A received change passes the inbound byte budget as
     /// <paramref name="maxBytes"/> (see <see cref="Commit"/>).</summary>
     private string? CommitChange(
@@ -1970,7 +1970,7 @@ internal sealed partial class VerdictApp : IDisposable
             : stored.OwnVerdict;
     }
 
-    /// <summary>True when the asker has this instance's verdict: its own record (asker) or the latest update's
+    /// <summary>True when the proposer has this instance's verdict: its own record (proposer) or the latest update's
     /// answered list (any other decider).</summary>
     private bool Taken(StoredRequest stored, DecisionRequest request)
     {
@@ -2077,8 +2077,8 @@ internal sealed partial class VerdictApp : IDisposable
         };
     }
 
-    /// <summary>Who decided the request (the asker's view): the asker when it decided as asker, else every decider
-    /// whose current verdict names the decided option, with its reason. Empty while not decided.</summary>
+    /// <summary>Who decided the request (the proposer's view): the proposer when it decided as proposer, else every
+    /// decider whose current verdict names the decided option, with its reason. Empty while not decided.</summary>
     private List<DecidedByView> DecidedBy(DecisionRequest request)
     {
         if (request.Status != RequestStatus.Decided || request.DecidedOption is not { } decided)
@@ -2102,7 +2102,7 @@ internal sealed partial class VerdictApp : IDisposable
             .ToList();
     }
 
-    /// <summary>A decider's reminder: the asker's reminder message came (participant), or, for the asker who is
+    /// <summary>A decider's reminder: the proposer's reminder message came (participant), or, for the proposer who is
     /// itself a decider, the reminder time of the deadline has come.</summary>
     private bool ReminderCame(StoredRequest stored, DecisionRequest request, DateTimeOffset now)
     {
