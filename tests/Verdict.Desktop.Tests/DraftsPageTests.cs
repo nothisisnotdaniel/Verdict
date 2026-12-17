@@ -30,8 +30,8 @@ public sealed class DraftsPageTests : IDisposable
 
         IRenderedComponent<DraftsPage> cut = pages.Render<DraftsPage>(solo.App);
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("li.draft")), Wait.Limit);
-        IElement row = cut.Find("li.draft");
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("div.draft")), Wait.Limit);
+        IElement row = cut.Find("div.draft");
         Assert.Equal("<b>Which</b> database?��", row.QuerySelector(".question")!.TextContent);
         Assert.Equal("From Context: Notes/<b>Plan</b>��.md", row.QuerySelector(".from-context")!.TextContent);
         Assert.Empty(cut.FindAll("b"));
@@ -44,11 +44,11 @@ public sealed class DraftsPageTests : IDisposable
     {
         Push();
         IRenderedComponent<DraftsPage> cut = pages.Render<DraftsPage>(solo.App);
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("li.draft")), Wait.Limit);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("div.draft")), Wait.Limit);
 
         cut.Find("button.discard-draft").Click();
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("li.draft")), Wait.Limit);
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("div.draft")), Wait.Limit);
         Assert.Empty(solo.App.Drafts);
         Assert.Empty(cut.FindAll("[role=alert]"));
     }
@@ -64,7 +64,7 @@ public sealed class DraftsPageTests : IDisposable
         cut.FindAll("nav button.nav-item")
             .First(button => button.QuerySelector(".nav-label")!.TextContent == "Drafts")
             .Click();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("li.draft")), Wait.Limit);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("div.draft")), Wait.Limit);
         cut.Find("button.open-draft").Click();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("input.question")), Wait.Limit);
@@ -104,7 +104,7 @@ public sealed class DraftsPageTests : IDisposable
         IRenderedComponent<RequestList> cut = pages.Render<RequestList>(solo.App, p => p.Add(x => x.Mine, true));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.empty")), Wait.Limit);
-        Assert.Empty(cut.FindAll("li.request"));
+        Assert.Empty(cut.FindAll(".request"));
     }
 
     [Fact]

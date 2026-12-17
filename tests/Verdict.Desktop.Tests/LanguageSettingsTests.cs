@@ -35,7 +35,7 @@ public sealed class LanguageSettingsTests : IDisposable
         Solo solo = New(TestCulture.English);
         IRenderedComponent<SettingsPage> cut = pages.Render<SettingsPage>(solo.App);
 
-        IElement section = cut.FindAll("section")[1];
+        IElement section = cut.FindAll("section")[5];
         Assert.Contains("language", section.ClassList);
         IElement heading = section.QuerySelector("h2")!;
         Assert.Equal(("Language", "language-heading"), (heading.TextContent, heading.Id));
@@ -68,7 +68,7 @@ public sealed class LanguageSettingsTests : IDisposable
         cut.WaitForAssertion(() => Assert.Contains("Einstellungen", NavLabels(cut)), Wait.Limit);
         Assert.Equal(["Eingang", "Gesendet", "Entwürfe", "Vorschlagen", "Kontakte", "Einstellungen"], NavLabels(cut));
         Assert.Equal("Einstellungen", cut.Find("h1.page-title").TextContent);
-        Assert.Contains("Profil", cut.FindAll("section.card-section h2").Select(h => h.TextContent));
+        Assert.Equal("Profil", cut.Find("section.profile").GetAttribute("aria-label"));
         string json = File.ReadAllText(SettingsPath(solo));
         Assert.Contains("\"version\": 4", json, StringComparison.Ordinal);
         Assert.Contains("\"language\": \"de\"", json, StringComparison.Ordinal);

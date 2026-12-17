@@ -98,6 +98,7 @@ internal static class ThemeTokens
         "--status-reminder-bg", "--status-reminder-fg", "--status-reminder-border",
         "--pro-fg", "--pro-bg", "--con-fg", "--con-bg",
         "--conn-connected", "--conn-offline", "--conn-missing", "--conn-checking", "--shadow-color",
+        "--toggle-knob",
     ];
 
     /// <summary>The tokens each plain key sets (the status, pro and con keys also derive a background and border;
@@ -137,10 +138,10 @@ internal static class ThemeTokens
     // Verdict's light tokens: the :root block of app.css.
     private static readonly IReadOnlyDictionary<string, string> VerdictLight = Table(
         "#ffffff", "#f5f5f7", "#ffffff", "#f9fafb", "#f3f4f6", "#ffffff",
-        "#e4e4e7", "#ececef", "#e5e7eb", "#e5e7eb", "#d1d5db", "#8f95a0",
+        "#e5e5e7", "#ececee", "#e4e4e6", "#e5e7eb", "#d1d5db", "#8f95a0",
         "#2563eb", "#111827", "#4b5563", "#6a717f", "#4b5563", "#4b5563",
         "#ffffff", "#1d4ed8", "#1e40af", "#2563eb2e", "#eff6ff",
-        "#b91c1c", "#047857",
+        "#b91c1c", "#065f46",
         "#eff6ff", "#1d4ed8", "#bfdbfe",
         "#fffbeb", "#92400e", "#fde68a",
         "#ecfdf5", "#065f46", "#a7f3d0",
@@ -148,23 +149,25 @@ internal static class ThemeTokens
         "#fef2f2", "#b91c1c", "#fecaca",
         "#f5f3ff", "#5b21b6", "#ddd6fe",
         "#047857", "#ecfdf5", "#b45309", "#fffbeb",
-        "#065f46", "#b91c1c", "#92400e", "#9ca3af", "#0000000f");
+        "#065f46", "#b91c1c", "#92400e", "#9ca3af", "#0000000a",
+        "#ffffff");
 
     // Verdict's dark tokens: the dark block of app.css.
     private static readonly IReadOnlyDictionary<string, string> VerdictDark = Table(
         "#141518", "#1a1b1f", "#1b1d22", "#16171b", "#22252b", "#121316",
-        "#2b2d33", "#222328", "#2e3038", "#272930", "#353842", "#5d616e",
+        "#2f3033", "#242529", "#313235", "#272930", "#353842", "#5d616e",
         "#60a5fa", "#f3f4f6", "#a1a1aa", "#8e929f", "#a1a1aa", "#a1a1aa",
         "#141518", "#4d80ef", "#3b82f6", "#60a5fa40", "#1d2b4a",
         "#fca5a5", "#6ee7b7",
-        "#1d2b4a", "#93c5fd", "#2b4a85",
-        "#412f1c", "#fcd34d", "#6b4a1a",
-        "#173530", "#6ee7b7", "#1d5a48",
+        "#1d2b4a", "#93c5fd", "#26406c",
+        "#412f1c", "#fcd34d", "#674a1a",
+        "#173530", "#6ee7b7", "#175443",
         "#2a2c33", "#d1d5db", "#4b505e",
-        "#451f23", "#fca5a5", "#7a2d31",
-        "#30234f", "#c4b5fd", "#523a86",
-        "#6ee7b7", "#173530", "#fcd34d", "#412f1c",
-        "#34d399", "#f87171", "#fbbf24", "#8e929f", "#00000040");
+        "#451f23", "#fca5a5", "#6c2c2f",
+        "#30234f", "#c4b5fd", "#463573",
+        "#6ee7b7", "#19332f", "#fcd34d", "#3a2f1f",
+        "#6ee7b7", "#fca5a5", "#fcd34d", "#8e929f", "#00000040",
+        "#ffffff");
 
     // Context's four sets (its ThemeColours), the 16 keys in order; sidebar-text and todo-text equal text.
     private static readonly IReadOnlyDictionary<string, string> ContextLight = ContextSet(

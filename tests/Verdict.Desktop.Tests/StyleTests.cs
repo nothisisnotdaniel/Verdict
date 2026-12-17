@@ -166,8 +166,8 @@ public sealed partial class StyleTests
 
         Assert.Matches(@"body\s*\{[^}]*color:\s*var\(--text-primary\);[^}]*background:\s*var\(--bg-window\);", css);
         Assert.All(PillKinds, kind => Assert.Matches(
-            $@"\.status-{kind}\s*\{{[^}}]*color:\s*var\(--status-{kind}-fg\);"
-                + $@"[^}}]*background:\s*var\(--status-{kind}-bg\);",
+            $@"\.status-{kind}\s*\{{[^}}]*background-color:\s*var\(--status-{kind}-bg\);"
+                + $@"[^}}]*[^-]color:\s*var\(--status-{kind}-fg\);",
             css));
     }
 

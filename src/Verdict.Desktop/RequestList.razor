@@ -1,58 +1,93 @@
 @* Inbox (requests sent to this instance) or Sent (requests it proposed), newest first: one row per request with its
-   status pill and a details line; Sent keeps the per-participant table. Every peer text goes through SafeText
+   status pill and a details line (Inbox: one bordered list, a dot on a request that waits for the own verdict; Sent:
+   one card per request with the per-participant table). Every peer text goes through SafeText
    (docs/desktop.md). *@
 @inherits LiveComponent
 
-<h1 class="page-title">@Texts.Get(Mine ? "NavSent" : "NavInbox")</h1>
+<div class="page-header">
+    <h1 class="page-title">@Texts.Get(Mine ? "NavSent" : "NavInbox")</h1>
+</div>
 @if (items.Count == 0)
 {
     <EmptyState IconName="@(Mine ? "sent" : "inbox")"
                 Text="@Texts.Get(Mine ? "SentEmpty" : "InboxEmpty")">
         @if (!Mine && App.RelayUrl is null)
         {
-            <p class="hint no-relay">@Texts.Get("InboxNoRelay")</p>
+            <p class="hint no-relay helper-note">@Texts.Get("InboxNoRelay")</p>
         }
     </EmptyState>
 }
-<ul class="requests">
-    @foreach (RequestView item in items)
-    {
-        <li class="request" data-key="@item.Key">
-            <div class="request-row">
-                <div class="request-main">
-                    <button class="open line" title="@SafeText.OneLine(item.Question)" @onclick="() => OnOpen.InvokeAsync(item.Key)">@SafeText.OneLine(item.Question)</button>
-                    <p class="details">
-                        @if (Mine)
-                        {
+else if (Mine)
+{
+    <div class="requests">
+        @foreach (RequestView item in items)
+        {
+            string key = item.Key;
+            string question = SafeText.OneLine(item.Question);
+            <article class="request sent-item" data-key="@key">
+                <div class="sent-item-header">
+                    <div class="sent-item-title-group">
+                        <h2 class="sent-item-title truncate">
+                            <button class="open plain-button truncate" title="@question"
+                                    @onclick="() => OnOpen.InvokeAsync(key)">@question</button>
+                        </h2>
+                        <StatusPill Value="@Shown.SentPill(item, Texts)" />
+                    </div>
+                    <div class="inbox-row-right">
+                        <span class="details inbox-row-sub">
                             <span class="rule">@Shown.Rule(item.Rule, Texts)</span>
                             <span class="sep" aria-hidden="true">·</span>
                             <span class="answered">@Shown.Answered(item, Texts)</span>
-                        }
-                        else
-                        {
-                            <span class="asker line" title="@SafeText.OneLine(item.AskerName)">@SafeText.OneLine(item.AskerName)</span><VerifiedMark Verified="@item.AskerVerified" />
-                            <span class="sep" aria-hidden="true">·</span>
-                            <span class="rule">@Shown.Rule(item.Rule, Texts)</span>
-                            @if (item.Deadline is { } due)
-                            {
-                                <span class="sep" aria-hidden="true">·</span>
-                                <span class="due">@Texts.Format("Due", Texts.Date(due, App.Time))</span>
-                            }
-                        }
-                    </p>
+                        </span>
+                        <time class="at timestamp">@Texts.Date(item.At, App.Time)</time>
+                    </div>
                 </div>
-                <div class="request-side">
-                    <StatusPill Value="@(Mine ? Shown.SentPill(item, Texts) : Shown.InboxPill(item, Texts))" />
-                    <span class="at">@Texts.Date(item.At, App.Time)</span>
+                <ParticipantTable Key="@key" />
+            </article>
+        }
+    </div>
+}
+else
+{
+    <div class="requests inbox-list" role="list">
+        @foreach (RequestView item in items)
+        {
+            string key = item.Key;
+            string question = SafeText.OneLine(item.Question);
+            string asker = SafeText.OneLine(item.AskerName);
+            <div class="request inbox-row" role="listitem" data-key="@key" @onclick="() => OnOpen.InvokeAsync(key)">
+                <div class="inbox-row-main">
+                    <div class="inbox-row-title-line">
+                        @if (item.Status == RequestStatus.Open && item.IsDecider && item.OwnVerdictId is null)
+                        {
+                            <span class="unread-dot" role="img" title="@Texts.Get("AwaitsVerdict")"
+                                  aria-label="@Texts.Get("AwaitsVerdict")"></span>
+                        }
+                        <button class="open plain-button inbox-row-title truncate" title="@question"
+                                @onclick="() => OnOpen.InvokeAsync(key)" @onclick:stopPropagation="true">@question</button>
+                    </div>
+                    <div class="details inbox-row-sub">
+                        <span class="inline-identity">
+                            <span class="asker truncate" title="@asker">@asker</span>
+                            <VerifiedMark Verified="@item.AskerVerified" />
+                        </span>
+                        <span class="sep" aria-hidden="true">·</span>
+                        <span class="rule">@Shown.Rule(item.Rule, Texts)</span>
+                        @if (item.Deadline is { } due)
+                        {
+                            <span class="sep" aria-hidden="true">·</span>
+                            <span class="due">@Texts.Format("Due", Texts.Date(due, App.Time))</span>
+                        }
+                    </div>
+                </div>
+                <div class="inbox-row-right">
+                    <StatusPill Value="@Shown.InboxPill(item, Texts)" />
+                    <time class="at timestamp">@Texts.Date(item.At, App.Time)</time>
                 </div>
             </div>
-            @if (Mine)
-            {
-                <ParticipantTable Key="@item.Key" />
-            }
-        </li>
-    }
-</ul>
+        }
+    </div>
+}
 
 @code {
     private List<RequestView> items = [];

@@ -226,17 +226,17 @@ public sealed class ReopenSupersedeTests : IDisposable
         IRenderedComponent<RequestPage> bobPage = Page(trio.B, key);
         IRenderedComponent<RequestPage> carolPage = Page(trio.C, key);
         IRenderedComponent<RequestPage> cut = Page(trio.A, key);
-        cut.WaitForAssertion(() => Assert.Equal("Decided: SQLite", cut.Find("p.status").TextContent), Wait.Limit);
+        cut.WaitForAssertion(() => Assert.Equal("Decided: SQLite", cut.Find("span.status").TextContent), Wait.Limit);
         Assert.Empty(bobPage.FindAll("button.reopen"));
         Assert.Empty(carolPage.FindAll("button.reopen"));
         Assert.Empty(cut.FindAll("li.past-round"));
-        Assert.Empty(cut.FindAll("p.round"));
+        Assert.Empty(cut.FindAll("span.round"));
 
         cut.Find("input.reopen-deadline").Change("2026-03-20T12:00");
         cut.Find("button.reopen").Click();
 
-        cut.WaitForAssertion(() => Assert.Equal("Open", cut.Find("p.status").TextContent), Wait.Limit);
-        Assert.Equal("Round 2", cut.Find("p.round").TextContent);
+        cut.WaitForAssertion(() => Assert.Equal("Open", cut.Find("span.status").TextContent), Wait.Limit);
+        Assert.Equal("Round 2", cut.Find("span.round").TextContent);
         Assert.Empty(cut.FindAll("button.reopen"));
         Assert.Empty(cut.FindAll(".reopen-error"));
         Assert.Equal(
@@ -245,9 +245,9 @@ public sealed class ReopenSupersedeTests : IDisposable
         Assert.Equal(new DateTimeOffset(2026, 3, 20, 12, 0, 0, TimeSpan.Zero), trio.A.Find(key)!.Deadline);
 
         await Network.PollAsync(trio.A, trio.B);
-        bobPage.WaitForAssertion(() => Assert.Equal("Open", bobPage.Find("p.status").TextContent), Wait.Limit);
+        bobPage.WaitForAssertion(() => Assert.Equal("Open", bobPage.Find("span.status").TextContent), Wait.Limit);
         Assert.StartsWith("Round 1: SQLite, ", bobPage.Find("li.past-round").TextContent, StringComparison.Ordinal);
-        Assert.Equal("Round 2", bobPage.Find("p.round").TextContent);
+        Assert.Equal("Round 2", bobPage.Find("span.round").TextContent);
         Assert.Empty(bobPage.FindAll("button.reopen"));
     }
 
@@ -315,9 +315,9 @@ public sealed class ReopenSupersedeTests : IDisposable
         int outbox = new FileOutboxStore(trio.Net.FolderOf("Alice")).Items.Count;
 
         cut.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.SupersededChanged, cut.Find("p.check").TextContent), Wait.Limit);
+            () => Assert.Equal(VerdictApp.SupersededChanged, cut.Find("span.check").TextContent), Wait.Limit);
         Assert.Equal("The superseded decision has changed; choose it again.", VerdictApp.SupersededChanged);
-        Assert.Equal("status", cut.Find("p.check").GetAttribute("role"));
+        Assert.Equal("status", cut.Find("span.check").GetAttribute("role"));
         Assert.True(cut.Find("button.send").HasAttribute("disabled"));
         Assert.Single(trio.A.Sent);
         Assert.Equal(outbox, new FileOutboxStore(trio.Net.FolderOf("Alice")).Items.Count);

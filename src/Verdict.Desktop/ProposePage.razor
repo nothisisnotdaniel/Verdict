@@ -8,59 +8,86 @@
    a status notice says so and the form starts a new request, not linked to Context. *@
 @inherits LiveComponent
 
-<h1 class="page-title">@Texts.Get("NavPropose")</h1>
+<div class="page-header">
+    <h1 class="page-title">@Texts.Get("NavPropose")</h1>
+</div>
 @if (gone is not null)
 {
-    <p class="draft-gone hint" role="status">@Texts.Fixed(gone)</p>
+    <p class="draft-gone notice" role="status">@Texts.Fixed(gone)</p>
 }
 @if (contextNote is not null)
 {
-    <p class="from-context line" role="status" title="@FromContext">@FromContext</p>
+    <p class="from-context notice truncate" role="status" title="@FromContext">@FromContext</p>
 }
-<div class="propose-layout">
-    <div class="propose-form">
-        <section class="propose-step step-question">
-            <div class="propose-step-header">
-                <span class="step-number" aria-hidden="true">1</span><h2>@Texts.Get("Question")</h2>
+<div class="propose-layout ask-layout">
+    <div class="propose-form ask-form-column">
+        <section class="propose-step step-question ask-step-card" aria-labelledby="step-question-heading">
+            <div class="propose-step-header ask-step-header">
+                <span class="step-number step-number-badge" aria-hidden="true">1</span>
+                <h2 id="step-question-heading" class="ask-step-title">@Texts.Get("Question")</h2>
             </div>
-            <label>@Texts.Get("Question") <input class="question" @bind="draft.Question" @bind:event="oninput" /></label>
-            <label>@Texts.Get("Context") <textarea class="context" @bind="draft.Context" @bind:event="oninput"></textarea></label>
+            <div class="field-group">
+                <label for="propose-question" class="form-label">@Texts.Get("Question")</label>
+                <input id="propose-question" type="text" class="question input" @bind="draft.Question" @bind:event="oninput" />
+            </div>
+            <div class="field-group">
+                <label for="propose-context" class="form-label">@Texts.Get("Context")</label>
+                <textarea id="propose-context" class="context textarea" rows="3" @bind="draft.Context"
+                          @bind:event="oninput"></textarea>
+            </div>
         </section>
-        <section class="propose-step step-options options">
-            <div class="propose-step-header"><span class="step-number" aria-hidden="true">2</span><h2>@Texts.Get("Options")</h2></div>
+        <section class="propose-step step-options options ask-step-card" aria-labelledby="step-options-heading">
+            <div class="propose-step-header ask-step-header">
+                <span class="step-number step-number-badge" aria-hidden="true">2</span>
+                <h2 id="step-options-heading" class="ask-step-title">@Texts.Get("Options")</h2>
+            </div>
             @for (int index = 0; index < draft.Options.Count; index++)
             {
                 int at = index;
                 OptionDraft option = draft.Options[at];
-                <div class="option-draft">
-                    <div class="option-draft-top">
-                        <input class="option-title" placeholder="@Texts.Get("Title")" aria-label="@Texts.Format("OptionTitleLabel", Texts.Number(at + 1))"
+                <div class="option-draft option-editor-block">
+                    <div class="option-editor-top">
+                        <input type="text" class="option-title input" placeholder="@Texts.Get("Title")"
+                               aria-label="@Texts.Format("OptionTitleLabel", Texts.Number(at + 1))"
                                @bind="option.Title" @bind:event="oninput" />
                         @if (draft.Options.Count > 2)
                         {
-                            <button class="remove-option btn btn-ghost"
-                                    @onclick="() => RemoveOption(at)">@Texts.Get("Remove")</button>
+                            <button class="remove-option btn btn-ghost option-remove-btn" title="@Texts.Get("Remove")"
+                                    aria-label="@Texts.Get("Remove")"
+                                    @onclick="() => RemoveOption(at)"><Icon Name="close" Size="14" Stroke="1.8" /></button>
                         }
                     </div>
-                    <div class="option-draft-lists">
-                        <textarea class="option-pros" placeholder="@Texts.Get("ProsPlaceholder")"
+                    <div class="option-pros-cons-grid">
+                        <textarea class="option-pros textarea" rows="2" placeholder="@Texts.Get("ProsPlaceholder")"
                                   aria-label="@Texts.Format("OptionProsLabel", Texts.Number(at + 1))"
                                   @bind="option.Pros" @bind:event="oninput"></textarea>
-                        <textarea class="option-cons" placeholder="@Texts.Get("ConsPlaceholder")"
+                        <textarea class="option-cons textarea" rows="2" placeholder="@Texts.Get("ConsPlaceholder")"
                                   aria-label="@Texts.Format("OptionConsLabel", Texts.Number(at + 1))"
                                   @bind="option.Cons" @bind:event="oninput"></textarea>
                     </div>
-                    <label class="recommend-toggle"><input type="radio" name="recommended" class="recommend"
-                                  checked="@(draft.Recommended == at)" aria-label="@Texts.Format("RecommendOptionLabel", Texts.Number(at + 1))"
-                                  @onchange="() => draft.Recommended = at" /> @Texts.Get("Recommended")</label>
+                    <div class="option-editor-footer">
+                        <label class="recommend-toggle rec-toggle">
+                            <input type="radio" name="recommended" class="recommend" checked="@(draft.Recommended == at)"
+                                   aria-label="@Texts.Format("RecommendOptionLabel", Texts.Number(at + 1))"
+                                   @onchange="() => draft.Recommended = at" />
+                            <span class="rec-toggle-track" aria-hidden="true"></span>
+                            <span>@Texts.Get("Recommended")</span>
+                        </label>
+                    </div>
                 </div>
             }
-            <button class="add-option btn btn-ghost"
-                    @onclick="() => draft.Options.Add(new OptionDraft())">@Texts.Get("AddOption")</button>
+            <div>
+                <button class="add-option btn btn-ghost" @onclick="() => draft.Options.Add(new OptionDraft())">
+                    <Icon Name="plus" Size="13" Stroke="2" /><span>@Texts.Get("AddOption")</span>
+                </button>
+            </div>
         </section>
-        <section class="propose-step step-people people">
-            <div class="propose-step-header"><span class="step-number" aria-hidden="true">3</span><h2>@Texts.Get("People")</h2></div>
-            <ul class="people-list">
+        <section class="propose-step step-people people ask-step-card" aria-labelledby="step-people-heading">
+            <div class="propose-step-header ask-step-header">
+                <span class="step-number step-number-badge" aria-hidden="true">3</span>
+                <h2 id="step-people-heading" class="ask-step-title">@Texts.Get("People")</h2>
+            </div>
+            <ul class="people-list ask-people-list">
                 @for (int index = 0; index < people.Count; index++)
                 {
                     PeerView person = people[index];
@@ -68,13 +95,15 @@
                     string name = SafeText.OneLine(person.Name);
                     string group = "role-" + index.ToString(CultureInfo.InvariantCulture);
                     Role role = RoleOf(id);
-                    <li class="person" data-id="@id">
-                        <span class="person-info">
-                            <span class="avatar" aria-hidden="true">@Shown.Initial(person.Name)</span>
-                            <span class="person-name line" title="@name">@name</span><VerifiedMark
-                                Verified="@person.Verified" />
-                        </span>
-                        <span class="segmented" role="radiogroup" aria-label="@Texts.Format("RoleFor", name)">
+                    <li class="person ask-person-row" data-id="@id">
+                        <div class="person-info ask-person-info">
+                            <span class="avatar ask-person-avatar" aria-hidden="true">@Shown.Initial(person.Name)</span>
+                            <span class="inline-identity">
+                                <span class="person-name person-name-text truncate" title="@name">@name</span>
+                                <VerifiedMark Verified="@person.Verified" />
+                            </span>
+                        </div>
+                        <div class="segmented segmented-control" role="radiogroup" aria-label="@Texts.Format("RoleFor", name)">
                             <label class="seg-item"><input type="radio" class="role-decides" name="@group"
                                 checked="@(role == Role.Decides)"
                                 @onchange="() => SetRole(id, Role.Decides)" /><span>@Texts.Get("Decides")</span></label>
@@ -84,83 +113,108 @@
                             <label class="seg-item"><input type="radio" class="role-none" name="@group"
                                 aria-label="@Texts.Get("None")" checked="@(role == Role.None)"
                                 @onchange="() => SetRole(id, Role.None)" /><span aria-hidden="true">—</span></label>
-                        </span>
+                        </div>
                     </li>
                 }
             </ul>
         </section>
-        <section class="propose-step step-rules">
-            <div class="propose-step-header"><span class="step-number" aria-hidden="true">4</span><h2>@Texts.Get("Rules")</h2></div>
-            <span class="segmented segmented-full" role="radiogroup" aria-label="@Texts.Get("DecisionRule")">
-                @foreach (DecisionRule rule in Enum.GetValues<DecisionRule>())
-                {
-                    DecisionRule value = rule;
-                    <label class="seg-item"><input type="radio" class="rule-option" name="rule" value="@value"
-                        checked="@(draft.Rule == value)"
-                        @onchange="() => draft.Rule = value" /><span>@Shown.Rule(value, Texts)</span></label>
-                }
-            </span>
-            <p class="rule-explanation">@Shown.RuleExplanation(draft.Rule, Texts)</p>
-            <label>@Texts.Get("DeadlineLabel") <input type="datetime-local" class="deadline" value="@deadline"
-                                     @onchange="e => deadline = e.Value?.ToString() ?? string.Empty" /></label>
-            <p class="hint deadline-hint">@Texts.Get("DeadlineHint")</p>
-            <label>@Texts.Get("AtTheDeadline")
-                <select class="outcome" @bind="draft.Outcome">
+        <section class="propose-step step-rules ask-step-card" aria-labelledby="step-rules-heading">
+            <div class="propose-step-header ask-step-header">
+                <span class="step-number step-number-badge" aria-hidden="true">4</span>
+                <h2 id="step-rules-heading" class="ask-step-title">@Texts.Get("Rules")</h2>
+            </div>
+            <div class="field-group">
+                <span class="form-label">@Texts.Get("DecisionRule")</span>
+                <div class="segmented segmented-control segmented-control-full" role="radiogroup"
+                     aria-label="@Texts.Get("DecisionRule")">
+                    @foreach (DecisionRule rule in Enum.GetValues<DecisionRule>())
+                    {
+                        DecisionRule value = rule;
+                        <label class="seg-item"><input type="radio" class="rule-option" name="rule" value="@value"
+                            checked="@(draft.Rule == value)"
+                            @onchange="() => draft.Rule = value" /><span>@Shown.Rule(value, Texts)</span></label>
+                    }
+                </div>
+                <div class="rule-desc-wrap">
+                    <span class="rule-explanation rule-desc">@Shown.RuleExplanation(draft.Rule, Texts)</span>
+                </div>
+            </div>
+            <div class="form-row">
+                <label for="propose-deadline" class="form-label">@Texts.Get("DeadlineLabel")</label>
+                <input id="propose-deadline" type="datetime-local" class="deadline input input-compact text-tabular"
+                       value="@deadline" @onchange="e => deadline = e.Value?.ToString() ?? string.Empty" />
+            </div>
+            <div class="form-row">
+                <label for="propose-outcome" class="form-label">@Texts.Get("AtTheDeadline")</label>
+                <select id="propose-outcome" class="outcome select input-compact" @bind="draft.Outcome">
                     <option value="@DeadlineOutcome.CloseUndecided">@Texts.Get("CloseUndecided")</option>
                     <option value="@DeadlineOutcome.Escalate">@Texts.Get("Escalate")</option>
                 </select>
-            </label>
-            <label>@Texts.Get("Supersedes")
-                <select class="supersedes" @bind="supersedes">
+            </div>
+            <div class="form-row">
+                <label for="propose-supersedes" class="form-label">@Texts.Get("Supersedes")</label>
+                <select id="propose-supersedes" class="supersedes select input-compact" @bind="supersedes">
                     <option value="">@Texts.Get("None")</option>
                     @foreach (RequestView decided in decidedRequests)
                     {
                         <option value="@SupersedesValue(decided)">@SupersedesText(decided)</option>
                     }
                 </select>
-            </label>
+            </div>
+            <p class="hint deadline-hint helper-note">@Texts.Get("DeadlineHint")</p>
         </section>
         @{
             string? check = Check();
         }
-        <div class="propose-submit">
-            @if (check is not null)
-            {
-                <p class="check" role="status">@Texts.Fixed(check)</p>
-            }
-            <button class="send btn btn-primary" disabled="@(check is not null)" @onclick="Send">@Texts.Get("Send")</button>
+        <div class="propose-submit ask-submit-bar">
+            <div class="ask-send-blocked">
+                @if (check is not null)
+                {
+                    <span class="check validation-reason" role="status">@Texts.Fixed(check)</span>
+                }
+                <button class="send btn btn-primary" disabled="@(check is not null)" @onclick="Send">@Texts.Get("Send")</button>
+            </div>
         </div>
         @if (message is not null)
         {
             <p class="error" role="alert">@Texts.Fixed(message)</p>
         }
     </div>
-    <aside class="decider-preview" aria-label="@Texts.Get("DeciderPreview")">
-        <h2 class="preview-eyebrow">@Texts.Get("DeciderPreview")</h2>
+    <aside class="decider-preview ask-preview-aside" aria-label="@Texts.Get("DeciderPreview")">
+        <div class="preview-eyebrow">
+            <span>@Texts.Get("DeciderPreview")</span>
+            <span>E2EE</span>
+        </div>
         <div class="preview-surface">
-            <p class="preview-question">@SafeText.Clean(draft.Question)</p>
-            <p class="preview-meta">@Texts.Format("ProposedBy", OwnName) · @Shown.Rule(draft.Rule, Texts)</p>
-            @foreach (OptionDraft option in draft.Options)
-            {
-                <div class="preview-option@(PreviewRecommended(option) ? " is-recommended" : "")">
-                    <span class="preview-head">
-                        <span class="preview-title line"
-                              title="@SafeText.OneLine(option.Title)">@SafeText.OneLine(option.Title)</span>
-                        @if (PreviewRecommended(option))
+            <div>
+                <h3 class="preview-question preview-question-title wrap-text">@SafeText.Clean(draft.Question)</h3>
+                <div class="preview-meta preview-meta-line">@Texts.Format("ProposedBy", OwnName) · @Shown.Rule(draft.Rule, Texts)</div>
+            </div>
+            <div class="preview-options-stack">
+                @foreach (OptionDraft option in draft.Options)
+                {
+                    <div class="@(PreviewRecommended(option)
+                        ? "preview-option preview-option-item preview-option-item-rec"
+                        : "preview-option preview-option-item")">
+                        <div class="preview-option-head">
+                            <span class="preview-title preview-option-name truncate"
+                                  title="@SafeText.OneLine(option.Title)">@SafeText.OneLine(option.Title)</span>
+                            @if (PreviewRecommended(option))
+                            {
+                                <span class="recommended badge-recommended">@Texts.Get("Recommended")</span>
+                            }
+                        </div>
+                        @foreach (string pro in Lines(option.Pros))
                         {
-                            <span class="recommended">@Texts.Get("Recommended")</span>
+                            <div class="preview-pro preview-pro-con">+ @SafeText.OneLine(pro)</div>
                         }
-                    </span>
-                    @foreach (string pro in Lines(option.Pros))
-                    {
-                        <p class="preview-pro">+ @SafeText.OneLine(pro)</p>
-                    }
-                    @foreach (string con in Lines(option.Cons))
-                    {
-                        <p class="preview-con">− @SafeText.OneLine(con)</p>
-                    }
-                </div>
-            }
+                        @foreach (string con in Lines(option.Cons))
+                        {
+                            <div class="preview-con preview-pro-con">− @SafeText.OneLine(con)</div>
+                        }
+                    </div>
+                }
+            </div>
         </div>
     </aside>
 </div>

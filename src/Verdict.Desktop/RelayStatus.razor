@@ -4,17 +4,17 @@
 
 @if (Inline)
 {
-    <p class="relay-inline-status" role="status">
+    <span class="relay-inline-status" role="status">
         <span class="conn-dot @DotClass" aria-hidden="true"></span>
         <span class="relay-label">@InlineText(state, host, lastContact, App.Time.GetUtcNow(), Texts)</span>
-    </p>
+    </span>
 }
 else if (state == RelayState.NotSet)
 {
-    <button class="relay-status relay-missing" @onclick="OnOpenSettings">
+    <button class="relay-status relay-missing plain-button" @onclick="OnOpenSettings">
         <span class="relay-status-line">
             <span class="conn-dot @DotClass" aria-hidden="true"></span>
-            <span class="relay-label">@Texts.Get("RelayNotSetSidebar")</span>
+            <span class="relay-label truncate">@Texts.Get("RelayNotSetSidebar")</span>
         </span>
     </button>
 }
@@ -23,7 +23,7 @@ else
     <div class="relay-status">
         <div class="relay-status-line">
             <span class="conn-dot @DotClass" aria-hidden="true"></span>
-            <span class="relay-label">@Label(state, Texts)</span>
+            <span class="relay-label truncate">@Label(state, Texts)</span>
         </div>
         <div class="relay-sub-line">@SubLine(state, host, lastContact, App.Time.GetUtcNow(), Texts)</div>
     </div>

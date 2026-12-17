@@ -74,7 +74,7 @@ public sealed class RequestPageTests : IDisposable
         cut.FindAll("input.option-title")[0].Input("SQLite");
 
         Assert.True(cut.Find("button.send").HasAttribute("disabled"));
-        IElement check = cut.Find("p.check");
+        IElement check = cut.Find("span.check");
         Assert.Equal("status", check.GetAttribute("role"));
         Assert.False(string.IsNullOrEmpty(check.TextContent));
         Assert.Empty(cut.FindAll("p.error"));
@@ -110,13 +110,13 @@ public sealed class RequestPageTests : IDisposable
         {
             IRenderedComponent<RequestPage> cut = pages.Render<RequestPage>(app, p => p.Add(x => x.Key, key));
             Assert.Equal("Which database?", cut.Find("h1.question").TextContent);
-            Assert.Equal("We outgrow files.\nPick one.", cut.Find("p.context").TextContent);
-            Assert.Equal("Proposed by Alice", cut.Find("p.asker").TextContent);
-            IReadOnlyList<IElement> options = cut.FindAll("div.option");
+            Assert.Equal("We outgrow files.\nPick one.", cut.Find("div.context").TextContent);
+            Assert.Equal("Proposed by Alice", cut.Find("span.asker").TextContent);
+            IReadOnlyList<IElement> options = cut.FindAll(".option");
             Assert.Equal(2, options.Count);
             Assert.Equal(
-                ["small", "no server"], options[0].QuerySelectorAll(".pros li .text").Select(li => li.TextContent));
-            Assert.Equal(["one writer"], options[0].QuerySelectorAll(".cons li .text").Select(li => li.TextContent));
+                ["small", "no server"], options[0].QuerySelectorAll("li.pro .text").Select(li => li.TextContent));
+            Assert.Equal(["one writer"], options[0].QuerySelectorAll("li.con .text").Select(li => li.TextContent));
             Assert.Null(options[0].QuerySelector(".recommended"));
             Assert.NotNull(options[1].QuerySelector(".recommended"));
         }
@@ -136,7 +136,7 @@ public sealed class RequestPageTests : IDisposable
         IRenderedComponent<RequestPage> atC = pages.Render<RequestPage>(trio.C, p => p.Add(x => x.Key, key));
         IRenderedComponent<RequestPage> atA = pages.Render<RequestPage>(trio.A, p => p.Add(x => x.Key, key));
         Assert.True(atB.Find("button.give-verdict").HasAttribute("disabled"));
-        Assert.Equal(VerdictApp.ConsultPending, atB.Find("p.blocked").TextContent);
+        Assert.Equal(VerdictApp.ConsultPending, atB.Find("p.blocked span").TextContent);
         Assert.Empty(atC.FindAll("section.verdict"));
 
         atC.Find("textarea.comment-text").Change("Postgres, we have ops.");
@@ -153,13 +153,15 @@ public sealed class RequestPageTests : IDisposable
         atB.Find(".option[data-id=o2] input.option-radio").Change(true);
         atB.Find("input.verdict-reason").Change("Agreed.");
         atB.Find("button.give-verdict").Click();
-        atB.WaitForAssertion(() => Assert.Equal(VerdictApp.VerdictSent, atB.Find("p.blocked").TextContent), Wait.Limit);
+        atB.WaitForAssertion(
+            () => Assert.Equal(VerdictApp.VerdictSent, atB.Find("p.blocked span").TextContent), Wait.Limit);
         Assert.Empty(atB.FindAll(".verdict-error"));
         await Network.PollAsync(trio.B, trio.A, trio.B, trio.C);
 
         foreach (IRenderedComponent<RequestPage> cut in new[] { atA, atB, atC })
         {
-            cut.WaitForAssertion(() => Assert.Equal("Decided: Postgres", cut.Find("p.status").TextContent), Wait.Limit);
+            cut.WaitForAssertion(
+                () => Assert.Equal("Decided: Postgres", cut.Find("span.status").TextContent), Wait.Limit);
         }
     }
 
@@ -178,7 +180,8 @@ public sealed class RequestPageTests : IDisposable
         atB.Find(".option[data-id=o2] input.option-radio").Change(true);
         atB.Find("button.give-verdict").Click();
 
-        atB.WaitForAssertion(() => Assert.Equal(VerdictApp.VerdictSent, atB.Find("p.blocked").TextContent), Wait.Limit);
+        atB.WaitForAssertion(
+            () => Assert.Equal(VerdictApp.VerdictSent, atB.Find("p.blocked span").TextContent), Wait.Limit);
         Assert.Equal("Send again: Postgres", atB.Find("button.resend-verdict").GetAttribute("aria-label"));
         Assert.True(atB.Find("button.give-verdict").HasAttribute("disabled"));
         atB.Find("button.resend-verdict").Click();
@@ -187,7 +190,7 @@ public sealed class RequestPageTests : IDisposable
         Assert.Equal(2, trio.B.Undelivered);
 
         await Network.PollAsync(trio.B, trio.A, trio.B);
-        atB.WaitForAssertion(() => Assert.Equal("Decided: Postgres", atB.Find("p.status").TextContent), Wait.Limit);
+        atB.WaitForAssertion(() => Assert.Equal("Decided: Postgres", atB.Find("span.status").TextContent), Wait.Limit);
         Assert.Empty(atB.FindAll("button.resend-verdict"));
         // Job 729: the second, identical copy reaches A after the first decided the request; it is dropped quietly.
         Assert.Equal(0, trio.A.RefusedCount);

@@ -47,11 +47,11 @@ public sealed class UpdateSettingsPageTests : IDisposable
             ["1", "6", "12", "24", "168"],
             cut.FindAll("select.update-interval option").Select(option => option.GetAttribute("value")));
         Assert.Single(cut.FindAll("button.update-save"));
-        Assert.Equal("Version " + shown, cut.Find("p.app-version").TextContent);
-        IElement last = cut.Find("p.update-last");
+        Assert.Equal("Version " + shown, cut.Find("span.app-version").TextContent);
+        IElement last = cut.Find("span.update-last");
         Assert.Equal("status", last.GetAttribute("role"));
         Assert.Equal("No update check yet.", last.TextContent);
-        Assert.Empty(cut.FindAll("p.update-message"));
+        Assert.Empty(cut.FindAll("span.update-message"));
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class UpdateSettingsPageTests : IDisposable
         cut.Find("select.update-interval").Change("168");
         cut.Find("button.update-save").Click();
 
-        IElement message = cut.Find("p.update-message");
+        IElement message = cut.Find("span.update-message");
         Assert.Equal("Saved.", message.TextContent);
         Assert.Equal("status", message.GetAttribute("role"));
         UpdateSettings saved = new SettingsStore(solo!.Folder).Load().Updates;
@@ -81,7 +81,7 @@ public sealed class UpdateSettingsPageTests : IDisposable
         cut.Find("select.update-interval").Change("0");
         cut.Find("button.update-save").Click();
 
-        IElement message = cut.Find("p.update-message");
+        IElement message = cut.Find("span.update-message");
         Assert.Equal(VerdictApp.UpdateIntervalRefused, message.TextContent);
         Assert.Equal("alert", message.GetAttribute("role"));
         Assert.True(app.Updates.SameAs(UpdateSettings.Default));
@@ -105,14 +105,15 @@ public sealed class UpdateSettingsPageTests : IDisposable
     {
         VerdictApp app = Open("1.2.0+abc123");
         IRenderedComponent<SettingsPage> cut = pages.Render<SettingsPage>(app);
-        Assert.Equal("No update check yet.", cut.Find("p.update-last").TextContent);
+        Assert.Equal("No update check yet.", cut.Find("span.update-last").TextContent);
 
         app.Start();
         Waits.Until(() => app.UpdateStatus.Last is not null, "the first update outcome");
 
         cut.WaitForAssertion(
             () => Assert.Equal(
-                "Last check 3/2/2026 9:00 AM: no newer version", TestCulture.Plain(cut.Find("p.update-last").TextContent)),
+                "Last check 3/2/2026 9:00 AM: no newer version",
+                TestCulture.Plain(cut.Find("span.update-last").TextContent)),
             Wait.Limit);
     }
 
