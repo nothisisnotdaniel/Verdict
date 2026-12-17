@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
+using AngleSharp.Html.Dom;
+using AngleSharp.Html.Parser;
 using Bunit;
 
 namespace Verdict.Desktop.Tests;
@@ -30,8 +32,8 @@ public sealed partial class MockupParityTests
     // The mockup's state selectors hang on its DEMO radio inputs; the app sets a class instead (first match wins).
     private static readonly (string MockupPart, string AppSelector)[] StateSelectors =
     [
-        ("label[for=\"nav-inbox\"] .nav-icon", ".nav-item.active .nav-icon"),
-        ("label[for=\"nav-inbox\"]", ".nav-item.active"),
+        ("label.nav-item[for=\"nav-inbox\"] .nav-icon", ".nav-item.active .nav-icon"),
+        ("label.nav-item[for=\"nav-inbox\"]", ".nav-item.active"),
         ("label[for=\"opt-sqlite\"] .option-select-check", ".option-card.selected .option-select-check"),
         ("label[for=\"opt-sqlite\"]", ".option-card.selected"),
     ];
@@ -194,6 +196,97 @@ public sealed partial class MockupParityTests
         Assert.Equal(Blended.Order(StringComparer.Ordinal), blended.Order(StringComparer.Ordinal));
         Assert.Equal(Changed.Length, contrastRows.Count);
         Assert.Equal(Blended.Length, blendRows.Count);
+    }
+
+    // Job 759, AC-1: the mockup's "active sidebar item" rules select .nav-item labels only, so no other label for
+    // a nav radio (the Back control, the relay link) takes the active item's look; their declarations are as before.
+    [Fact]
+    public void Mockup_ActiveItemRules_SelectNavItemLabelsOnly()
+    {
+        Dictionary<string, Dictionary<string, string>> mockup = Rules(MockupCss());
+        List<string> selectors = [.. mockup.Keys.Where(selector => NavLabelPattern().IsMatch(selector))];
+
+        Assert.Equal(16, selectors.Count);
+        Assert.All(selectors, selector => Assert.All(
+            NavLabelPattern().Matches(selector),
+            match => Assert.Contains("nav-item", (match.Groups[1].Value + match.Groups[2].Value).Split('.'))));
+        List<string> icons =
+            [.. selectors.Where(selector => selector.EndsWith(" .nav-icon", StringComparison.Ordinal))];
+        Assert.Equal(8, icons.Count);
+        Assert.All(icons, selector => Assert.Equal(
+            [Pair("color", "var(--accent-primary)"), Pair("opacity", "1")],
+            mockup[selector].OrderBy(pair => pair.Key, StringComparer.Ordinal)));
+        Assert.All(selectors.Except(icons), selector => Assert.Equal(
+            [
+                Pair("background-color", "var(--bg-nav-active)"),
+                Pair("color", "var(--text-primary)"),
+                Pair("font-weight", "600"),
+            ],
+            mockup[selector].OrderBy(pair => pair.Key, StringComparer.Ordinal)));
+    }
+
+    // Job 759, AC-2: both Back controls of the mockup are ghost buttons and no .nav-item, so no rule of AC-1
+    // matches them.
+    [Fact]
+    public void Mockup_BackControls_AreGhostButtonsOnly()
+    {
+        using IHtmlDocument document = new HtmlParser().ParseDocument(Read("docs", "design", "mockup.html"));
+        List<IElement> backs = [.. document.QuerySelectorAll(".back-bar label[for=\"nav-inbox\"]")];
+
+        Assert.Equal(2, backs.Count);
+        Assert.Equal(2, document.QuerySelectorAll(".back-bar").Length);
+        Assert.All(backs, back => Assert.Equal(["btn", "btn-ghost"], back.ClassList.Order(StringComparer.Ordinal)));
+    }
+
+    // Job 759, AC-3: the app's Back button is a ghost button without a state class; app.css keeps the ghost
+    // button transparent at rest and fills it on hover only, and no rule for the class .back sets a background.
+    [Fact]
+    public async Task App_BackButton_IsAGhostButtonWithoutAFill()
+    {
+        foreach (string name in new[] { "request-open", "request-decided" })
+        {
+            using Scene scene = await Scenes.BuildAsync(name);
+            IElement back = Assert.Single(scene.Cut.FindAll(".back-bar button.back"));
+            Assert.Contains("btn", back.ClassList);
+            Assert.Contains("btn-ghost", back.ClassList);
+            Assert.DoesNotContain("active", back.ClassList);
+        }
+
+        Dictionary<string, Dictionary<string, string>> app = Rules(AppCss());
+        Assert.Equal("transparent", app[".btn-ghost"]["background-color"]);
+        Assert.False(app[".btn-ghost"].ContainsKey("background"));
+        Assert.Equal("var(--bg-nav-hover)", app[".btn-ghost:hover"]["background-color"]);
+        Assert.False(app[".btn-ghost:hover"].ContainsKey("background"));
+
+        // Every block, the ones inside @media too.
+        foreach ((string _, string selectors, string body) in Blocks(AppCss()))
+        {
+            if (!selectors.StartsWith('@') && BackClassPattern().IsMatch(selectors))
+            {
+                Assert.DoesNotContain(
+                    Declarations(body), pair => pair.Property is "background" or "background-color");
+            }
+        }
+    }
+
+    // Job 759, AC-5: the decision is in docs/desktop.md, "Screenshots".
+    [Fact]
+    public void BackButtonDecision_IsInTheDocs()
+    {
+        string docs = Read("docs", "desktop.md");
+        int start = docs.IndexOf("\n## Screenshots\n", StringComparison.Ordinal);
+        Assert.True(start >= 0, "docs/desktop.md lacks the Screenshots section.");
+        int end = docs.IndexOf("\n## ", start + 1, StringComparison.Ordinal);
+        string section = end < 0 ? docs[start..] : docs[start..end];
+
+        Assert.Contains("btn-ghost", section, StringComparison.Ordinal);
+        Assert.Contains("label.nav-item", section, StringComparison.Ordinal);
+        Assert.Contains("--bg-nav-hover", section, StringComparison.Ordinal);
+    }
+
+    private static KeyValuePair<string, string> Pair(string property, string value)
+    {
+        return new KeyValuePair<string, string>(property, value);
     }
 
     // The classes of every element of every scene (the pairs and the extras of docs/desktop.md, "Screenshots").
@@ -401,6 +494,16 @@ public sealed partial class MockupParityTests
 
     [GeneratedRegex(@"\.([A-Za-z][\w-]*)", RegexOptions.CultureInvariant)]
     private static partial Regex ClassPattern();
+
+    // A label for one of the six nav radios: the class names before and after its [for] attribute.
+    [GeneratedRegex(
+        @"label((?:\.[\w-]+)*)\[for=""nav-(?:inbox|sent|drafts|ask|peers|settings)""\]((?:\.[\w-]+)*)",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex NavLabelPattern();
+
+    // The class .back as a whole class (not .back-bar).
+    [GeneratedRegex(@"\.back(?![\w-])", RegexOptions.CultureInvariant)]
+    private static partial Regex BackClassPattern();
 
     [GeneratedRegex(@"rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)", RegexOptions.CultureInvariant)]
     private static partial Regex RgbaPattern();

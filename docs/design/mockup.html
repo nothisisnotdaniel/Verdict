@@ -1124,27 +1124,27 @@
     }
 
     /* Highlight active sidebar item */
-    #nav-inbox:checked ~ .canvas-stage label[for="nav-inbox"],
-    #nav-decision:checked ~ .canvas-stage label[for="nav-inbox"],
-    #nav-decision-decided:checked ~ .canvas-stage label[for="nav-inbox"],
-    #nav-sent:checked ~ .canvas-stage label[for="nav-sent"],
-    #nav-drafts:checked ~ .canvas-stage label[for="nav-drafts"],
-    #nav-ask:checked ~ .canvas-stage label[for="nav-ask"],
-    #nav-peers:checked ~ .canvas-stage label[for="nav-peers"],
-    #nav-settings:checked ~ .canvas-stage label[for="nav-settings"] {
+    #nav-inbox:checked ~ .canvas-stage label.nav-item[for="nav-inbox"],
+    #nav-decision:checked ~ .canvas-stage label.nav-item[for="nav-inbox"],
+    #nav-decision-decided:checked ~ .canvas-stage label.nav-item[for="nav-inbox"],
+    #nav-sent:checked ~ .canvas-stage label.nav-item[for="nav-sent"],
+    #nav-drafts:checked ~ .canvas-stage label.nav-item[for="nav-drafts"],
+    #nav-ask:checked ~ .canvas-stage label.nav-item[for="nav-ask"],
+    #nav-peers:checked ~ .canvas-stage label.nav-item[for="nav-peers"],
+    #nav-settings:checked ~ .canvas-stage label.nav-item[for="nav-settings"] {
       background-color: var(--bg-nav-active);
       color: var(--text-primary);
       font-weight: 600;
     }
 
-    #nav-inbox:checked ~ .canvas-stage label[for="nav-inbox"] .nav-icon,
-    #nav-decision:checked ~ .canvas-stage label[for="nav-inbox"] .nav-icon,
-    #nav-decision-decided:checked ~ .canvas-stage label[for="nav-inbox"] .nav-icon,
-    #nav-sent:checked ~ .canvas-stage label[for="nav-sent"] .nav-icon,
-    #nav-drafts:checked ~ .canvas-stage label[for="nav-drafts"] .nav-icon,
-    #nav-ask:checked ~ .canvas-stage label[for="nav-ask"] .nav-icon,
-    #nav-peers:checked ~ .canvas-stage label[for="nav-peers"] .nav-icon,
-    #nav-settings:checked ~ .canvas-stage label[for="nav-settings"] .nav-icon {
+    #nav-inbox:checked ~ .canvas-stage label.nav-item[for="nav-inbox"] .nav-icon,
+    #nav-decision:checked ~ .canvas-stage label.nav-item[for="nav-inbox"] .nav-icon,
+    #nav-decision-decided:checked ~ .canvas-stage label.nav-item[for="nav-inbox"] .nav-icon,
+    #nav-sent:checked ~ .canvas-stage label.nav-item[for="nav-sent"] .nav-icon,
+    #nav-drafts:checked ~ .canvas-stage label.nav-item[for="nav-drafts"] .nav-icon,
+    #nav-ask:checked ~ .canvas-stage label.nav-item[for="nav-ask"] .nav-icon,
+    #nav-peers:checked ~ .canvas-stage label.nav-item[for="nav-peers"] .nav-icon,
+    #nav-settings:checked ~ .canvas-stage label.nav-item[for="nav-settings"] .nav-icon {
       opacity: 1;
       color: var(--accent-primary);
     }
