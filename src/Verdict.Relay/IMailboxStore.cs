@@ -71,17 +71,20 @@ internal interface IMailboxStore
     public int InviteCount { get; }
 
     /// <summary>Stores an invite's card under <paramref name="id"/> until <paramref name="expiresAt"/>, unless the
-    /// store holds <paramref name="maxInvites"/> invites, the sender <paramref name="maxClientInvites"/>, or the id
-    /// exists (checked in this order; an invite that expired at or before <paramref name="now"/> counts for no
-    /// limit and frees its id). A refused add changes nothing.</summary>
+    /// store holds <paramref name="maxInvites"/> invites, the sender <paramref name="maxClientInvites"/>, the
+    /// network <paramref name="maxNetworkInvites"/>, or the id exists (checked in this order; an invite that expired
+    /// at or before <paramref name="now"/> counts for no limit and frees its id; a row without a network counts for
+    /// no network). A refused add changes nothing.</summary>
     public InviteRefusal TryAddInvite(
         string id,
         byte[] card,
         string sender,
+        string network,
         DateTimeOffset now,
         DateTimeOffset expiresAt,
         int maxInvites,
-        int maxClientInvites);
+        int maxClientInvites,
+        int maxNetworkInvites);
 
     /// <summary>Returns the card of an invite that expires after <paramref name="now"/> and deletes its row in one
     /// step, so of several takes one gets it; null when there is none.</summary>
@@ -156,6 +159,7 @@ internal enum InviteRefusal
     None,
     StoreFull,
     ClientFull,
+    NetworkFull,
     Exists,
 }
 

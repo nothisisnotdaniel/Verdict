@@ -1,6 +1,7 @@
 using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Headers;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -407,7 +408,7 @@ public sealed class InviteTests : IDisposable
 
     // AC-4
     [Fact]
-    public void Defaults_Are1000And20()
+    public void Defaults_Are1000_20And100()
     {
         using RelayHost host = new(folder, Relays.Clock());
 
@@ -415,6 +416,218 @@ public sealed class InviteTests : IDisposable
 
         Assert.Equal(1000, options.MaxInvites);
         Assert.Equal(20, options.ClientMaxInvites);
+        Assert.Equal(100, options.NetworkMaxInvites);
+    }
+
+    // Job 747, AC-1: an IPv6 network is a /48, whatever /64 the client posts from.
+    [Fact]
+    public async Task Post_WhenTheIpv6NetworkHoldsNetworkMaxInvites_Is429ForThat48Only()
+    {
+        using RelayHost host = new(folder, Relays.Clock(), Caps(1000, 20, networkMaxInvites: 2));
+        using HttpResponseMessage first = await PutAsync(host.Client, Id(1), Card, "2001:db8:1:1::1");
+        using HttpResponseMessage second = await PutAsync(host.Client, Id(2), Card, "2001:db8:1:2::1");
+
+        using HttpResponseMessage third = await PutAsync(host.Client, Id(3), Card, "2001:db8:1:3::1");
+        int countAfterRefusal = host.Store.InviteCount;
+        using HttpResponseMessage other = await PutAsync(host.Client, Id(3), Card, "2001:db8:2:1::1");
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+        Assert.Equal("network full", await third.Content.ReadAsStringAsync());
+        Assert.Equal(2, countAfterRefusal);
+        Assert.Equal(HttpStatusCode.Created, other.StatusCode);
+        Assert.Equal(3, host.Store.InviteCount);
+    }
+
+    // Job 747, AC-2: an IPv4 network is a /24, also for an IPv4-mapped IPv6 address.
+    [Fact]
+    public async Task Post_WhenTheIpv4NetworkHoldsNetworkMaxInvites_Is429ForThat24Only()
+    {
+        using RelayHost host = new(folder, Relays.Clock(), Caps(1000, 20, networkMaxInvites: 2));
+        using HttpResponseMessage first = await PutAsync(host.Client, Id(1), Card, "198.51.100.1");
+        using HttpResponseMessage second = await PutAsync(host.Client, Id(2), Card, "198.51.100.2");
+
+        using HttpResponseMessage third = await PutAsync(host.Client, Id(3), Card, "198.51.100.3");
+        using HttpResponseMessage mapped = await PutAsync(host.Client, Id(3), Card, "::ffff:198.51.100.4");
+        int countAfterRefusals = host.Store.InviteCount;
+        using HttpResponseMessage other = await PutAsync(host.Client, Id(3), Card, "198.51.101.1");
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+        Assert.Equal("network full", await third.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.TooManyRequests, mapped.StatusCode);
+        Assert.Equal("network full", await mapped.Content.ReadAsStringAsync());
+        Assert.Equal(2, countAfterRefusals);
+        Assert.Equal(HttpStatusCode.Created, other.StatusCode);
+        Assert.Equal(3, host.Store.InviteCount);
+    }
+
+    // Job 747, AC-3: client full wins over network full, network full over an id that exists.
+    [Fact]
+    public async Task Post_ChecksTheClientThenTheNetworkThenTheId()
+    {
+        using RelayHost host = new(folder, Relays.Clock(), Caps(1000, 1, networkMaxInvites: 1));
+        using HttpResponseMessage stored = await PutAsync(host.Client, Id(1), Card, "198.51.100.1");
+
+        // The client and its network are both at their cap, and id 1 exists.
+        using HttpResponseMessage clientFull = await PutAsync(host.Client, Id(2), Card, "198.51.100.1");
+        using HttpResponseMessage networkFull = await PutAsync(host.Client, Id(1), Card, "198.51.100.2");
+        using HttpResponseMessage conflict = await PutAsync(host.Client, Id(1), Card, "198.51.101.1");
+
+        Assert.Equal(HttpStatusCode.Created, stored.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, clientFull.StatusCode);
+        Assert.Equal("client full", await clientFull.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.TooManyRequests, networkFull.StatusCode);
+        Assert.Equal("network full", await networkFull.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.Equal("conflict", await conflict.Content.ReadAsStringAsync());
+        Assert.Equal(1, host.Store.InviteCount);
+    }
+
+    // Job 747, AC-3: relay full wins over client full and network full.
+    [Fact]
+    public async Task Post_RelayFullWinsOverNetworkFull()
+    {
+        using RelayHost host = new(folder, Relays.Clock(), Caps(1, 1, networkMaxInvites: 1));
+        using HttpResponseMessage stored = await PutAsync(host.Client, Id(1), Card, "198.51.100.1");
+
+        using HttpResponseMessage sameClient = await PutAsync(host.Client, Id(2), Card, "198.51.100.1");
+        using HttpResponseMessage sameNetwork = await PutAsync(host.Client, Id(2), Card, "198.51.100.2");
+
+        Assert.Equal(HttpStatusCode.Created, stored.StatusCode);
+        Assert.Equal(HttpStatusCode.InsufficientStorage, sameClient.StatusCode);
+        Assert.Equal("relay full", await sameClient.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.InsufficientStorage, sameNetwork.StatusCode);
+        Assert.Equal("relay full", await sameNetwork.Content.ReadAsStringAsync());
+    }
+
+    // Job 747, AC-4: a taken invite counts for no network.
+    [Fact]
+    public async Task Post_AfterATake_FitsTheNetworkAgain()
+    {
+        using RelayHost host = new(folder, Relays.Clock(), Caps(1000, 20, networkMaxInvites: 1));
+        using HttpResponseMessage first = await PutAsync(host.Client, Id(1), Card, "2001:db8:1:1::1");
+        using HttpResponseMessage refused = await PutAsync(host.Client, Id(2), Card, "2001:db8:1:2::1");
+        using HttpResponseMessage taken = await TakeAsync(host.Client, Id(1));
+
+        using HttpResponseMessage second = await PutAsync(host.Client, Id(2), Card, "2001:db8:1:2::1");
+
+        Assert.Equal("network full", await refused.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, taken.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+    }
+
+    // Job 747, AC-4: an expired invite counts for no network: the count query ignores it, swept or not.
+    [Fact]
+    public async Task Post_AfterExpiry_FitsTheNetworkAgain()
+    {
+        FakeTimeProvider clock = Relays.Clock();
+        using RelayHost host = new(folder, clock, Caps(1000, 20, networkMaxInvites: 1));
+        using HttpResponseMessage first = await PutAsync(host.Client, Id(1), Card, "2001:db8:1:1::1");
+        using HttpResponseMessage refused = await PutAsync(host.Client, Id(2), Card, "2001:db8:1:2::1");
+        clock.Advance(TimeSpan.FromMinutes(60));
+
+        using HttpResponseMessage second = await PutAsync(host.Client, Id(2), Card, "2001:db8:1:2::1");
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal("network full", await refused.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+    }
+
+    // Job 747, AC-5: the row holds the hashed network, never the address or its prefix.
+    [Fact]
+    public async Task Post_StoresTheHashedNetwork_SharedByOne48()
+    {
+        using RelayHost host = new(folder, Relays.Clock());
+        using HttpResponseMessage first = await PutAsync(host.Client, Id(1), Card, "2001:db8:1:1::1");
+        using HttpResponseMessage second = await PutAsync(host.Client, Id(2), Card, "2001:db8:1:2::1");
+        using HttpResponseMessage third = await PutAsync(host.Client, Id(3), Card, "2001:db8:2:1::1");
+        using HttpResponseMessage fourth = await PutAsync(host.Client, Id(4), Card, "198.51.100.1");
+
+        string? network = Relays.InviteNetwork(host.DatabaseFile, Id(1));
+        string? ipv4Network = Relays.InviteNetwork(host.DatabaseFile, Id(4));
+
+        Assert.NotNull(network);
+        Assert.Equal(43, network.Length);
+        Assert.True(MailboxKey.IsBase64Url(network));
+        Assert.NotEqual(Relays.InviteSender(host.DatabaseFile, Id(1)), network);
+        Assert.DoesNotContain("2001", network, StringComparison.Ordinal);
+        Assert.DoesNotContain("db8", network, StringComparison.Ordinal);
+        Assert.Equal(network, Relays.InviteNetwork(host.DatabaseFile, Id(2)));
+        Assert.NotEqual(network, Relays.InviteNetwork(host.DatabaseFile, Id(3)));
+        Assert.NotNull(ipv4Network);
+        Assert.Equal(43, ipv4Network.Length);
+        Assert.NotEqual(Relays.InviteSender(host.DatabaseFile, Id(4)), ipv4Network);
+        Assert.DoesNotContain("198.51.100", ipv4Network, StringComparison.Ordinal);
+    }
+
+    // Job 747, AC-5 and AC-8: the network prefix is new text; the client prefix is as it was.
+    [Theory]
+    [InlineData("2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64", "2001:db8:1::/48")]
+    [InlineData("198.51.100.7", "198.51.100.7", "198.51.100.0/24")]
+    [InlineData("::ffff:198.51.100.7", "198.51.100.7", "198.51.100.0/24")]
+    [InlineData("unknown", "unknown", "unknown")]
+    public void Prefixes_AreThe64AndThe48_OrTheAddressAndThe24(string client, string prefix, string network)
+    {
+        Assert.Equal(prefix, ClientShare.PrefixOf(client));
+        Assert.Equal(network, ClientShare.NetworkPrefixOf(client));
+    }
+
+    // Job 747, AC-7: a relay.db of job 743 (invites without the network column) gets the column at start.
+    [Fact]
+    public async Task Start_OnARelayDbWithoutTheNetworkColumn_AddsIt_AndKeepsItsInvite()
+    {
+        string file = Path.Combine(folder.Path, SqliteMailboxStore.FileName);
+        WriteJob743Invites(file, Id(1), Bytes(40), Relays.Start + TimeSpan.FromMinutes(30));
+        using RelayHost host = new(folder, Relays.Clock(), Caps(2, 20, networkMaxInvites: 1));
+
+        // The old invite counts for no network (the cap is 1), and for MaxInvites (2).
+        using HttpResponseMessage posted = await PutAsync(host.Client, Id(2), Card, "198.51.100.1");
+        using HttpResponseMessage relayFull = await PutAsync(host.Client, Id(3), Card, "192.0.2.1");
+        using HttpResponseMessage taken = await TakeAsync(host.Client, Id(1));
+
+        Assert.Equal(HttpStatusCode.Created, posted.StatusCode);
+        Assert.Equal(HttpStatusCode.InsufficientStorage, relayFull.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, taken.StatusCode);
+        Assert.Equal(Bytes(40), await taken.Content.ReadAsByteArrayAsync());
+        string? network = Relays.InviteNetwork(host.DatabaseFile, Id(2));
+        Assert.NotNull(network);
+        Assert.Equal(43, network.Length);
+        Assert.Equal(1, Relays.CountIndexes(host.DatabaseFile, "invites_network"));
+    }
+
+    // Job 747, AC-7: the old invite's row keeps no network value.
+    [Fact]
+    public void Start_OnARelayDbWithoutTheNetworkColumn_LeavesTheOldRowWithoutANetwork()
+    {
+        string file = Path.Combine(folder.Path, SqliteMailboxStore.FileName);
+        WriteJob743Invites(file, Id(1), Bytes(40), Relays.Start + TimeSpan.FromMinutes(30));
+
+        using RelayHost host = new(folder, Relays.Clock());
+
+        Assert.Equal(1, host.Store.InviteCount);
+        Assert.Null(Relays.InviteNetwork(host.DatabaseFile, Id(1)));
+    }
+
+    // Job 747, AC-8: the rate limit still counts by /64: two /64s of one /48 each have their own budget.
+    [Fact]
+    public async Task RateLimit_IsStillPer64_NotPerNetwork()
+    {
+        using RelayHost host = new(folder, Relays.Clock());
+        for (int index = 0; index < 120; index++)
+        {
+            using HttpResponseMessage take = await TakeAsync(host.Client, Id(index), "2001:db8:1:1::1");
+            Assert.Equal(HttpStatusCode.NotFound, take.StatusCode);
+        }
+
+        using HttpResponseMessage over = await TakeAsync(host.Client, Id(1), "2001:db8:1:1::1");
+        using HttpResponseMessage other = await TakeAsync(host.Client, Id(1), "2001:db8:1:2::1");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, over.StatusCode);
+        Assert.Equal("too many requests", await over.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
     }
 
     // The relay preamble of the ACs: the card and the id are never logged. Runs with the relay's own log levels.
@@ -452,6 +665,36 @@ public sealed class InviteTests : IDisposable
         return Base64Url.EncodeToString(bytes);
     }
 
+    /// <summary>A relay.db with the invites table of job 743 (no network column) and one invite in it.</summary>
+    private static void WriteJob743Invites(string file, string id, byte[] card, DateTimeOffset expiresAt)
+    {
+        SqliteConnectionStringBuilder builder = new()
+        {
+            DataSource = file,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false,
+        };
+        using SqliteConnection connection = new(builder.ToString());
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText =
+            """
+            CREATE TABLE invites (
+                id TEXT PRIMARY KEY,
+                card BLOB NOT NULL,
+                expires_at INTEGER NOT NULL,
+                sender TEXT NOT NULL);
+            CREATE INDEX invites_sender ON invites (sender);
+            CREATE INDEX invites_expiry ON invites (expires_at);
+            INSERT INTO invites (id, card, expires_at, sender) VALUES ($id, $card, $expires, $sender);
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.Add("$card", SqliteType.Blob).Value = card;
+        command.Parameters.AddWithValue("$expires", expiresAt.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$sender", new string('s', 43));
+        command.ExecuteNonQuery();
+    }
+
     private static byte[] Bytes(int count)
     {
         byte[] bytes = new byte[count];
@@ -463,12 +706,14 @@ public sealed class InviteTests : IDisposable
         return bytes;
     }
 
-    private static Dictionary<string, string?> Caps(int maxInvites, int clientMaxInvites)
+    private static Dictionary<string, string?> Caps(int maxInvites, int clientMaxInvites, int networkMaxInvites = 100)
     {
+        System.Globalization.CultureInfo invariant = System.Globalization.CultureInfo.InvariantCulture;
         return new Dictionary<string, string?>(StringComparer.Ordinal)
         {
-            ["Relay:MaxInvites"] = maxInvites.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["Relay:ClientMaxInvites"] = clientMaxInvites.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["Relay:MaxInvites"] = maxInvites.ToString(invariant),
+            ["Relay:ClientMaxInvites"] = clientMaxInvites.ToString(invariant),
+            ["Relay:NetworkMaxInvites"] = networkMaxInvites.ToString(invariant),
         };
     }
 

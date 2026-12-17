@@ -104,6 +104,19 @@ internal static class Relays
         return (string)command.ExecuteScalar()!;
     }
 
+    /// <summary>The sender column of the invite under this id, read straight from the SQLite file.</summary>
+    public static string InviteSender(string file, string id)
+    {
+        return (string)InviteColumn(file, "sender", id)!;
+    }
+
+    /// <summary>The network column of the invite under this id, read straight from the SQLite file; null when the
+    /// row holds none (an invite stored before the column).</summary>
+    public static string? InviteNetwork(string file, string id)
+    {
+        return InviteColumn(file, "network", id) as string;
+    }
+
     public static long CountIndexes(string file, string name)
     {
         using SqliteConnection connection = Open(file);
@@ -152,6 +165,15 @@ internal static class Relays
         }
 
         return blobs;
+    }
+
+    private static object? InviteColumn(string file, string column, string id)
+    {
+        using SqliteConnection connection = Open(file);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT " + column + " FROM invites WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar();
     }
 
     private static long Scalar(string file, string sql)

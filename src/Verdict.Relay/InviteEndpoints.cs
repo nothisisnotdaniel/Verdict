@@ -92,19 +92,25 @@ internal static class InviteEndpoints
         }
 
         DateTimeOffset now = time.GetUtcNow();
+        string client = limiter.ClientOf(context);
         InviteRefusal refusal = store.TryAddInvite(
             id,
             card,
-            share.SenderOf(limiter.ClientOf(context)),
+            share.SenderOf(client),
+            share.NetworkOf(client),
             now,
             now + Lifetime,
             options.MaxInvites,
-            options.ClientMaxInvites);
+            options.ClientMaxInvites,
+            options.NetworkMaxInvites);
         return refusal switch
         {
             InviteRefusal.None => Results.StatusCode(StatusCodes.Status201Created),
             InviteRefusal.StoreFull => Results.Text("relay full", statusCode: StatusCodes.Status507InsufficientStorage),
             InviteRefusal.ClientFull => Results.Text("client full", statusCode: StatusCodes.Status429TooManyRequests),
+            InviteRefusal.NetworkFull => Results.Text(
+                "network full",
+                statusCode: StatusCodes.Status429TooManyRequests),
             _ => Results.Text("conflict", statusCode: StatusCodes.Status409Conflict),
         };
     }

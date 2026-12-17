@@ -21,6 +21,14 @@ internal sealed class ClientShare
         return Base64Url.EncodeToString(hash);
     }
 
+    /// <summary>The network value stored with an invite: HMAC-SHA256 of <see cref="NetworkPrefixOf"/> under the same
+    /// key (base64url, 43 characters), so the wider invite cap counts without <c>relay.db</c> holding a prefix.</summary>
+    public string NetworkOf(string client)
+    {
+        byte[] hash = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(NetworkPrefixOf(client)));
+        return Base64Url.EncodeToString(hash);
+    }
+
     /// <summary>The text that is counted: <c>a.b.c.d</c> for IPv4 (also IPv4-mapped IPv6), <c>prefix::/64</c> for
     /// IPv6, the text itself when it is no address.</summary>
     internal static string PrefixOf(string client)
@@ -43,5 +51,31 @@ internal sealed class ClientShare
         byte[] bytes = address.GetAddressBytes();
         Array.Clear(bytes, 8, 8);
         return new IPAddress(bytes).ToString() + "/64";
+    }
+
+    /// <summary>The network an invite also counts for: <c>a.b.c.0/24</c> for IPv4 (also IPv4-mapped IPv6),
+    /// <c>prefix::/48</c> for IPv6, the text itself when it is no address. Messages and the rate limit do not use
+    /// it.</summary>
+    internal static string NetworkPrefixOf(string client)
+    {
+        if (!IPAddress.TryParse(client, out IPAddress? address))
+        {
+            return client;
+        }
+
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        byte[] bytes = address.GetAddressBytes();
+        if (address.AddressFamily != AddressFamily.InterNetworkV6)
+        {
+            bytes[3] = 0;
+            return new IPAddress(bytes).ToString() + "/24";
+        }
+
+        Array.Clear(bytes, 6, 10);
+        return new IPAddress(bytes).ToString() + "/48";
     }
 }
