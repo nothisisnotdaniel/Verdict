@@ -2112,11 +2112,20 @@ h2.decided-banner-title {
   flex-shrink: 0;
 }
 
+/* The label text, the field and Reopen on one line, so the banner is as tall as its 32 px button. */
+.reopen-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .reopen-label {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
   font-size: var(--text-xs);
+  white-space: nowrap;
 }
 
 .reopen-deadline {

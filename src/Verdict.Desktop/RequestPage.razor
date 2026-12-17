@@ -62,10 +62,12 @@ else
                 @if (view.CanReopen)
                 {
                     <div class="reopen-section">
-                        <button class="reopen btn" @onclick="Reopen">@Texts.Get("Reopen")</button>
-                        <label class="reopen-label">@Texts.Get("NewDeadline")
-                            <input type="datetime-local" class="reopen-deadline input" value="@reopenDeadline"
-                                   @onchange="e => reopenDeadline = e.Value?.ToString() ?? string.Empty" /></label>
+                        <div class="reopen-row">
+                            <label class="reopen-label">@Texts.Get("NewDeadline")
+                                <input type="datetime-local" class="reopen-deadline input" value="@reopenDeadline"
+                                       @onchange="e => reopenDeadline = e.Value?.ToString() ?? string.Empty" /></label>
+                            <button class="reopen btn" @onclick="Reopen">@Texts.Get("Reopen")</button>
+                        </div>
                         @if (reopenMessage is not null)
                         {
                             <p class="error reopen-error" role="alert">@Texts.Fixed(reopenMessage)</p>

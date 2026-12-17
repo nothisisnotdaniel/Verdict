@@ -16,7 +16,7 @@ public sealed partial class MockupParityTests
     private const int MostExceptions = 25;
 
     // The one exceptions list of AC-1 (selector, property, reason), repeated in docs/desktop.md, "Screenshots".
-    private static readonly (string Selector, string Property, string Reason)[] Exceptions =
+    internal static readonly (string Selector, string Property, string Reason)[] Exceptions =
     [
         (".nav-item", "color", "--text-sidebar, so a theme's sidebar-text has a token (docs/themes.md)"),
         (".nav-badge", "color", "--text-badge, so a theme's tag-text has a token (docs/themes.md)"),
@@ -305,14 +305,14 @@ public sealed partial class MockupParityTests
         return classes;
     }
 
-    private static string MockupCss()
+    internal static string MockupCss()
     {
         string html = Read("docs", "design", "mockup.html");
         int start = html.IndexOf("<style>", StringComparison.Ordinal) + "<style>".Length;
         return html[start..html.IndexOf("</style>", start, StringComparison.Ordinal)];
     }
 
-    private static string AppCss()
+    internal static string AppCss()
     {
         return Read("src", "Verdict.Desktop", "wwwroot", "app.css");
     }
@@ -324,7 +324,7 @@ public sealed partial class MockupParityTests
     }
 
     // The rules outside @media, one entry per selector of a selector list; a later declaration wins.
-    private static Dictionary<string, Dictionary<string, string>> Rules(string css)
+    internal static Dictionary<string, Dictionary<string, string>> Rules(string css)
     {
         Dictionary<string, Dictionary<string, string>> rules = new(StringComparer.Ordinal);
         foreach ((string media, string selectors, string body) in Blocks(css))
@@ -378,7 +378,7 @@ public sealed partial class MockupParityTests
     }
 
     // Every rule block as (its @media line or "", its selector text, its body); @keyframes come as one block.
-    private static List<(string Media, string Selectors, string Body)> Blocks(string css)
+    internal static List<(string Media, string Selectors, string Body)> Blocks(string css)
     {
         string text = CommentPattern().Replace(css, "");
         List<(string Media, string Selectors, string Body)> blocks = [];
@@ -422,7 +422,7 @@ public sealed partial class MockupParityTests
         return blocks;
     }
 
-    private static IEnumerable<(string Property, string Value)> Declarations(string body)
+    internal static IEnumerable<(string Property, string Value)> Declarations(string body)
     {
         foreach (string declaration in body.Split(';'))
         {
