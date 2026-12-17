@@ -10,7 +10,8 @@ internal sealed class PeerView
 
     public required string Name { get; init; }
 
-    /// <summary>The peer's signing key fingerprint (<see cref="Core.Identity.Fingerprint.Of"/>).</summary>
+    /// <summary>The fingerprint of the peer's signing and sealing key
+    /// (<see cref="Core.Identity.Fingerprint.Of(Core.Identity.PublicIdentity)"/>).</summary>
     public required string Fingerprint { get; init; }
 
     /// <summary>True when the user marked the peer Verified (advisory).</summary>

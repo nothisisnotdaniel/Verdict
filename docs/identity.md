@@ -158,9 +158,12 @@ What the code gives and does not give:
 - A reply under a name that reads as the inviter's own name or as a known peer's name (compared as shown, after
   `SafeText.OneLine`) is added Unverified. With the exact name of a known peer, `PeerBook.Add` also clears that
   peer's Verified flag, as a pasted card of that name does: whoever holds a code can so make the inviter compare
-  one fingerprint again, and nothing more. The note does not say this; the peer list shows both as Unverified.
+  one fingerprint again, and nothing more. The Peers page says so in a fixed line under the note
+  ([desktop.md](desktop.md), "Pages"), and the peer list shows both as Unverified.
 - Both apps mark the other side Verified without a fingerprint compare: the code is the out-of-band check, just
-  as the manual compare is worth as much as the channel used to compare.
+  as the manual compare is worth as much as the channel used to compare. Both cover the signing key and the
+  sealing key: the code's check covers the whole card (see the check above), the reply's proof covers the whole
+  card of the invitee, and the fingerprint of the manual compare covers both keys.
 - The inviter's app keeps its open codes in memory only: after a restart of the inviter's app a reply to an
   earlier code is dropped, and the invitee sends its card or the inviter makes a new code. The invitee is not
   told that its reply was dropped.
@@ -183,11 +186,22 @@ name, so a lookalike card makes the user compare again; a refused add keeps ever
 
 ### Fingerprint
 
-`Fingerprint.Of(signingKey)` is what two people compare out of band before marking each other Verified: the first
-9 bytes of SHA-256 over ASCII `verdict-fingerprint-v1\n` followed by the 32-byte signing key, base64url (12
-characters), grouped 4-4-4 with U+00B7 (`·`). The all-zero key gives `m3Vv·Ectq·HZ3O`; bytes 0, 1, …, 31 give
-`RgK3·uK4n·_3dc`. A key that is not 32 bytes: "A public key does not have 32 bytes.". 72 bits, domain-separated:
+`Fingerprint.Of(signingKey, sealingKey)` is what two people compare out of band before marking each other
+Verified; `Fingerprint.Of(identity)` is the same for a `PublicIdentity`. It is the first 9 bytes of SHA-256 over
+ASCII `verdict-fingerprint-v2\n`, then the 32-byte Ed25519 signing key, then the 32-byte X25519 sealing key (always
+in this order), base64url (12 characters), grouped 4-4-4 with U+00B7 (`·`). Two all-zero keys give
+`Vl0s·KaYU·GacC`; signing key bytes 0, 1, …, 31 with sealing key bytes 32, 33, …, 63 give `hJaT·8pyn·ZLsT`. A
+signing or sealing key that is not 32 bytes: "A public key does not have 32 bytes.". 72 bits, domain-separated:
 enough for a human check, not a key identity.
+
+The fingerprint covers both public keys of the card (job 748), so a card whose sealing key was swapped on the way
+shows another fingerprint and the compare fails; there is no method that takes one key. The display name is not
+part of it (the own fingerprint shows before a name is set; a lookalike name clears the flags in `PeerBook.Add`).
+
+Builds before job 748 used `verdict-fingerprint-v1\n` and the signing key only. Every fingerprint therefore differs
+from the one an older build shows: both sides need a build with job 748 to compare. A Verified flag given by an
+older build proved the signing key only, so it does not count: it loads Unverified (below) and the user compares
+again. The flag is advisory (`Envelope.Open` never reads it), so no message is refused after the update.
 
 ### peers.json
 
@@ -204,10 +218,13 @@ enough for a human check, not a key identity.
 ```
 
 `verified` is the fingerprint the flag was given for, or null. `Load` marks a peer Verified only when it equals the
-card's `Fingerprint.Of`, so a hand-edited or replaced card loads Unverified; flags are applied after every card is
-added (two peers of one name can both stay Verified). Each entry has exactly `card` (a string) and `verified` (a
-string or null), each once; any other entry (missing or extra property, duplicate, other type) is refused with "The
-peer file is not valid." and the file is left as it is.
+card's `Fingerprint.Of` (signing key and sealing key), so a hand-edited or replaced card, also one in which only the
+sealing key was replaced, loads Unverified. A `verified` written by a build before job 748 (the signing-key-only
+fingerprint) never equals it either: the file loads without error, still version 2 with the same shape and no
+migration, that peer is Unverified, and the next `Save` writes null for it (no `peers.v1.json`). Flags are applied
+after every card is added (two peers of one name can both stay Verified). Each entry has exactly `card` (a string)
+and `verified` (a string or null), each once; any other entry (missing or extra property, duplicate, other type) is
+refused with "The peer file is not valid." and the file is left as it is.
 
 A version 1 file (`{"version":1,"peers":["verdict-peer-v1.…", …]}`) loads with every peer Unverified. The next `Save`
 first copies it owner-only to `peers.v1.json` (never over an existing copy), then writes version 2. Older builds
@@ -284,6 +301,11 @@ three names, and the `<file>.new` earlier versions used. No other file is delete
 - `KeyStore.LoadOrCreate` creates missing keys under the lock and looks again once it holds it: of two programs
   that start on an empty folder at the same time, the second loads the keys the first wrote. Both return the
   identity on disk.
+
+**Two builds, one folder.** The fingerprint covers both keys since job 748 ("Fingerprint"). A program on the folder
+that is still an older build reads the flags this build writes as a mismatch and shows those peers Unverified, and
+it writes signing-key-only fingerprints that this build loads as Unverified. So a flag can flip between the two
+programs until both are updated; nothing else breaks, and no message is refused.
 
 **Every program on the folder must be from job 745 or later.** A Verdict from before it takes no lock, writes
 `<file>.new` (which a newer program deletes as a leftover, so the older one's save fails) and replaces the whole

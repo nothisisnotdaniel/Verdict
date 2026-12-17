@@ -284,6 +284,7 @@ public sealed class InvitePageTests : IDisposable
             },
             Wait.Limit);
         Assert.Equal("status", cut.Find("p.invite-accepted").GetAttribute("role"));
+        Assert.Empty(cut.FindAll("p.invite-accepted-warning"));
         Assert.Null(alice.Invite);
         Assert.Empty(cut.FindAll("textarea.invite-code"));
         Assert.Empty(cut.FindAll(".invite-note"));
@@ -343,6 +344,82 @@ public sealed class InvitePageTests : IDisposable
         // The markup characters are text, not elements.
         Assert.Empty(note.Children);
         Assert.Contains("<b>", note.TextContent, StringComparison.Ordinal);
+    }
+
+    // Job 749 round 2 (AC-12): a reply under the name of a verified peer shows the fixed line that both are
+    // unverified now (role alert), in English and German; a new invite clears it with the note.
+    [Theory]
+    [InlineData(
+        "en",
+        "This peer is not verified, and a peer you had verified under the same name is no longer verified either. "
+        + "Compare both fingerprints before you trust them.")]
+    [InlineData(
+        "de",
+        "Dieser Kontakt ist nicht bestätigt, und ein Kontakt, den Sie unter demselben Namen bestätigt hatten, "
+        + "ist es auch nicht mehr. Vergleichen Sie beide Fingerabdrücke, bevor Sie ihnen vertrauen.")]
+    public async Task YourCard_AReplyUnderAVerifiedPeersName_ShowsTheClearedLine(string language, string text)
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(carol.SaveSettings("Bob", net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        Assert.Null(alice.SetLanguage(language));
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        await Network.PollAsync(bob, alice);
+
+        // State: the page shows the note, the line and both peer rows.
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Single(cut.FindAll("p.invite-accepted"));
+                Assert.Equal(text, cut.Find("p.invite-accepted-warning").TextContent);
+                Assert.Equal(2, cut.FindAll("li.peer").Count);
+            },
+            Wait.Limit);
+        Assert.Equal("alert", cut.Find("p.invite-accepted-warning").GetAttribute("role"));
+
+        cut.Find("button.create-invite").Click();
+
+        WaitForCode(cut);
+        Assert.Empty(cut.FindAll("p.invite-accepted-warning"));
+    }
+
+    // Job 749 round 2 (AC-12): a name that only reads like the own name shows the plain line.
+    [Theory]
+    [InlineData(
+        "en",
+        "This peer is not verified, because its name reads like your own or like a peer you know. "
+        + "Compare fingerprints before you trust it.")]
+    [InlineData(
+        "de",
+        "Dieser Kontakt ist nicht bestätigt, weil sein Name wie Ihr eigener oder wie der eines bekannten Kontakts "
+        + "aussieht. Vergleichen Sie die Fingerabdrücke, bevor Sie ihm vertrauen.")]
+    public async Task YourCard_AReplyUnderANameLikeTheOwn_ShowsTheUnverifiedLine(string language, string text)
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.SaveSettings("Alice Doe", net.RelayUrl.AbsoluteUri));
+        Assert.Null(bob.SaveSettings("Alice\nDoe", net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.SetLanguage(language));
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        await Network.PollAsync(bob, alice);
+
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Equal(text, cut.Find("p.invite-accepted-warning").TextContent);
+                Assert.Single(cut.FindAll("li.peer"));
+            },
+            Wait.Limit);
+        Assert.NotEqual("Verified", cut.Find("li.peer .verification").TextContent);
     }
 
     // Job 749 AC-12: a newer invite clears the note.

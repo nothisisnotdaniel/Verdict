@@ -288,4 +288,10 @@
   <data name="The invite reply payload is not valid." xml:space="preserve">
     <value>The invite reply payload is not valid.</value>
   </data>
+  <data name="This peer is not verified, because its name reads like your own or like a peer you know. Compare fingerprints before you trust it." xml:space="preserve">
+    <value>This peer is not verified, because its name reads like your own or like a peer you know. Compare fingerprints before you trust it.</value>
+  </data>
+  <data name="This peer is not verified, and a peer you had verified under the same name is no longer verified either. Compare both fingerprints before you trust them." xml:space="preserve">
+    <value>This peer is not verified, and a peer you had verified under the same name is no longer verified either. Compare both fingerprints before you trust them.</value>
+  </data>
 </root>

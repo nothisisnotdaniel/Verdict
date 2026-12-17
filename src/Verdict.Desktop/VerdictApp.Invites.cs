@@ -22,6 +22,18 @@ internal sealed partial class VerdictApp
     public const string InviteMismatch = "The invite does not match its code.";
     public const string InviteAcceptNeedsName = "Set your name before you accept an invite.";
     public const string InviteReplyNotSent = "The inviter was added, but your card could not be sent back.";
+    /// <summary>Shown with the accepted note when the reply's sender was added Unverified because its name reads
+    /// as the own name or as a known peer's name.</summary>
+    public const string InviteAcceptedUnverified =
+        "This peer is not verified, because its name reads like your own or like a peer you know. "
+        + "Compare fingerprints before you trust it.";
+
+    /// <summary>As <see cref="InviteAcceptedUnverified"/>, when the reply also cleared the Verified flag of a known
+    /// peer with the same name.</summary>
+    public const string InviteAcceptedClearedPeer =
+        "This peer is not verified, and a peer you had verified under the same name is no longer verified either. "
+        + "Compare both fingerprints before you trust them.";
+
     public const string InviteReplyNoMatch = "The invite reply matches no open invite.";
     public const string InviteReplyInvalid = InviteReplyMessages.Error;
 
@@ -36,6 +48,7 @@ internal sealed partial class VerdictApp
     private InviteView? invite;
     private OpenInvite? shownInvite;
     private string? inviteAcceptedBy;
+    private string? inviteAcceptedWarning;
 
     /// <summary>The invite made last, or null when none was made in this run, the clock reached its expiry or its
     /// reply was taken (the code is used up).</summary>
@@ -65,6 +78,20 @@ internal sealed partial class VerdictApp
             lock (gate)
             {
                 return inviteAcceptedBy;
+            }
+        }
+    }
+
+    /// <summary>The fixed line that goes with <see cref="InviteAcceptedBy"/> when that peer was added Unverified
+    /// for its name (<see cref="InviteAcceptedUnverified"/>, or <see cref="InviteAcceptedClearedPeer"/> when a
+    /// known peer of the same name lost its Verified flag by it); null otherwise.</summary>
+    public string? InviteAcceptedWarning
+    {
+        get
+        {
+            lock (gate)
+            {
+                return inviteAcceptedWarning;
             }
         }
     }
@@ -121,6 +148,7 @@ internal sealed partial class VerdictApp
             openInvites.Add(shownInvite);
             invite = new InviteView { Code = code.Text, ExpiresAt = expiresAt };
             inviteAcceptedBy = null;
+            inviteAcceptedWarning = null;
         }
 
         RaiseChanged();
@@ -320,8 +348,10 @@ internal sealed partial class VerdictApp
         }
 
         string name = peer.Name;
+        string? warning = null;
         string? refusal = ChangePeers(current =>
         {
+            warning = null;
             PublicIdentity? known = current.Find(peer.SigningKey);
             if (known is not null && known.HasSealingKey(peer.SealingKey))
             {
@@ -336,11 +366,17 @@ internal sealed partial class VerdictApp
                 || current.Peers.Any(
                     other => string.Equals(SafeText.OneLine(other.Name), shown, StringComparison.Ordinal));
             // Refuses the own keys and a known signing or sealing key with another partner key.
+            bool clears = current.Peers.Any(
+                other => string.Equals(other.Name, peer.Name, StringComparison.Ordinal)
+                    && current.IsVerified(other.SigningKey));
             current.Add(peer);
             if (!lookalike)
             {
                 current.SetVerified(peer.SigningKey, true);
+                return;
             }
+
+            warning = clears ? InviteAcceptedClearedPeer : InviteAcceptedUnverified;
         });
         if (string.Equals(refusal, SaveFailed, StringComparison.Ordinal))
         {
@@ -360,6 +396,7 @@ internal sealed partial class VerdictApp
         }
 
         inviteAcceptedBy = name;
+        inviteAcceptedWarning = warning;
         return null;
     }
 

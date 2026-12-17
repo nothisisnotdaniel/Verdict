@@ -202,7 +202,7 @@ public sealed class PeerStore
         foreach ((PublicIdentity peer, string? verified) in entries)
         {
             if (verified is not null
-                && string.Equals(verified, Fingerprint.Of(peer.SigningKey), StringComparison.Ordinal))
+                && string.Equals(verified, Fingerprint.Of(peer), StringComparison.Ordinal))
             {
                 book.SetVerified(peer.SigningKey, true);
             }
@@ -225,7 +225,7 @@ public sealed class PeerStore
                 writer.WriteString("card", PeerCard.Format(peer));
                 if (book.IsVerified(peer.SigningKey))
                 {
-                    writer.WriteString("verified", Fingerprint.Of(peer.SigningKey));
+                    writer.WriteString("verified", Fingerprint.Of(peer));
                 }
                 else
                 {

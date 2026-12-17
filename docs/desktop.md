@@ -79,8 +79,9 @@ Actions return null or a fixed text (never peer text):
   inviter stays added and Verified and the action returns "The inviter was added, but your card could not be sent
   back." (the user then sends the card by hand).
 - `SetPeerVerified(id, verified)`: sets or clears the peer's Verified flag and saves `peers.json`: "The peer is not
-  known." for an id that is no peer (also the own one); `Changed` fires on success. `OwnFingerprint` is the own
-  signing key's `Fingerprint.Of` ([identity.md](identity.md)), also before a name is set.
+  known." for an id that is no peer (also the own one); `Changed` fires on success. `OwnFingerprint` is the
+  `Fingerprint.Of` of the own signing key and sealing key ([identity.md](identity.md)), also before a name is set;
+  each peer's `PeerView.Fingerprint` is that of both keys of its card.
 - Both go through `PeerStore.Change` (job 745): the change is applied to the `peers.json` of that moment, under the
   identity lock, and the saved book becomes the one in memory. So a peer Context added since the start is kept,
   listed by `Peers` afterwards, and can be verified here. When the file cannot be read or written, or the lock is
@@ -163,7 +164,8 @@ book as on a first start ([identity.md](identity.md), "Two apps, one folder"). A
   the names as shown, `SafeText.OneLine` of both, so a name that differs only in what the pages fold, a line
   break, a tab or one hidden character for another, gives no Verified lookalike; with the exact same name
   `PeerBook.Add` also clears the known peer's flag). A reply that is taken uses its invite up (one
-  reply per invite; `Invite` reads null when it was the shown one), sets `InviteAcceptedBy` and fires `Changed`.
+  reply per invite; `Invite` reads null when it was the shown one), sets `InviteAcceptedBy` (and
+  `InviteAcceptedWarning` for a peer added Unverified for its name) and fires `Changed`.
   A refused reply is counted and deleted like every refused blob, uses up no invite, changes no peer and is
   never answered. When `peers.json` cannot be saved, `Receive` returns false: the blob stays on the relay and the
   invite stays open for the next poll;
@@ -303,7 +305,13 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   code. Once the invitee's reply is taken (job 749) the used code is gone and the note "<name> accepted your
   invite and is now in your peers." shows in its place (`p.invite-accepted`, `role="status"`, the name through
   `SafeText.OneLine`) until a new invite is made; the peer list on the same page shows the new peer as
-  Verified. "Add a peer": one box to paste a peer's card or an invite code (the placeholder names both). Text that
+  Verified. When the peer was added Unverified because its name reads as the own name or a known peer's
+  (`App.InviteAcceptedWarning`), a fixed line follows the note (`p.invite-accepted-warning`, `role="alert"`):
+  "This peer is not verified, because its name reads like your own or like a peer you know. Compare fingerprints
+  before you trust it.", or, when a peer verified under the exact same name lost its flag by it, "This peer is not
+  verified, and a peer you had verified under the same name is no longer verified either. Compare both
+  fingerprints before you trust them.". "Add a peer": one box to paste a peer's card or an invite code (the
+  placeholder names both). Text that
   starts with `verdict-invite-` after trimming goes to `AcceptInviteAsync` (an old v1 code and an unknown version
   so get "The invite code is not valid."), anything else to `AddPeer`; while
   the fetch runs the Add button is disabled and `aria-busy="true"`; on success the box is cleared and the inviter

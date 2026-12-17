@@ -5,6 +5,7 @@ using System.Text.Json;
 using Verdict.Core.Identity;
 using Verdict.Core.Tests.Identity;
 using Verdict.Identity;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Desktop.Tests;
 
@@ -153,6 +154,15 @@ public sealed class InviteTests : IDisposable
         // Job 749: the reply to the inviter waits in the outbox; the inviter gains the invitee when it arrives.
         Assert.Equal(1, bob.Undelivered);
         Assert.Empty(alice.Peers);
+        // Job 748 AC-9: the stored value is the fingerprint of both keys of the inviter's card, and a new instance on
+        // the folder shows the inviter Verified.
+        PublicIdentity card = PeerCard.Parse(alice.OwnCard!);
+        Assert.Equal(Fingerprint.Of(card.SigningKey, card.SealingKey), stored.GetProperty("verified").GetString());
+        Assert.Equal(alice.OwnFingerprint, stored.GetProperty("verified").GetString());
+        VerdictApp reopened = net.Reopen(bob, 2, null);
+        Waits.Until(() => reopened.Peers.Count == 1, "Peers has one entry");
+        Assert.True(reopened.Peers[0].Verified);
+        Assert.Equal(alice.OwnFingerprint, reopened.Peers[0].Fingerprint);
     }
 
     // Job 749 AC-2: the relay is asked for the derived id, never for the secret part of the code.

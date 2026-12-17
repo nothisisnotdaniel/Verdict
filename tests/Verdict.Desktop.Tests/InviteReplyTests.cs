@@ -48,6 +48,7 @@ public sealed class InviteReplyTests : IDisposable
         Assert.Contains(bob.OwnCard!, File.ReadAllText(PeersFile("Alice")), StringComparison.Ordinal);
         Assert.Equal(0, alice.RefusedCount);
         Assert.Equal("Bob", alice.InviteAcceptedBy);
+        Assert.Null(alice.InviteAcceptedWarning);
         Assert.Null(alice.Invite);
         Assert.Equal(0, bob.Undelivered);
         Assert.Empty(await net.ClientFor(KeysOf("Alice")).FetchAsync(CancellationToken.None));
@@ -358,6 +359,7 @@ public sealed class InviteReplyTests : IDisposable
         Assert.Equal("Bob", peer.Name);
         Assert.True(peer.Verified);
         Assert.Equal("Bob", alice.InviteAcceptedBy);
+        Assert.Null(alice.InviteAcceptedWarning);
         Assert.Null(alice.Invite);
         Assert.Equal(0, alice.RefusedCount);
     }
@@ -419,6 +421,11 @@ public sealed class InviteReplyTests : IDisposable
         Assert.All(alice.Peers, peer => Assert.Equal("Bob", peer.Name));
         Assert.All(alice.Peers, peer => Assert.False(peer.Verified));
         Assert.Equal(0, alice.RefusedCount);
+        // Round 2: the app says that a verified peer of that name lost its verification.
+        Assert.Equal(
+            "This peer is not verified, and a peer you had verified under the same name is no longer verified "
+            + "either. Compare both fingerprints before you trust them.",
+            alice.InviteAcceptedWarning);
         // The invite is used all the same.
         Assert.Null(alice.Invite);
         alice = net.Reopen(alice, 1, null);
@@ -458,6 +465,33 @@ public sealed class InviteReplyTests : IDisposable
         Assert.False(alice.Peers[1].Verified);
         Assert.Equal(0, alice.RefusedCount);
         Assert.Null(alice.Invite);
+        // Round 2: no known peer lost its flag, so the line names only the new peer.
+        Assert.Equal(
+            "This peer is not verified, because its name reads like your own or like a peer you know. "
+            + "Compare fingerprints before you trust it.",
+            alice.InviteAcceptedWarning);
+    }
+
+    // Round 2 (feedback 1): the exact name of a known peer that was not verified clears nothing, so the line is the
+    // plain one; a new invite clears the line with the note.
+    [Fact]
+    public async Task Reply_UnderTheNameOfAnUnverifiedPeer_WarnsWithoutACleared_AndANewInviteClearsIt()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(carol.SaveSettings("Bob", net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        await Network.PollAsync(bob, alice);
+
+        Assert.All(alice.Peers, peer => Assert.False(peer.Verified));
+        Assert.Equal(VerdictApp.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(alice.InviteAcceptedWarning);
+        Assert.Null(alice.InviteAcceptedBy);
     }
 
     // AC-11: peers.json cannot be saved while A takes the reply (another program holds the identity lock and the
