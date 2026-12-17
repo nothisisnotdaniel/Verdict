@@ -1,5 +1,6 @@
 @* Appearance (docs/themes.md): the theme buttons, the custom themes with Edit, Rename and Delete, New theme… and the
-   colour editor, whose changes preview at once through verdictTheme. Every theme name goes through SafeText.OneLine
+   colour editor (one input per key, labelled with what it changes), whose changes preview at once through
+   verdictTheme. Every theme name goes through SafeText.OneLine
    and is cut by CSS with the full name in its title. *@
 @using Verdict.Identity
 @inherits LiveComponent
@@ -99,15 +100,16 @@
     {
         string shownName = SafeText.OneLine(editor.Name);
         <div class="theme-editor form-stack form-stack-tight">
-            <h3 class="theme-line theme-editor-title" title="@shownName" tabindex="-1" @ref="editorHeading">@Texts.Format("ThemeHeading", shownName)</h3>
+            <h3 id="theme-editor-heading" class="theme-line theme-editor-title" title="@shownName" tabindex="-1"
+                @ref="editorHeading">@Texts.Format("ThemeHeading", shownName)</h3>
             <p class="theme-based helper-note">@Texts.Format("BasedOn", ThemeChoice.NameOf(editor.Base, Texts))</p>
-            <div class="theme-colours">
+            <div class="theme-colours" role="group" aria-labelledby="theme-editor-heading">
                 @foreach (string key in ThemeColours.Keys)
                 {
                     string field = key;
                     <label class="theme-colour-field" data-key="@field">
                         <input type="color" value="@colours[field]" @oninput="e => Change(colours, field, e)" />
-                        @Label(field, false)
+                        @ColourLabel(Texts, field, editor.Base, false)
                     </label>
                 }
                 @if (editor.Base == ThemeBase.Cream)
@@ -118,7 +120,7 @@
                         <label class="theme-colour-field theme-card-field" data-key="@field">
                             <input type="color" value="@cardColours[field]"
                                    @oninput="e => Change(cardColours, field, e)" />
-                            @Label(field, true)
+                            @ColourLabel(Texts, field, editor.Base, true)
                         </label>
                     }
                 }
@@ -221,10 +223,18 @@
         }
     }
 
-    private string Label(string key, bool card)
+    /// <summary>The label of the colour input of <paramref name="key"/> (docs/themes.md, "Keys and tokens"): what
+    /// the colour changes, in the language of <paramref name="texts"/>. On a Cream base the frame set says "Sidebar: "
+    /// and the card set "Cards: " first, since each key is shown twice.</summary>
+    internal static string ColourLabel(Texts texts, string key, ThemeBase theme, bool card)
     {
-        string words = char.ToUpperInvariant(key[0]) + key[1..].Replace('-', ' ');
-        return card ? Texts.Format("CardsColour", words) : words;
+        string label = texts.Get("Colour-" + key);
+        if (theme != ThemeBase.Cream)
+        {
+            return label;
+        }
+
+        return texts.Format(card ? "CardsColour" : "SidebarColour", label);
     }
 
     /// <summary>A theme button's name: a base in the current language, else the stored name, cleaned.</summary>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using AngleSharp.Dom;
 using Bunit;
@@ -13,6 +14,26 @@ namespace Verdict.Desktop.Tests;
 public sealed class ThemeSettingsPageTests : IDisposable
 {
     private static readonly string[] BuiltIns = ["Verdict", "System", "Light", "Dark", "Cream", "Dim Cream"];
+
+    // Job 744: the label of each key's colour input, in the order of ThemeColours.Keys.
+    private static readonly string[] EnglishLabels =
+    [
+        "Background", "Panels and hover", "Sidebar background", "Text", "Sidebar text", "To-do text (Context only)",
+        "Secondary text and strong borders", "Lines and borders", "Focus glow", "Buttons, links and focus outline",
+        "Text on buttons", "Selected row", "Badge background", "Badge text", "Errors and relay offline",
+        "No relay set", "Status: Open", "Status: Waiting", "Status: Decided", "Status: Undecided",
+        "Status: Escalated", "Status: Reminder", "Pro arguments", "Con arguments",
+    ];
+
+    private static readonly string[] GermanLabels =
+    [
+        "Hintergrund", "Flächen und Hover", "Hintergrund der Seitenleiste", "Text", "Text der Seitenleiste",
+        "Aufgabentext (nur Context)", "Nebentext und kräftige Rahmen", "Linien und Rahmen", "Fokus-Schein",
+        "Schaltflächen, Links und Fokusrahmen", "Text auf Schaltflächen", "Ausgewählte Zeile", "Badge-Hintergrund",
+        "Badge-Text", "Fehler und Relay offline", "Kein Relay festgelegt", "Status: Offen", "Status: Wartet",
+        "Status: Entschieden", "Status: Unentschieden", "Status: Eskaliert", "Status: Erinnerung", "Pro-Argumente",
+        "Contra-Argumente",
+    ];
 
     private readonly Pages pages = new();
     private readonly Solo solo = new();
@@ -282,10 +303,133 @@ public sealed class ThemeSettingsPageTests : IDisposable
         Assert.Equal("#eee9df", cardBackground.GetAttribute("value"));
         Assert.StartsWith("Cards: ", cardBackground.ParentElement!.TextContent.Trim(), StringComparison.Ordinal);
 
+        // Job 744, AC-4: the frame set says "Sidebar: ", the card set "Cards: ", and all 48 texts differ.
+        Assert.Equal(EnglishLabels.Select(label => "Sidebar: " + label), LabelTexts(cut, card: false));
+        Assert.Equal(EnglishLabels.Select(label => "Cards: " + label), LabelTexts(cut, card: true));
+        Assert.Equal(2 * ThemeColours.Keys.Count,
+            LabelTexts(cut, card: false).Concat(LabelTexts(cut, card: true)).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(ThemeColours.Keys,
+            cut.FindAll("label.theme-card-field").Select(field => field.GetAttribute("data-key")));
+
+        Assert.Null(solo.App.SetLanguage(VerdictSettings.LanguageGerman));
+        cut.WaitForAssertion(
+            () => Assert.Equal("Design: Mine", cut.Find("div.theme-editor h3").TextContent), Wait.Limit);
+        Assert.Equal(GermanLabels.Select(label => "Seitenleiste: " + label), LabelTexts(cut, card: false));
+        Assert.Equal(GermanLabels.Select(label => "Karten: " + label), LabelTexts(cut, card: true));
+        Assert.Equal(2 * ThemeColours.Keys.Count,
+            LabelTexts(cut, card: false).Concat(LabelTexts(cut, card: true)).Distinct(StringComparer.Ordinal).Count());
+        Assert.Null(solo.App.SetLanguage(VerdictSettings.LanguageEnglish));
+        cut.WaitForAssertion(
+            () => Assert.Equal("Theme: Mine", cut.Find("div.theme-editor h3").TextContent), Wait.Limit);
+        cardBackground = cut.Find("label.theme-card-field[data-key=background] input");
+
         cardBackground.Input("#fafafa");
         ThemeTokenMaps preview = Assert.IsType<ThemeTokenMaps>(Applied(context)[^1]);
         Assert.Equal("#fafafa", preview.Light.Root["--bg-window"]);
         Assert.Equal(ThemeTokens.Table(ThemeSet.CreamFrame)["--bg-window"], preview.Light.Sidebar["--bg-window"]);
+    }
+
+    // Job 744, AC-1, AC-5, AC-6: in English each field is a label with one colour input and the text that says what
+    // the colour changes, in key order and without a prefix on a base other than Cream; the inputs are a group
+    // named by the editor heading.
+    [Theory]
+    [InlineData("verdict")]
+    [InlineData("dark")]
+    public void Editor_LabelsSayWhatEachColourChanges(string start)
+    {
+        Assert.Null(solo.App.SetLanguage(VerdictSettings.LanguageEnglish));
+        IRenderedComponent<SettingsPage> cut = Page();
+        cut.Find("button.theme-new").Click();
+        cut.Find("div.theme-start button[data-choice=" + start + "]").Click();
+        cut.Find("input.theme-new-name").Change("Mine");
+        cut.Find("button.theme-form-edit").Click();
+
+        cut.WaitForAssertion(
+            () => Assert.Equal("Theme: Mine", cut.Find("div.theme-editor h3").TextContent), Wait.Limit);
+        IReadOnlyList<IElement> fields = cut.FindAll("label.theme-colour-field");
+        Assert.Equal(ThemeColours.Keys, fields.Select(field => field.GetAttribute("data-key")));
+        Assert.Equal(EnglishLabels, LabelTexts(cut, card: false));
+        Assert.Empty(cut.FindAll("label.theme-card-field"));
+        Assert.All(fields, field =>
+        {
+            Assert.Equal("color", Assert.Single(field.QuerySelectorAll("input")).GetAttribute("type"));
+            Assert.DoesNotContain("Sidebar: ", field.TextContent, StringComparison.Ordinal);
+            Assert.DoesNotContain("Cards: ", field.TextContent, StringComparison.Ordinal);
+        });
+
+        IElement heading = cut.Find("h3.theme-editor-title");
+        IElement group = cut.Find("div.theme-colours");
+        Assert.False(string.IsNullOrWhiteSpace(heading.Id));
+        Assert.Equal(("group", heading.Id), (group.GetAttribute("role"), group.GetAttribute("aria-labelledby")));
+        Assert.Equal("-1", heading.GetAttribute("tabindex"));
+        Assert.Equal(fields.Count, group.QuerySelectorAll("label.theme-colour-field").Length);
+    }
+
+    // Job 744, AC-2: in German the labels are German; a language change while the editor is open re-renders them and
+    // keeps the edited colours.
+    [Fact]
+    public void Editor_LabelsFollowTheLanguageAndKeepTheColours()
+    {
+        Assert.Null(solo.App.SetLanguage(VerdictSettings.LanguageGerman));
+        IRenderedComponent<SettingsPage> cut = Page();
+        OpenEditor(cut, "Nacht");
+
+        cut.WaitForAssertion(
+            () => Assert.Equal("Design: Nacht", cut.Find("div.theme-editor h3").TextContent), Wait.Limit);
+        Assert.Equal(GermanLabels, LabelTexts(cut, card: false));
+        Assert.Equal(ThemeColours.Keys,
+            cut.FindAll("label.theme-colour-field").Select(field => field.GetAttribute("data-key")));
+
+        Field(cut, "accent").Input("#aa0000");
+        Assert.Null(solo.App.SetLanguage(VerdictSettings.LanguageEnglish));
+
+        cut.WaitForAssertion(
+            () => Assert.Equal("Theme: Nacht", cut.Find("div.theme-editor h3").TextContent), Wait.Limit);
+        Assert.Equal(EnglishLabels, LabelTexts(cut, card: false));
+        Assert.Equal("#aa0000", Field(cut, "accent").GetAttribute("value"));
+        Assert.Equal("Focus glow", cut.Find("label.theme-colour-field[data-key=accent]").TextContent.Trim());
+    }
+
+    // Job 744, AC-3: every key has a label of its own in both languages, through the lookup the page uses; none is
+    // blank, the resource name or the old text made from the key, and no two keys share one.
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de-DE")]
+    public void ColourLabel_EveryKeyHasItsOwnLabel(string culture)
+    {
+        Texts texts = new(CultureInfo.GetCultureInfo(culture));
+        string[] expected = texts.German ? GermanLabels : EnglishLabels;
+        Assert.Equal(ThemeColours.Keys.Count, expected.Length);
+
+        List<string> labels = ThemeColours.Keys
+            .Select(key => AppearanceSection.ColourLabel(texts, key, ThemeBase.Dark, card: false))
+            .ToList();
+
+        Assert.Equal(expected, labels);
+        Assert.Equal(labels.Count, labels.Distinct(StringComparer.Ordinal).Count());
+        for (int index = 0; index < labels.Count; index++)
+        {
+            string key = ThemeColours.Keys[index];
+            Assert.False(string.IsNullOrWhiteSpace(labels[index]), key + ": blank");
+            Assert.NotEqual("Colour-" + key, labels[index]);
+        }
+
+        Assert.DoesNotContain("Grey", labels);
+        Assert.DoesNotContain("Tag bg", labels);
+        Assert.DoesNotContain("Frame", labels);
+
+        // Cream: both sets together are 48 distinct texts; every other base has no prefix.
+        List<string> cream = [];
+        foreach (bool card in new[] { false, true })
+        {
+            cream.AddRange(ThemeColours.Keys.Select(
+                key => AppearanceSection.ColourLabel(texts, key, ThemeBase.Cream, card)));
+        }
+
+        Assert.Equal(2 * ThemeColours.Keys.Count, cream.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(Enum.GetValues<ThemeBase>().Where(theme => theme != ThemeBase.Cream), theme =>
+            Assert.Equal(labels, ThemeColours.Keys.Select(
+                key => AppearanceSection.ColourLabel(texts, key, theme, card: false))));
     }
 
     // AC-12: Cancel writes nothing and re-applies the saved theme; so does leaving Settings while editing.
@@ -430,6 +574,8 @@ public sealed class ThemeSettingsPageTests : IDisposable
 
         cut.WaitForAssertion(() => Assert.Equal(4, context.JSInterop.VerifyFocusAsyncInvoke(4).Count), Wait.Limit);
         Assert.Equal("-1", cut.Find("div.theme-editor h3").GetAttribute("tabindex"));
+        Assert.Equal(cut.Find("h3.theme-editor-title").Id,
+            cut.Find("div.theme-colours").GetAttribute("aria-labelledby"));
         Assert.All(cut.FindAll("div.theme-choice button"), button => Assert.True(button.HasAttribute("disabled")));
         cut.Find("button.theme-cancel").Click();
         Assert.All(cut.FindAll("div.theme-choice button"), button => Assert.False(button.HasAttribute("disabled")));
@@ -456,6 +602,14 @@ public sealed class ThemeSettingsPageTests : IDisposable
         where T : IComponent
     {
         return cut.Find("label.theme-colour-field:not(.theme-card-field)[data-key=" + key + "] input");
+    }
+
+    private static IReadOnlyList<string> LabelTexts<T>(IRenderedComponent<T> cut, bool card)
+        where T : IComponent
+    {
+        return cut.FindAll("label.theme-colour-field" + (card ? ".theme-card-field" : ":not(.theme-card-field)"))
+            .Select(field => field.TextContent.Trim())
+            .ToList();
     }
 
     private static IElement Nav<T>(IRenderedComponent<T> cut, string label)
