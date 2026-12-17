@@ -214,6 +214,140 @@ public sealed class OutputConfigTests : IDisposable
         Assert.Equal(message, error.Message);
     }
 
+    // Job 756, AC-3
+    [Theory]
+    [InlineData("http://proxy.example.test:3128", "http://proxy.example.test:3128/")]
+    [InlineData("http://proxy.example.test", "http://proxy.example.test/")]
+    [InlineData("http://proxy.example.test:3128/", "http://proxy.example.test:3128/")]
+    [InlineData("  http://10.0.0.1:8080  ", "http://10.0.0.1:8080/")]
+    [InlineData("http://[::1]:3128", "http://[::1]:3128/")]
+    [InlineData("http://localhost:3128", "http://localhost:3128/")]
+    [InlineData("HTTP://Proxy.Example.Test:3128/", "http://proxy.example.test:3128/")]
+    public void ParsesAWebhookProxy(string proxy, string expected)
+    {
+        WebhookChannelConfig hook = ParseHook("https://hooks.example.test/v", Quote(proxy));
+
+        Assert.NotNull(hook.Proxy);
+        Assert.Equal(expected, hook.Proxy.AbsoluteUri);
+    }
+
+    // Job 756, AC-3
+    [Fact]
+    public void AMissingOrNullWebhookProxyIsNoProxy()
+    {
+        Assert.Null(ParseHook("https://hooks.example.test/v", null).Proxy);
+        Assert.Null(ParseHook("https://hooks.example.test/v", "null").Proxy);
+        Assert.Null(ParseHook("http://localhost:8080/v", "null").Proxy);
+    }
+
+    public static TheoryData<string, string, string> RefusedProxies()
+    {
+        const string Https = "https://hooks.example.test/v";
+        return new TheoryData<string, string, string>
+        {
+            { Https, "", OutputConfig.WebhookProxyNotHttp },
+            { Https, "   ", OutputConfig.WebhookProxyNotHttp },
+            { Https, "https://proxy.example.test:3128", OutputConfig.WebhookProxyNotHttp },
+            { Https, "socks5://proxy.example.test:1080", OutputConfig.WebhookProxyNotHttp },
+            { Https, "socks4://proxy.example.test:1080", OutputConfig.WebhookProxyNotHttp },
+            { Https, "HTTPS://proxy.example.test", OutputConfig.WebhookProxyNotHttp },
+            { Https, "proxy.example.test:3128", OutputConfig.WebhookProxyNotHttp },
+            { Https, "proxy.example.test", OutputConfig.WebhookProxyNotHttp },
+            { Https, "//proxy.example.test:3128", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http:///", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/path", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128//", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/?x=1", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128?x=1", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/?", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/#top", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128#", OutputConfig.WebhookProxyNotHttp },
+            { Https, "file:///etc/passwd", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/.", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/..", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/./", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/a/..", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/%2e", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128\\", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128\\.", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http:\\\\proxy.example.test:3128", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http:proxy.example.test:3128", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://me:pw@proxy.example.test:3128", OutputConfig.WebhookProxyUserInfo },
+            { Https, "http://me@proxy.example.test", OutputConfig.WebhookProxyUserInfo },
+            { Https, "http://:pw@proxy.example.test", OutputConfig.WebhookProxyUserInfo },
+            { "http://localhost:8080/v", "http://proxy.example.test:3128", OutputConfig.WebhookProxyNeedsHttps },
+            { "http://127.0.0.1/v", "http://proxy.example.test:3128", OutputConfig.WebhookProxyNeedsHttps },
+            { "http://[::1]:9000/v", "http://127.0.0.1:3128", OutputConfig.WebhookProxyNeedsHttps },
+        };
+    }
+
+    // Job 756, AC-3
+    [Theory]
+    [MemberData(nameof(RefusedProxies))]
+    public void RefusesABadWebhookProxyWithAFixedText(string url, string proxy, string message)
+    {
+        OutputConfigException error = Assert.Throws<OutputConfigException>(() => ParseHook(url, Quote(proxy)));
+
+        Assert.Equal(message, error.Message);
+    }
+
+    // Job 756, AC-3
+    [Theory]
+    [InlineData("3128")]
+    [InlineData("true")]
+    [InlineData("""{"url":"http://proxy.example.test:3128"}""")]
+    [InlineData("""["http://proxy.example.test:3128"]""")]
+    public void RefusesAWebhookProxyThatIsNotAString(string proxyJson)
+    {
+        OutputConfigException error = Assert.Throws<OutputConfigException>(
+            () => ParseHook("https://hooks.example.test/v", proxyJson));
+
+        Assert.Equal(OutputConfig.WrongValueType, error.Message);
+    }
+
+    // Job 756, AC-4
+    [Theory]
+    [MemberData(nameof(RefusedProxies))]
+    public void TheConstructorRefusesTheSameWebhookProxies(string url, string proxy, string message)
+    {
+        if (!Uri.TryCreate(proxy.Trim(), UriKind.RelativeOrAbsolute, out Uri? proxyUri))
+        {
+            // Not a URI at all: there is no Uri to hand to the constructor.
+            return;
+        }
+
+        string secret = Path.Combine(Path.GetTempPath(), "hook.secret");
+
+        ArgumentException error = Assert.Throws<ArgumentException>(
+            () => new WebhookChannelConfig("w", new Uri(url), secret, proxyUri));
+
+        Assert.Equal(message, error.Message);
+    }
+
+    // Job 756, AC-4
+    [Fact]
+    public void TheConstructorTakesAGoodWebhookProxyOrNone()
+    {
+        string secret = Path.Combine(Path.GetTempPath(), "hook.secret");
+        Uri url = new("https://hooks.example.test/v");
+        Uri proxy = new("http://proxy.example.test:3128");
+
+        Assert.Same(proxy, new WebhookChannelConfig("w", url, secret, proxy).Proxy);
+        Assert.Null(new WebhookChannelConfig("w", url, secret, null).Proxy);
+        Assert.Null(new WebhookChannelConfig("w", url, secret).Proxy);
+        Assert.Null(new WebhookChannelConfig("w", new Uri("http://localhost/v"), secret, null).Proxy);
+    }
+
+    private static WebhookChannelConfig ParseHook(string url, string? proxyJson)
+    {
+        string secret = Quote(Path.Combine(Path.GetTempPath(), "hook.secret"));
+        string proxy = proxyJson is null ? string.Empty : ",\"proxy\":" + proxyJson;
+        string json = "{\"channels\":[{\"type\":\"webhook\",\"name\":\"w\",\"url\":" + Quote(url)
+            + ",\"secretFile\":" + secret + proxy + "}]}";
+        return Assert.IsType<WebhookChannelConfig>(Assert.Single(OutputConfig.Parse(json).Channels));
+    }
+
     [Fact]
     public void EveryRefusalHasItsOwnText()
     {
@@ -222,6 +356,7 @@ public sealed class OutputConfigTests : IDisposable
             OutputConfig.ContextFolderNotAbsolute, OutputConfig.WebhookUrlNotAbsolute, OutputConfig.WebhookUrlNotHttps,
             OutputConfig.WebhookUrlUserInfo, OutputConfig.WebhookSecretNotAbsolute, OutputConfig.RepositoryNotAbsolute,
             OutputConfig.BadFolder, OutputConfig.UnknownType, OutputConfig.DuplicateName,
+            OutputConfig.WebhookProxyNotHttp, OutputConfig.WebhookProxyUserInfo, OutputConfig.WebhookProxyNeedsHttps,
         ];
 
         Assert.Equal(texts.Length, texts.Distinct(StringComparer.Ordinal).Count());

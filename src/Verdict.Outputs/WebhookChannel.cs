@@ -12,10 +12,11 @@ namespace Verdict.Outputs;
 /// POSTs each decision as <see cref="DecisionJson"/> to the configured URL, signed with the shared secret
 /// (<see cref="WebhookSignature"/>), with <c>X-Verdict-Delivery</c>, <c>X-Verdict-Timestamp</c> and
 /// <c>X-Verdict-Signature</c>. The secret file is read on every attempt (opened once; size and mode checked on that
-/// handle). Every result text is fixed: it never holds the URL, the secret or the response body. The channel posts
-/// through its own process-wide client (<see cref="CreateHandler"/>), which follows no redirects; any 3xx, and an
-/// answer from another URL (a second guard for a client that followed one), is <see cref="PublishOutcome.Failed"/>.
-/// Behaviour: docs/outputs.md.
+/// handle). Every result text is fixed: it never holds the URL, the proxy, the secret or the response body. The
+/// channel posts through its own process-wide client (<see cref="CreateHandler"/>), which follows no redirects; any
+/// 3xx, and an answer from another URL (a second guard for a client that followed one), is
+/// <see cref="PublishOutcome.Failed"/>. That client uses no system or environment proxy: only the proxy named in the
+/// channel's own config (<see cref="WebhookChannelConfig.Proxy"/>), or none. Behaviour: docs/outputs.md.
 /// </summary>
 public sealed class WebhookChannel : IOutputChannel
 {
@@ -28,6 +29,7 @@ public sealed class WebhookChannel : IOutputChannel
     public const string SecretLength = "The webhook secret is too short or too long.";
     public const string SecretShared = "The webhook secret file can be read by other users.";
     public const string Unreachable = "The webhook could not be reached.";
+    public const string ProxyRefused = "The webhook proxy did not open a connection to the webhook.";
     public const string NoAnswer = "The webhook did not answer within 30 seconds.";
     public const string RetryStatus = "The webhook asked to try again later (408 or 429).";
     public const string ServerError = "The webhook answered with a server error (5xx).";
@@ -48,17 +50,25 @@ public sealed class WebhookChannel : IOutputChannel
     private const UnixFileMode GroupOrOther = UnixFileMode.GroupRead | UnixFileMode.GroupWrite
         | UnixFileMode.OtherRead | UnixFileMode.OtherWrite;
 
-    /// <summary>The one client every webhook channel posts with: created once, never disposed (it keeps no cookies
-    /// and sends no credentials, so sharing it leaks nothing between URLs).</summary>
-    private static readonly HttpClient SharedClient = new(CreateHandler(), disposeHandler: false);
+    /// <summary>The one client every webhook channel without a proxy posts with: created once, never disposed (it
+    /// keeps no cookies and sends no credentials, so sharing it leaks nothing between URLs).</summary>
+    private static readonly HttpClient SharedClient = new(CreateHandler(null), disposeHandler: false);
+
+    /// <summary>One client per configured proxy (keyed by its URL text), created on first use and never
+    /// disposed.</summary>
+    /// <remarks>The set has no upper bound: it holds one entry per distinct proxy URL that channels were ever
+    /// built for in this process. The keys come only from the user's own output config (never from a peer or a
+    /// response), and building channels again for the same config adds nothing; only a config that is changed to
+    /// name a new proxy URL and loaded again in the same process adds an entry, which then stays until exit.</remarks>
+    private static readonly Dictionary<string, HttpClient> ProxyClients = new(StringComparer.Ordinal);
 
     private readonly WebhookChannelConfig config;
     private readonly TimeProvider time;
     private readonly HttpClient http;
 
-    /// <summary>A channel that posts through the process-wide redirect-free client.</summary>
+    /// <summary>A channel that posts through the process-wide redirect-free client for its proxy setting.</summary>
     public WebhookChannel(WebhookChannelConfig config, TimeProvider time)
-        : this(config, time, SharedClient)
+        : this(config, time, ClientFor(config?.Proxy))
     {
     }
 
@@ -75,9 +85,15 @@ public sealed class WebhookChannel : IOutputChannel
 
     public string Name => config.Name;
 
-    /// <summary>The handler behind the process-wide client: no redirects, no cookies, no default credentials, and
-    /// connections renewed every 5 minutes so the long-lived client still picks up DNS changes.</summary>
-    internal static SocketsHttpHandler CreateHandler()
+    /// <summary>The client this channel posts with; tests only.</summary>
+    internal HttpClient Client => http;
+
+    /// <summary>The handler behind a process-wide client: no redirects, no cookies, no default credentials, and
+    /// connections renewed every 5 minutes so the long-lived client still picks up DNS changes. Without
+    /// <paramref name="proxy"/> it uses no proxy at all (<c>UseProxy</c> is off, so <c>HttpClient.DefaultProxy</c>,
+    /// the proxy environment variables and the system settings are never read); with one it sends everything to
+    /// exactly that proxy, with no bypass list and no proxy credentials.</summary>
+    internal static SocketsHttpHandler CreateHandler(Uri? proxy)
     {
         return new SocketsHttpHandler
         {
@@ -86,7 +102,31 @@ public sealed class WebhookChannel : IOutputChannel
             Credentials = null,
             PreAuthenticate = false,
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            UseProxy = proxy is not null,
+            Proxy = proxy is null ? null : new FixedProxy(proxy),
+            DefaultProxyCredentials = null,
         };
+    }
+
+    /// <summary>The process-wide client for a proxy setting: the direct client for null, else the one client of that
+    /// proxy URL.</summary>
+    internal static HttpClient ClientFor(Uri? proxy)
+    {
+        if (proxy is null)
+        {
+            return SharedClient;
+        }
+
+        lock (ProxyClients)
+        {
+            if (!ProxyClients.TryGetValue(proxy.AbsoluteUri, out HttpClient? client))
+            {
+                client = new HttpClient(CreateHandler(proxy), disposeHandler: false);
+                ProxyClients.Add(proxy.AbsoluteUri, client);
+            }
+
+            return client;
+        }
     }
 
     public async Task<PublishResult> PublishAsync(DecisionRecord record, CancellationToken cancel)
@@ -133,6 +173,12 @@ public sealed class WebhookChannel : IOutputChannel
         catch (OperationCanceledException)
         {
             return PublishResult.RetryLater(NoAnswer);
+        }
+        catch (HttpRequestException error) when (error.HttpRequestError == HttpRequestError.ProxyTunnelError)
+        {
+            // The proxy answered the CONNECT with anything but 200 (a redirect, 403, 407, ...). The exception text
+            // names the proxy, so it is dropped.
+            return PublishResult.RetryLater(ProxyRefused);
         }
         catch (HttpRequestException)
         {
@@ -233,6 +279,37 @@ public sealed class WebhookChannel : IOutputChannel
         {
             // A Unix flavour RegularFile has no open flags for.
             return new SecretRead(null, SecretUnreadable);
+        }
+    }
+
+    /// <summary>The configured proxy for every destination: no bypass list (loopback included) and no
+    /// credentials, whatever is assigned.</summary>
+    private sealed class FixedProxy : IWebProxy
+    {
+        private readonly Uri proxy;
+
+        public FixedProxy(Uri proxy)
+        {
+            this.proxy = proxy;
+        }
+
+        public ICredentials? Credentials
+        {
+            get => null;
+            set
+            {
+                // Proxy credentials are never held: a 407 is never answered.
+            }
+        }
+
+        public Uri GetProxy(Uri destination)
+        {
+            return proxy;
+        }
+
+        public bool IsBypassed(Uri host)
+        {
+            return false;
         }
     }
 
