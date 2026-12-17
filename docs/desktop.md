@@ -292,20 +292,20 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   clock's time zone) and what happens at it, "Supersedes" (none, or a decided request this instance asked, shown as
   "<question> (round N: <decided option>)"), with the note "Deciders who have not answered get one reminder a day
   before the deadline (or halfway there, if sooner)." Beside the form a "Decider preview" shows the question,
-  "Proposed by <own name, or "me"> · <rule>" and the options with the Recommended badge, each with its pros on one line ("+ small, no
-  server") and its cons on one line ("− one writer"): the entries are trimmed, blank lines are left out, each
-  entry passes `SafeText.OneLine` and they are joined with ", " (an option without a pro or con has no such
+  "Proposed by <own name, or "me"> · <rule>" and the options with the Recommended badge, each with its pros on one
+  line ("+ small, no server") and its cons on one line ("− one writer"): the entries are trimmed, blank lines are left
+  out, each entry passes `SafeText.OneLine` and they are joined with ", " (an option without a pro or con has no such
   line; a long line wraps). Under the preview surface, inside the `aside`, the note `DeciderPreviewNote` is always
-  shown (`p.helper-note.preview-note`, 11px): "Deciders get this request end-to-end encrypted and can comment
-  before recording a verdict." (job 760). The preview
-  follows every field on each keystroke (text fields update on input; below the form in a window narrower than 900px). Send is disabled while the page's check returns a text, shown next to it (`role="status"`):
-  "The deadline is not a time." for a deadline field that does not parse, else `CheckDraft`. A refusal from `Send`
-  itself (too large) shows with `role="alert"` and the form stays filled in.
-  Opened with the key of a draft that is gone (sent or discarded; `FindDraft` finds only this instance's
-  drafts), it shows the status notice `DraftGone` ("This draft is gone: ...") above an empty form, with no error
-  and no "From Context" line. When the shown draft goes while the page is open, `Refresh` shows
-  `DraftGoneWhileOpen`, hides the "From Context" line and keeps what was typed; either way Send then starts a new
-  request without a Context source. The page's own send of the draft shows no notice.
+  shown (`p.helper-note.preview-note`, 11px): "Deciders get this request end-to-end encrypted and can comment before
+  recording a verdict." (job 760). The preview follows every field on each keystroke (text fields update on input;
+  below the form in a window narrower than 900px). Send is disabled while the page's check returns a text, shown next
+  to it (`role="status"`): "The deadline is not a time." for a deadline field that does not parse, else `CheckDraft`.
+  A refusal from `Send` itself (too large) shows with `role="alert"` and the form stays filled in. Opened with the key
+  of a draft that is gone (sent or discarded; `FindDraft` finds only this instance's drafts), it shows the status
+  notice `DraftGone` ("This draft is gone: ...") above an empty form, with no error and no "From Context" line. When
+  the shown draft goes while the page is open, `Refresh` shows `DraftGoneWhileOpen`, hides the "From Context" line and
+  keeps what was typed; either way Send then starts a new request without a Context source. The page's own send of the
+  draft shows no notice.
 - **Peers**: card sections. "Your card": the own name, the own fingerprint (`code.own-fingerprint`, `title` and
   `aria-label` "Your fingerprint", also before a name is set), a Copy button (`verdict.js` writes the clipboard;
   the only script besides Blazor's) and the card text. Below it (job 743, hidden with the hint until a name is
