@@ -255,8 +255,8 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   the only script besides Blazor's) and the card text. Below it (job 743, hidden with the hint until a name is
   set) the "Create invite code" button (`button.create-invite`, disabled and `aria-busy="true"` while the upload
   runs, so two clicks make one invite); after a click the code shows in a read-only field labelled "Invite code"
-  (`input#invite-code.invite-code`) with its own Copy button (`button.copy-invite`, `aria-label` "Copy invite
-  code", note in `role="status"`) and the note "Valid until <time>. Works once." (`.invite-note`); a refusal shows
+  (`textarea#invite-code.invite-code`, a text area as the card above it, so the code wraps in a narrow window)
+  with its own Copy button (`button.copy-invite`, `aria-label` "Copy invite code", note in `role="status"`) and the note "Valid until <time>. Works once." (`.invite-note`); a refusal shows
   in `p.invite-error` (`role="alert"`). The page reads `App.Invite` on every render, so the first render after
   the expiry shows no code. "Add a peer": one box to paste a
   peer's card or an invite code (the placeholder names both). Text that starts with `verdict-invite-v1.` after
@@ -425,7 +425,7 @@ What the app's screens show differently from the mockup's (behaviour and texts s
   verified peer has the "Remove verification" button instead of a menu. "Your card" also has the "Create invite
   code" button and, after a click, the invite code field with its Copy button and the "Valid until" note; the
   "Add a peer" placeholder names the invite code too (job 743; the mockup has no invite code). They use the
-  mockup's classes (`btn`, `input`, `textarea-mono`, `form-label`, `peer-action-row`, `helper-note`,
+  mockup's classes (`btn`, `textarea`, `textarea-mono`, `form-label`, `peer-action-row`, `helper-note`,
   `own-card-box`), with no new CSS rule.
 - Settings: Appearance and Language follow below Updates.
 

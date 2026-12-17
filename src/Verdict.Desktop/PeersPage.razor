@@ -49,9 +49,9 @@
             {
                 <div class="invite-shown own-card-box">
                     <label class="form-label" for="invite-code">@Texts.Get("InviteCode")</label>
+                    <textarea id="invite-code" class="invite-code textarea textarea-mono" rows="2"
+                              readonly>@invite.Code</textarea>
                     <div class="peer-action-row">
-                        <input id="invite-code" class="invite-code input textarea-mono" type="text" readonly
-                               value="@invite.Code" />
                         <button class="copy-invite btn" aria-label="@Texts.Get("CopyInviteCode")"
                                 @onclick="() => CopyInviteAsync(invite.Code)">
                             <Icon Name="copy" Size="13" Stroke="1.8" /><span>@Texts.Get("Copy")</span>

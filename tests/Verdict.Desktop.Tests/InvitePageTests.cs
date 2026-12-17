@@ -28,14 +28,15 @@ public sealed class InvitePageTests : IDisposable
         VerdictApp alice = net.Open("Alice", 1);
         IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
         Assert.Equal("Create invite code", cut.Find("button.create-invite").TextContent);
-        Assert.Empty(cut.FindAll("input.invite-code"));
+        Assert.Empty(cut.FindAll("textarea.invite-code"));
 
         cut.Find("button.create-invite").Click();
 
         WaitForCode(cut);
         InviteView invite = alice.Invite!;
-        IElement field = cut.Find("input.invite-code");
-        Assert.Equal(invite.Code, field.GetAttribute("value"));
+        IElement field = cut.Find("textarea.invite-code");
+        // A textarea, as the card above it: the 63 characters wrap in a narrow window instead of scrolling.
+        Assert.Equal(invite.Code, field.TextContent);
         Assert.True(field.HasAttribute("readonly"));
         Assert.Equal("Invite code", cut.Find("label[for='" + field.Id + "']").TextContent);
         Assert.Equal(
@@ -72,7 +73,7 @@ public sealed class InvitePageTests : IDisposable
 
         Assert.Single(cut.FindAll(".own-card .hint"));
         Assert.Empty(cut.FindAll("button.create-invite"));
-        Assert.Empty(cut.FindAll("input.invite-code"));
+        Assert.Empty(cut.FindAll("textarea.invite-code"));
     }
 
     // AC-10
@@ -94,7 +95,7 @@ public sealed class InvitePageTests : IDisposable
             },
             Wait.Limit);
         Assert.Equal("alert", cut.Find(".invite-error").GetAttribute("role"));
-        Assert.Empty(cut.FindAll("input.invite-code"));
+        Assert.Empty(cut.FindAll("textarea.invite-code"));
     }
 
     // AC-10: the button is disabled while the upload runs, so two clicks make one invite. The upload is held open
@@ -133,7 +134,7 @@ public sealed class InvitePageTests : IDisposable
         net.Clock.Advance(TimeSpan.FromMinutes(60));
         cut.Render();
 
-        Assert.Empty(cut.FindAll("input.invite-code"));
+        Assert.Empty(cut.FindAll("textarea.invite-code"));
         Assert.Empty(cut.FindAll(".invite-note"));
         Assert.Single(cut.FindAll("button.create-invite"));
     }
@@ -342,7 +343,7 @@ public sealed class InvitePageTests : IDisposable
 
     private static string CodeShown(IRenderedComponent<PeersPage> cut)
     {
-        return cut.FindAll("input.invite-code").FirstOrDefault()?.GetAttribute("value") ?? "";
+        return cut.FindAll("textarea.invite-code").FirstOrDefault()?.TextContent ?? "";
     }
 
     private static string BoxText(IRenderedComponent<PeersPage> cut)
