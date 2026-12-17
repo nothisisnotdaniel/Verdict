@@ -180,9 +180,15 @@ public sealed class GitAdrChannel : IOutputChannel
     }
 
     /// <summary>Changes the superseded ADR's status and adds the link to the new one (only when it is not marked
-    /// yet): written to a new temp file next to it with the old file's mode (macOS and Linux), then moved over
-    /// it.</summary>
-    private static async Task MarkSupersededAsync(string oldFile, string newName, CancellationToken cancel)
+    /// yet): written to a new temp file next to it, which gets the old file's mode on its open handle (macOS and
+    /// Linux), then moved over it.</summary>
+    /// <param name="beforeMode">A test seam, null in production: called with the temp file's path after the text is
+    /// written and before the mode is set.</param>
+    internal static async Task MarkSupersededAsync(
+        string oldFile,
+        string newName,
+        CancellationToken cancel,
+        Action<string>? beforeMode = null)
     {
         (string text, UnixFileMode? mode) = ReadAdr(oldFile);
         string? marked = AdrDocument.MarkSuperseded(text, newName);
@@ -194,13 +200,17 @@ public sealed class GitAdrChannel : IOutputChannel
         string temp = oldFile + "." + Path.GetRandomFileName() + ".tmp";
         try
         {
-            await WriteNewAsync(temp, marked, cancel);
-            if (mode is { } kept && !OperatingSystem.IsWindows())
+            await WriteNewAsync(temp, marked, cancel, stream =>
             {
-                // The replaced ADR keeps the file mode it had (the temp file got the default one).
-                File.SetUnixFileMode(temp, kept);
-            }
-
+                beforeMode?.Invoke(temp);
+                if (mode is { } kept && !OperatingSystem.IsWindows())
+                {
+                    // The replaced ADR keeps the file mode it had (the temp file is created with the default one).
+                    // Set on the handle the temp file was created with, never by path: an entry swapped in at the
+                    // temp path in between cannot get it.
+                    File.SetUnixFileMode(stream.SafeFileHandle, kept);
+                }
+            });
             File.Move(temp, oldFile, overwrite: true);
         }
         finally
@@ -357,12 +367,27 @@ public sealed class GitAdrChannel : IOutputChannel
         return buffer[..read];
     }
 
-    private static async Task WriteNewAsync(string file, string text, CancellationToken cancel)
+    /// <summary>Writes the text (UTF-8, no byte order mark) to a file that must not exist yet.</summary>
+    /// <param name="written">Called with the stream after the text is flushed and before the file closes (the
+    /// superseded ADR's mode is set there, on the open handle).</param>
+    private static async Task WriteNewAsync(
+        string file,
+        string text,
+        CancellationToken cancel,
+        Action<FileStream>? written = null)
     {
         FileStreamOptions options = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         await using FileStream stream = new(file, options);
-        await using StreamWriter writer = new(stream, new System.Text.UTF8Encoding(false));
-        await writer.WriteAsync(text.AsMemory(), cancel);
+        await using (StreamWriter writer = new(stream, new System.Text.UTF8Encoding(false), leaveOpen: true))
+        {
+            await writer.WriteAsync(text.AsMemory(), cancel);
+        }
+
+        if (written is not null)
+        {
+            await stream.FlushAsync(cancel);
+            written(stream);
+        }
     }
 
     private static string Relative(string repository, string file)
