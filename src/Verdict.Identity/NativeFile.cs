@@ -230,7 +230,8 @@ internal static partial class NativeFile
     /// <see cref="DescribeTries"/> times in all).</summary>
     public static NativeFileFacts Describe(SafeFileHandle handle, NativePlatform platform)
     {
-        // The Windows branch never reads a Unix mode.
+        // On Windows the reader is never called (that branch reads no Unix mode). It is passed only because the
+        // platform analyzer (CA1416) refuses File.GetUnixFileMode on a path Windows can reach.
         return OperatingSystem.IsWindows()
             ? Describe(handle, platform, static _ => UnixFileMode.None)
             : Describe(handle, platform, File.GetUnixFileMode);
