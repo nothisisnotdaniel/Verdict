@@ -235,7 +235,7 @@
     <value>Add a peer</value>
   </data>
   <data name="PastePeerCard" xml:space="preserve">
-    <value>Paste a peer's card</value>
+    <value>Paste a peer's card or an invite code</value>
   </data>
   <data name="Add" xml:space="preserve">
     <value>Add</value>
@@ -689,5 +689,17 @@
   </data>
   <data name="CompareFingerprints" xml:space="preserve">
     <value>Compare fingerprints</value>
+  </data>
+  <data name="CreateInviteCode" xml:space="preserve">
+    <value>Create invite code</value>
+  </data>
+  <data name="InviteCode" xml:space="preserve">
+    <value>Invite code</value>
+  </data>
+  <data name="CopyInviteCode" xml:space="preserve">
+    <value>Copy invite code</value>
+  </data>
+  <data name="InviteValidUntil" xml:space="preserve">
+    <value>Valid until {0}. Works once.</value>
   </data>
 </root>

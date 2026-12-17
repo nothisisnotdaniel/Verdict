@@ -67,6 +67,29 @@ internal interface IMailboxStore
     /// <summary>Deletes one message of this mailbox; false when it is missing or in another mailbox.</summary>
     public bool Delete(string mailbox, string id);
 
+    /// <summary>The invite rows held, expired ones included until the sweep deletes them.</summary>
+    public int InviteCount { get; }
+
+    /// <summary>Stores an invite's card under <paramref name="id"/> until <paramref name="expiresAt"/>, unless the
+    /// store holds <paramref name="maxInvites"/> invites, the sender <paramref name="maxClientInvites"/>, or the id
+    /// exists (checked in this order; an invite that expired at or before <paramref name="now"/> counts for no
+    /// limit and frees its id). A refused add changes nothing.</summary>
+    public InviteRefusal TryAddInvite(
+        string id,
+        byte[] card,
+        string sender,
+        DateTimeOffset now,
+        DateTimeOffset expiresAt,
+        int maxInvites,
+        int maxClientInvites);
+
+    /// <summary>Returns the card of an invite that expires after <paramref name="now"/> and deletes its row in one
+    /// step, so of several takes one gets it; null when there is none.</summary>
+    public byte[]? TakeInvite(string id, DateTimeOffset now);
+
+    /// <summary>Deletes the invites that expired at or before <paramref name="now"/>; returns how many.</summary>
+    public int SweepInvites(DateTimeOffset now);
+
     /// <summary>Records a nonce for a mailbox; false when it was used before and is still kept.</summary>
     public bool TryUseNonce(string mailbox, string nonce, DateTimeOffset keepUntil);
 
@@ -125,6 +148,15 @@ internal sealed class PurgeResult
 
     /// <summary>Claim rows deleted (mailboxes with no signed request for the retention and no message).</summary>
     public int Claims { get; }
+}
+
+/// <summary>Why <see cref="IMailboxStore.TryAddInvite"/> stored nothing.</summary>
+internal enum InviteRefusal
+{
+    None,
+    StoreFull,
+    ClientFull,
+    Exists,
 }
 
 /// <summary>Why <see cref="IMailboxStore.TryAdd"/> stored nothing.</summary>

@@ -16,6 +16,8 @@ public sealed class SettingsTests
         "MailboxMaxMessages",
         "RequestsPerMinute",
         "BackupsKept",
+        "MaxInvites",
+        "ClientMaxInvites",
         "MailboxMaxBytes",
         "MaxTotalBytes",
         "ClientMaxBytes",
@@ -134,6 +136,8 @@ public sealed class SettingsTests
     [InlineData("MaxTotalBytes", "1GB")]
     [InlineData("MaxBlobBytes", "99999999999")]
     [InlineData("TrustForwardedFor", "yes")]
+    [InlineData("MaxInvites", "2147483648")]
+    [InlineData("ClientMaxInvites", "2147483648")]
     public async Task ValueThatIsNotANumberStopsTheStart(string setting, string value)
     {
         using TempFolder folder = new();

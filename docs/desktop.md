@@ -51,6 +51,25 @@ Actions return null or a fixed text (never peer text):
   relay URL that is not `https://`, or `http://` to a loopback host (`localhost`, `127.0.0.1`, `::1`), or holds user
   info ("The relay URL must use https://, or http:// to this computer."). A blank relay URL means none.
 - `AddPeer(card)`: `PeerCard.Parse` then `PeerBook.Add`; their refusal text is shown and nothing changes.
+- `CreateInviteAsync()` (job 743, [identity.md](identity.md) "Invite code"): uploads the UTF-8 bytes of `OwnCard`
+  to the relay under a new random id (`RelayClient.PutInviteAsync`) and sets `Invite` (an `InviteView`: the code
+  and its expiry, now + 60 minutes on the app clock). Refusals: "Set your name before you make an invite." and
+  "Set a relay before you use invites." (nothing is uploaded), "The relay takes no more invites right now."
+  (`Full`), "The relay does not offer invites." (`NotOffered`), "The relay could not be reached." (`Failed`).
+  `Invite` lives in memory only (no file in the data folder holds the code; a restart drops it) and reads null once
+  the clock reaches the expiry. A new invite replaces the shown one; the earlier code still works until it is
+  taken or expires.
+- `AcceptInviteAsync(code)`: `InviteCode.Parse`, `RelayClient.TakeInviteAsync`, `InviteCode.Matches` on the bytes,
+  `PeerCard.Parse`, then the inviter is added to the peer book and marked Verified in one change of the
+  `peers.json` on disk (`PeerStore.Change`, as `AddPeer` since job 745: under the identity lock, and a peer
+  another program added there is kept), and `Changed` fires. A peer already known with the same signing and sealing key is only marked Verified and keeps its
+  stored name. Refusals, with the book and `peers.json` unchanged: "The invite code is not valid." (no request is
+  sent), "Set a relay before you use invites.", "The invite was not found: it is used up or has expired." (`404`),
+  "The invite does not match its code." (the card fails `Matches` or `PeerCard.Parse`: the relay handed out other
+  bytes), the `PeerBook.Add` text for the own card or a known signing key with another sealing key, "The relay
+  could not be reached." for any `RelayException` of the take (with the relay down the invite stays on it), and
+  "The change could not be saved." with book and file unchanged. A card that was taken and then refused is gone
+  from the relay: the inviter makes a new code. Neither action holds the state lock during its HTTP call.
 - `SetPeerVerified(id, verified)`: sets or clears the peer's Verified flag and saves `peers.json`: "The peer is not
   known." for an id that is no peer (also the own one); `Changed` fires on success. `OwnFingerprint` is the own
   signing key's `Fingerprint.Of` ([identity.md](identity.md)), also before a name is set.
@@ -249,8 +268,18 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   request without a Context source. The page's own send of the draft shows no notice.
 - **Peers**: card sections. "Your card": the own name, the own fingerprint (`code.own-fingerprint`, `title` and
   `aria-label` "Your fingerprint", also before a name is set), a Copy button (`verdict.js` writes the clipboard;
-  the only script besides Blazor's) and the card text. "Add a peer": a box to paste a
-  peer's card. "Your peers": each peer's name, its fingerprint (`<code class="fingerprint">`, monospace) and its
+  the only script besides Blazor's) and the card text. Below it (job 743, hidden with the hint until a name is
+  set) the "Create invite code" button (`button.create-invite`, disabled and `aria-busy="true"` while the upload
+  runs, so two clicks make one invite); after a click the code shows in a read-only field labelled "Invite code"
+  (`textarea#invite-code.invite-code`, a text area as the card above it, so the code wraps in a narrow window)
+  with its own Copy button (`button.copy-invite`, `aria-label` "Copy invite code", note in `role="status"`) and
+  the note "Valid until <time>. Works once." (`.invite-note`); a refusal shows in `p.invite-error`
+  (`role="alert"`). The page reads `App.Invite` on every render, so the first render after the expiry shows no
+  code. "Add a peer": one box to paste a peer's card or an invite code (the placeholder names both). Text that
+  starts with `verdict-invite-v1.` after trimming goes to `AcceptInviteAsync`, anything else to `AddPeer`; while
+  the fetch runs the Add button is disabled and `aria-busy="true"`; on success the box is cleared and the inviter
+  is listed as Verified, on a refusal the text stays and the alert shows it. "Your peers": each peer's name, its
+  fingerprint (`<code class="fingerprint">`, monospace) and its
   status as text, "Verified" or "Unverified", or an empty state without peers. An Unverified peer has Verify, which
   opens the compare step inline under that peer (one at a time): "Your fingerprint" and "<name>'s fingerprint" side
   by side, with "Cancel" (changes and saves nothing) and then "They match: mark verified" (marks the peer Verified
@@ -410,7 +439,11 @@ What the app's screens show differently from the mockup's (behaviour and texts s
 - Propose: the preview puts each pro and con on its own line and has no helper note; an empty field has no sample
   placeholder.
 - Peers: "Copy" instead of "Copy my card", the card text is shown at once, the list is headed "Your peers", and a
-  verified peer has the "Remove verification" button instead of a menu.
+  verified peer has the "Remove verification" button instead of a menu. "Your card" also has the "Create invite
+  code" button and, after a click, the invite code field with its Copy button and the "Valid until" note; the
+  "Add a peer" placeholder names the invite code too (job 743; the mockup has no invite code). They use the
+  mockup's classes (`btn`, `textarea`, `textarea-mono`, `form-label`, `peer-action-row`, `helper-note`,
+  `own-card-box`), with no new CSS rule.
 - Settings: Appearance and Language follow below Updates.
 
 ## Tests

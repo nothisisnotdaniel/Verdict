@@ -95,6 +95,15 @@ internal static class Relays
         return value is long milliseconds ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds) : null;
     }
 
+    /// <summary>The sender column of the one stored invite, read straight from the SQLite file.</summary>
+    public static string InviteSender(string file)
+    {
+        using SqliteConnection connection = Open(file);
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT sender FROM invites;";
+        return (string)command.ExecuteScalar()!;
+    }
+
     public static long CountIndexes(string file, string name)
     {
         using SqliteConnection connection = Open(file);
