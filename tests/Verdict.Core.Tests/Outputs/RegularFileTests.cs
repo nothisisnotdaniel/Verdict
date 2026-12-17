@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Net.Sockets;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 using Verdict.Core.Tests.Identity;
 using Verdict.Outputs;
@@ -9,7 +11,8 @@ namespace Verdict.Core.Tests.Outputs;
 /// <summary>Job 709: <c>RegularFile.OpenRead</c> with <c>noFollow</c> (how <c>GitAdrChannel</c> reads a superseded
 /// ADR) refuses a symbolic link at the path; without it the link is followed, as the webhook secret needs. Job 727:
 /// a FIFO or a socket is refused with <see cref="IOException"/>, with and without <c>noFollow</c>, and never
-/// blocks.</summary>
+/// blocks. Job 752: on Windows <c>noFollow</c> opens the entry itself and checks the opened handle, never the
+/// path.</summary>
 public sealed class RegularFileTests : IDisposable
 {
     private readonly DirectoryInfo temp = Directory.CreateTempSubdirectory("verdict-regular-file-");
@@ -71,6 +74,251 @@ public sealed class RegularFileTests : IDisposable
 
         Assert.IsType<IOException>(thrown);
         Assert.True(new FileInfo(path).Exists);
+    }
+
+    // Job 752 AC-1
+    [WindowsFact]
+    public void Windows_NoFollow_RegularFile_ReadsLengthAndBytes_AndOpensTwice()
+    {
+        string file = Path.Combine(temp.FullName, "0001-file.md");
+        File.WriteAllText(file, "decision");
+
+        using SafeFileHandle first = RegularFile.OpenRead(file, noFollow: true);
+        using SafeFileHandle second = RegularFile.OpenRead(file, noFollow: true);
+
+        Assert.Equal("decision", ReadAll(first));
+        Assert.Equal("decision", ReadAll(second));
+    }
+
+    // Job 752 AC-1
+    [WindowsFact]
+    public void Windows_NoFollow_RelativePath_Opens()
+    {
+        // Relative to the current folder, which no test of this assembly changes; the temp folder may be on
+        // another drive, so this test's folder is made in the current one.
+        string name = "verdict-regular-file-" + Guid.NewGuid().ToString("N");
+        string folder = Path.Combine(Directory.GetCurrentDirectory(), name);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "0001-file.md"), "relative");
+            string relative = Path.Combine(name, "0001-file.md");
+            Assert.False(Path.IsPathRooted(relative));
+
+            using SafeFileHandle handle = RegularFile.OpenRead(relative, noFollow: true);
+
+            Assert.Equal("relative", ReadAll(handle));
+        }
+        finally
+        {
+            TempFolders.Delete(folder);
+        }
+    }
+
+    // Job 752 AC-1
+    [WindowsFact]
+    public void Windows_NoFollow_PathLongerThan260_Opens()
+    {
+        string folder = temp.FullName;
+        for (int part = 0; part < 6; part++)
+        {
+            folder = Path.Combine(folder, new string('a', 50));
+        }
+
+        Directory.CreateDirectory(folder);
+        string file = Path.Combine(folder, "0001-file.md");
+        File.WriteAllText(file, "long");
+        Assert.True(file.Length > 260);
+
+        using SafeFileHandle handle = RegularFile.OpenRead(file, noFollow: true);
+
+        Assert.Equal("long", ReadAll(handle));
+    }
+
+    // Job 752 AC-2, AC-4, AC-7
+    [WindowsFact]
+    public void Windows_NoFollow_LinkToFile_Refused_FollowedWithoutNoFollow()
+    {
+        string target = Path.Combine(temp.FullName, "0001-target.md");
+        File.WriteAllText(target, "text");
+        string link = Path.Combine(temp.FullName, "0002-link.md");
+        File.CreateSymbolicLink(link, target);
+
+        IOException refused = Assert.Throws<IOException>(() => RegularFile.OpenRead(link, noFollow: true).Dispose());
+
+        AssertFixedText(refused, link);
+        Assert.Equal("not a regular file", refused.Message);
+        Assert.Equal("text", File.ReadAllText(target));
+        using (SafeFileHandle followed = RegularFile.OpenRead(link))
+        {
+            Assert.Equal("text", ReadAll(followed));
+        }
+
+        File.Delete(link);
+        Assert.False(File.Exists(link));
+        Assert.Equal("text", File.ReadAllText(target));
+    }
+
+    // Job 752 AC-3, AC-4, AC-7
+    [WindowsFact]
+    public void Windows_NoFollow_Folder_Refused()
+    {
+        string folder = Path.Combine(temp.FullName, "0001-folder.md");
+        Directory.CreateDirectory(folder);
+
+        IOException refused = Assert.Throws<IOException>(() => RegularFile.OpenRead(folder, noFollow: true).Dispose());
+
+        AssertFixedText(refused, folder);
+        Directory.Delete(folder);
+        Assert.False(Directory.Exists(folder));
+    }
+
+    // Job 752 AC-3, AC-4, AC-7
+    [WindowsFact]
+    public void Windows_NoFollow_LinkToFolder_Refused()
+    {
+        string target = Path.Combine(temp.FullName, "target");
+        Directory.CreateDirectory(target);
+        string link = Path.Combine(temp.FullName, "0001-link.md");
+        Directory.CreateSymbolicLink(link, target);
+
+        IOException refused = Assert.Throws<IOException>(() => RegularFile.OpenRead(link, noFollow: true).Dispose());
+
+        AssertFixedText(refused, link);
+        Directory.Delete(link);
+        Assert.False(Directory.Exists(link));
+        Assert.True(Directory.Exists(target));
+    }
+
+    // Job 752 AC-3, AC-4, AC-7
+    [WindowsFact]
+    public void Windows_NoFollow_Junction_Refused()
+    {
+        string target = Path.Combine(temp.FullName, "target");
+        Directory.CreateDirectory(target);
+        string junction = Path.Combine(temp.FullName, "0001-junction.md");
+        MakeJunction(junction, target);
+
+        IOException refused = Assert.Throws<IOException>(
+            () => RegularFile.OpenRead(junction, noFollow: true).Dispose());
+
+        AssertFixedText(refused, junction);
+        Directory.Delete(junction);
+        Assert.False(Directory.Exists(junction));
+        Assert.True(Directory.Exists(target));
+    }
+
+    // Job 752 AC-3, AC-7
+    [WindowsFact]
+    public void Windows_NoFollow_NothingThere_Refused()
+    {
+        string missing = Path.Combine(temp.FullName, "0001-missing.md");
+
+        IOException refused = Assert.Throws<IOException>(() => RegularFile.OpenRead(missing, noFollow: true).Dispose());
+
+        AssertFixedText(refused, missing);
+        Assert.Equal("open failed", refused.Message);
+    }
+
+    // Job 752 AC-5
+    [Theory]
+    [InlineData(0x20u, 1u, true)]
+    [InlineData(0x80u, 1u, true)]
+    [InlineData(0x0u, 1u, true)]
+    [InlineData(0x420u, 1u, false)]
+    [InlineData(0x400u, 1u, false)]
+    [InlineData(0x10u, 1u, false)]
+    [InlineData(0x410u, 1u, false)]
+    [InlineData(0x20u, 0u, false)]
+    [InlineData(0x20u, 2u, false)]
+    [InlineData(0x20u, 3u, false)]
+    [InlineData(0x80u, 0x8000u, false)]
+    [InlineData(0x400u, 2u, false)]
+    [InlineData(0x10u, 3u, false)]
+    [InlineData(0x410u, 0u, false)]
+    public void IsWindowsRegularFile_OnlyDiskFileWithoutReparseOrFolderBit(
+        uint attributes, uint fileType, bool expected)
+    {
+        Assert.Equal(expected, RegularFile.IsWindowsRegularFile(attributes, fileType));
+    }
+
+    // Job 752 AC-1 (the path form that keeps long paths and shares opening)
+    [Theory]
+    [InlineData(@"C:\repo\docs\0001-a.md", @"\\?\C:\repo\docs\0001-a.md")]
+    [InlineData(@"\\server\share\docs\0001-a.md", @"\\?\UNC\server\share\docs\0001-a.md")]
+    [InlineData(@"\\?\C:\repo\0001-a.md", @"\\?\C:\repo\0001-a.md")]
+    [InlineData(@"\\?\UNC\server\share\0001-a.md", @"\\?\UNC\server\share\0001-a.md")]
+    [InlineData(@"\\.\NUL", @"\\.\NUL")]
+    public void WindowsLongPath_PrefixesFullPath(string fullPath, string expected)
+    {
+        Assert.Equal(expected, RegularFile.WindowsLongPath(fullPath));
+    }
+
+    // Job 752 AC-6
+    [Fact]
+    public void Source_HasNoPathBasedLinkCheck()
+    {
+        string source = RepoFiles.ReadText("src", "Verdict.Outputs", "RegularFile.cs");
+
+        Assert.DoesNotContain("LinkTarget", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("FileAttributes.ReparsePoint", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("IsLink", source, StringComparison.Ordinal);
+        Assert.Contains("CreateFileW", source, StringComparison.Ordinal);
+        Assert.Contains("GetFileInformationByHandle", source, StringComparison.Ordinal);
+    }
+
+    // Job 752 AC-9
+    [Fact]
+    public void OutputsDoc_DescribesTheWindowsOpen()
+    {
+        // ReadText has already turned CRLF into LF, so joining the wrapped lines needs only '\n'.
+        string doc = RepoFiles.ReadText("docs", "outputs.md").Replace('\n', ' ');
+
+        Assert.Contains("FILE_FLAG_OPEN_REPARSE_POINT", doc, StringComparison.Ordinal);
+        Assert.Contains("refuses any reparse point", doc, StringComparison.Ordinal);
+        Assert.Contains("folder or non-disk file on the opened handle", doc, StringComparison.Ordinal);
+    }
+
+    private static string ReadAll(SafeFileHandle handle)
+    {
+        byte[] bytes = new byte[RandomAccess.GetLength(handle)];
+        int read = 0;
+        while (read < bytes.Length)
+        {
+            int count = RandomAccess.Read(handle, bytes.AsSpan(read), read);
+            Assert.True(count > 0);
+            read += count;
+        }
+
+        return Encoding.UTF8.GetString(bytes);
+    }
+
+    /// <summary>Job 752 AC-7: the message is one of the fixed texts and does not name the path.</summary>
+    private static void AssertFixedText(IOException refused, string path)
+    {
+        Assert.Contains(refused.Message, new[] { "open failed", "stat failed", "not a regular file" });
+        Assert.DoesNotContain(Path.GetFileName(path), refused.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Makes a junction with <c>cmd /c mklink /J</c> (Windows), waiting for it within
+    /// <see cref="SpecialFiles.ProcessExitLimit"/>.</summary>
+    private static void MakeJunction(string junction, string target)
+    {
+        ProcessStartInfo start = new("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
+        start.ArgumentList.Add("/c");
+        start.ArgumentList.Add("mklink");
+        start.ArgumentList.Add("/J");
+        start.ArgumentList.Add(junction);
+        start.ArgumentList.Add(target);
+        using Process process = Process.Start(start)!;
+        if (!process.WaitForExit(SpecialFiles.ProcessExitLimit))
+        {
+            process.Kill();
+            Assert.Fail($"mklink did not exit within {SpecialFiles.ProcessExitLimit.TotalSeconds} s.");
+        }
+
+        Assert.Equal(0, process.ExitCode);
+        Assert.True(Directory.Exists(junction));
     }
 
     /// <summary>The exception <c>OpenRead</c> throws (null when it opens), on a pool thread within
