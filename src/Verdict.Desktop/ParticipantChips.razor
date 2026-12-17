@@ -9,27 +9,36 @@
     int answered = view.Participants.Count(person => person.Role == "Decider" && person.HasAnswered);
     string progress = Shown.Answered(answered, deciders, Texts);
     <section class="participants-section" aria-label="@Texts.Get("Participants")">
-        <p class="progress-label">@progress</p>
+        <div class="progress-header">
+            <span class="progress-label">@progress</span>
+        </div>
         @if (deciders > 0)
         {
-            <progress class="answered-progress" value="@answered" max="@deciders" aria-label="@progress"></progress>
+            <progress class="@(answered == deciders ? "answered-progress progress-track complete" : "answered-progress progress-track")"
+                      value="@answered" max="@deciders" aria-label="@progress"></progress>
         }
-        <ul class="participant-chips">
+        <ul class="participant-chips plain-list">
             @foreach (ParticipantView person in view.Participants)
             {
                 string name = Shown.PersonName(person, Texts);
                 <li class="participant-chip" data-id="@person.Id">
-                    <span class="avatar" aria-hidden="true">@Shown.Initial(person.Name)</span>
-                    <span class="chip-name line" title="@name">@name</span><VerifiedMark Verified="@person.Verified" />
+                    <span class="avatar chip-avatar" aria-hidden="true">@Shown.Initial(person.Name)</span>
+                    <span class="inline-identity">
+                        <span class="chip-name truncate" title="@name">@name</span>
+                        <VerifiedMark Verified="@person.Verified" />
+                    </span>
                     <span class="chip-role">@Shown.Role(person.Role, Texts)</span>
                     @if (person.Role == "Decider")
                     {
-                        string state = person.HasAnswered ? "answered" : "waiting";
-                        <span class="chip-state @state">@Texts.Get(person.HasAnswered ? "Answered" : "Waiting")</span>
+                        <span class="chip-divider" aria-hidden="true"></span>
+                        <span class="@(person.HasAnswered
+                            ? "chip-state answered status-pill status-decided"
+                            : "chip-state waiting status-pill status-waiting")">@Texts.Get(person.HasAnswered ? "Answered" : "Waiting")</span>
                     }
                     else if (view.IsMine)
                     {
-                        <span class="chip-state comments">@Shown.Comments(person.CommentCount, Texts)</span>
+                        <span class="chip-divider" aria-hidden="true"></span>
+                        <span class="chip-state comments chip-state-text">@Shown.Comments(person.CommentCount, Texts)</span>
                     }
                 </li>
             }

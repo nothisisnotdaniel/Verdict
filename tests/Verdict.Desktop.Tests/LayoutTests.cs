@@ -193,10 +193,10 @@ public sealed class LayoutTests : IDisposable
         Assert.All(radios, radio => Assert.Equal("verdict-choice", radio.GetAttribute("name")));
         Assert.All(radios, radio => Assert.False(radio.HasAttribute("disabled")));
         IElement first = cut.Find(".option[data-id=o1]");
-        Assert.Equal(["+", "+"], first.QuerySelectorAll(".pros .marker-pro").Select(marker => marker.TextContent));
-        Assert.Equal("Pro", first.QuerySelector(".pros .marker")!.GetAttribute("aria-label"));
-        Assert.Equal("−", first.QuerySelector(".cons .marker")!.TextContent);
-        Assert.Equal("Con", first.QuerySelector(".cons .marker")!.GetAttribute("aria-label"));
+        Assert.Equal(["+", "+"], first.QuerySelectorAll(".pro .marker-pro").Select(marker => marker.TextContent));
+        Assert.Equal("Pro", first.QuerySelector(".pro .marker")!.GetAttribute("aria-label"));
+        Assert.Equal("−", first.QuerySelector(".con .marker")!.TextContent);
+        Assert.Equal("Con", first.QuerySelector(".con .marker")!.GetAttribute("aria-label"));
         Assert.Null(first.QuerySelector(".recommended"));
         Assert.Equal("Recommended", cut.Find(".option[data-id=o2] .recommended").TextContent);
         Assert.Empty(cut.FindAll(".option.selected"));
@@ -209,7 +209,8 @@ public sealed class LayoutTests : IDisposable
         Assert.NotNull(chosen.QuerySelector(".option-check svg"));
         Assert.Equal("Your verdict: Postgres", cut.Find("p.chosen").TextContent);
         cut.Find("button.give-verdict").Click();
-        cut.WaitForAssertion(() => Assert.Equal(VerdictApp.VerdictSent, cut.Find("p.blocked").TextContent), Wait.Limit);
+        cut.WaitForAssertion(
+            () => Assert.Equal(VerdictApp.VerdictSent, cut.Find("p.blocked span").TextContent), Wait.Limit);
         Assert.Equal("o2", trio.B.Find(key)!.OwnVerdictId);
     }
 
@@ -226,7 +227,7 @@ public sealed class LayoutTests : IDisposable
         Assert.True(cut.Find("input.verdict-reason").HasAttribute("disabled"));
         Assert.True(cut.Find("button.give-verdict").HasAttribute("disabled"));
         IElement reason = cut.Find("p.blocked");
-        Assert.Equal(VerdictApp.ConsultPending, reason.TextContent);
+        Assert.Equal(VerdictApp.ConsultPending, reason.QuerySelector("span")!.TextContent);
         Assert.Equal("status", reason.GetAttribute("role"));
     }
 
@@ -238,7 +239,7 @@ public sealed class LayoutTests : IDisposable
         IRenderedComponent<RequestPage> atA = pages.Render<RequestPage>(trio.A, p => p.Add(x => x.Key, key));
         IRenderedComponent<RequestPage> atB = pages.Render<RequestPage>(trio.B, p => p.Add(x => x.Key, key));
 
-        Assert.Equal("0 of 1 deciders answered", atA.Find("p.progress-label").TextContent);
+        Assert.Equal("0 of 1 deciders answered", atA.Find("span.progress-label").TextContent);
         IElement progress = atA.Find("progress.answered-progress");
         Assert.Equal(("0", "1"), (progress.GetAttribute("value"), progress.GetAttribute("max")));
         Assert.Equal(["Bob", "Carol"], atA.FindAll("li.participant-chip .chip-name").Select(name => name.TextContent));
@@ -257,7 +258,7 @@ public sealed class LayoutTests : IDisposable
             () => Assert.Equal(
                 ["Answered", "1 comment"], atA.FindAll(".chip-state").Select(state => state.TextContent)),
             Wait.Limit);
-        Assert.Equal("1 of 1 deciders answered", atA.Find("p.progress-label").TextContent);
+        Assert.Equal("1 of 1 deciders answered", atA.Find("span.progress-label").TextContent);
         Assert.Equal("1", atA.Find("progress.answered-progress").GetAttribute("value"));
     }
 
@@ -278,22 +279,22 @@ public sealed class LayoutTests : IDisposable
         IRenderedComponent<RequestPage> atC = pages.Render<RequestPage>(trio.C, p => p.Add(x => x.Key, key));
 
         IElement banner = atA.Find("section.decided-banner");
-        Assert.Equal("Decided: Postgres", banner.QuerySelector("h2.decided-title")!.TextContent);
+        Assert.Equal("Decided: Postgres", banner.QuerySelector("h2.decided-title span")!.TextContent);
         DateTimeOffset decidedAt = trio.A.Find(key)!.DecidedAt!.Value;
         Assert.Equal(Network.Start.AddHours(2), decidedAt);
         Assert.Equal(
-            TestCulture.Date(decidedAt), TestCulture.Plain(banner.QuerySelector("p.decided-at")!.TextContent));
-        Assert.Equal("Decided by Bob", banner.QuerySelector("p.decided-by")!.TextContent.Trim());
+            TestCulture.Date(decidedAt), TestCulture.Plain(banner.QuerySelector("time.decided-at")!.TextContent));
+        Assert.Equal("Decided by Bob", banner.QuerySelector("span.decided-by")!.TextContent.Trim());
         IElement reason = Assert.Single(banner.QuerySelectorAll("li.decided-reason"));
         Assert.Equal("Bob", reason.QuerySelector(".reason-author")!.TextContent);
         Assert.Equal("We have ops.\nAnd backups.", reason.QuerySelector("q.reason-text")!.TextContent);
         Assert.NotNull(banner.QuerySelector(".reopen-section button.reopen"));
 
         IElement atCBanner = atC.Find("section.decided-banner");
-        Assert.Equal("Decided: Postgres", atCBanner.QuerySelector("h2.decided-title")!.TextContent);
+        Assert.Equal("Decided: Postgres", atCBanner.QuerySelector("h2.decided-title span")!.TextContent);
         Assert.Equal(
-            TestCulture.Date(decidedAt), TestCulture.Plain(atCBanner.QuerySelector("p.decided-at")!.TextContent));
-        Assert.Null(atCBanner.QuerySelector("p.decided-by"));
+            TestCulture.Date(decidedAt), TestCulture.Plain(atCBanner.QuerySelector("time.decided-at")!.TextContent));
+        Assert.Null(atCBanner.QuerySelector("span.decided-by"));
         Assert.Null(atCBanner.QuerySelector(".decided-reason"));
         Assert.Empty(atC.FindAll("button.reopen"));
     }
@@ -316,10 +317,11 @@ public sealed class LayoutTests : IDisposable
         IRenderedComponent<RequestPage> atA = pages.Render<RequestPage>(trio.A, p => p.Add(x => x.Key, key!));
         IRenderedComponent<RequestPage> atB = pages.Render<RequestPage>(trio.B, p => p.Add(x => x.Key, key!));
 
-        Assert.Equal("Decided by Alice", atA.Find("section.decided-banner p.decided-by").TextContent.Trim());
+        Assert.Equal("Decided by Alice", atA.Find("section.decided-banner span.decided-by").TextContent.Trim());
         Assert.Empty(atA.FindAll(".decided-reason"));
         atB.WaitForAssertion(
-            () => Assert.Equal("Decided by the proposer", atB.Find("section.decided-banner p.decided-by").TextContent),
+            () => Assert.Equal(
+                "Decided by the proposer", atB.Find("section.decided-banner span.decided-by").TextContent),
             Wait.Limit);
     }
 
@@ -350,11 +352,11 @@ public sealed class LayoutTests : IDisposable
         Assert.Equal(
             ["Single owner", "All agree", "Majority", "Consult, then owner"],
             cut.FindAll("[role=radiogroup][aria-label='Decision rule'] .seg-item").Select(item => item.TextContent));
-        Assert.Equal(Shown.RuleExplanation(DecisionRule.SingleOwner), cut.Find("p.rule-explanation").TextContent);
+        Assert.Equal(Shown.RuleExplanation(DecisionRule.SingleOwner), cut.Find("span.rule-explanation").TextContent);
         cut.Find($"input.rule-option[value={nameof(DecisionRule.ConsultThenOwner)}]").Change(true);
         Assert.Equal(
             "The one decider decides once every consulted person has commented or the deadline has passed.",
-            cut.Find("p.rule-explanation").TextContent);
+            cut.Find("span.rule-explanation").TextContent);
         Assert.Single(cut.FindAll("p.deadline-hint"));
 
         cut.Find("input.question").Input("Which cache?");
@@ -378,7 +380,7 @@ public sealed class LayoutTests : IDisposable
     {
         IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
         IElement preview = cut.Find("aside.decider-preview");
-        Assert.Equal("Decider preview", preview.QuerySelector("h2")!.TextContent);
+        Assert.Equal("Decider preview", preview.QuerySelector(".preview-eyebrow span")!.TextContent);
         Assert.Equal("Proposed by Alice · Single owner", cut.Find(".preview-meta").TextContent);
 
         cut.Find("input.question").Input("Which cache?");
@@ -417,7 +419,7 @@ public sealed class LayoutTests : IDisposable
         cut.FindAll("input.option-title")[1].Input("Postgres");
         cut.FindAll("textarea.option-pros")[1].Input(string.Join('\n', Enumerable.Repeat(new string('q', 900), 30)));
         Person(cut, trio.B.OwnId).QuerySelector("input.role-decides")!.Change(true);
-        Assert.Empty(cut.FindAll("p.check"));
+        Assert.Empty(cut.FindAll("span.check"));
         Assert.False(cut.Find("button.send").HasAttribute("disabled"));
 
         cut.Find("button.send").Click();
@@ -459,10 +461,14 @@ public sealed class LayoutTests : IDisposable
         Assert.Equal(
             ["Your card", "Add a peer", "Your peers"],
             peers.FindAll("section.card-section").Select(section => section.QuerySelector("h2")!.TextContent));
-        Assert.Equal(2, peers.FindAll("section.peer-list li.peer").Count);
+        Assert.Equal(2, peers.FindAll("section.peer-list-section li.peer").Count);
         Assert.Equal(
-            ["Appearance", "Language", "Profile", "Relay", "Refused messages", "Refused pushed questions", "Updates"],
-            settings.FindAll("section.card-section").Select(section => section.QuerySelector("h2")!.TextContent));
+            ["profile", "refused", "intake-refused", "updates", "appearance", "language"],
+            settings.FindAll("section").Select(section => section.ClassList[0]));
+        Assert.Equal("Profile", settings.Find("section.profile").GetAttribute("aria-label"));
+        Assert.Equal(
+            ["Refused messages", "Refused pushed questions", "Updates", "Appearance", "Language"],
+            settings.FindAll("section > h2").Select(heading => heading.TextContent));
         Assert.NotNull(settings.Find("section.relay-settings").QuerySelector(".relay-inline-status"));
     }
 
@@ -479,7 +485,7 @@ public sealed class LayoutTests : IDisposable
         foreach (IElement state in new[]
         {
             inbox.Find(".empty-state"), sent.Find(".empty-state"), drafts.Find(".empty-state"),
-            peers.Find("section.peer-list .empty-state"),
+            peers.Find("section.peer-list-section .empty-state"),
         })
         {
             Assert.NotNull(state.QuerySelector(".empty-state-icon svg[aria-hidden=true]"));
@@ -509,7 +515,7 @@ public sealed class LayoutTests : IDisposable
         (string? escalatedKey, string? error) = trio.A.Send(escalating);
         Assert.Null(error);
         await Network.PollAsync(trio.A, trio.B, trio.C);
-        AssertRequestPages(escalatedKey!, "Open", "p.status");
+        AssertRequestPages(escalatedKey!, "Open", "span.status");
 
         trio.Net.Clock.Advance(TimeSpan.FromHours(10));
         trio.A.CheckDeadlines();
@@ -518,7 +524,7 @@ public sealed class LayoutTests : IDisposable
 
         Assert.Null(trio.A.DecideAsAsker(escalatedKey!, "o1"));
         await Network.PollAsync(trio.A, trio.B, trio.C);
-        AssertRequestPages(escalatedKey!, "Decided by", "section.decided-banner p.decided-by");
+        AssertRequestPages(escalatedKey!, "Decided by", "section.decided-banner span.decided-by");
 
         ProposeDraft single = trio.Draft();
         single.Question = "Which cache?";
@@ -530,7 +536,8 @@ public sealed class LayoutTests : IDisposable
         await Network.PollAsync(trio.B, trio.A, trio.B, trio.C);
         AssertRequestPages(verdictKey!, "Decided: Postgres", "section.decided-banner h2.decided-title");
 
-        sent.WaitForAssertion(() => Assert.Equal(2, sent.FindAll("span.status-pill").Count), Wait.Limit);
+        sent.WaitForAssertion(
+            () => Assert.Equal(2, sent.FindAll(".sent-item-title-group span.status-pill").Count), Wait.Limit);
         AssertNoAsk(sent);
     }
 
@@ -564,9 +571,10 @@ public sealed class LayoutTests : IDisposable
         Assert.Equal(shown, page.Find(".decided-by .decider-name").TextContent);
         Assert.Equal(shown, page.Find(".decided-reason .reason-author").TextContent);
         Assert.Equal(SafeText.Clean("\u202E<b>because</b>"), page.Find("q.reason-text").TextContent);
-        Assert.Equal("Decided: " + SafeText.OneLine("\u202E<i>One</i>"), page.Find("h2.decided-title").TextContent);
+        Assert.Equal(
+            "Decided: " + SafeText.OneLine("\u202E<i>One</i>"), page.Find("h2.decided-title span").TextContent);
         Assert.Equal(SafeText.Clean("\u202E<i>One</i>"), page.Find(".option[data-id=o1] h2.title").TextContent);
-        Assert.Equal("<u>pro</u>", page.Find(".option[data-id=o1] .pros .text").TextContent);
+        Assert.Equal("<u>pro</u>", page.Find(".option[data-id=o1] .pro .text").TextContent);
         Assert.Equal(shown, footer.Find(".sidebar-footer .user-name").TextContent);
         Assert.Equal(shown, footer.Find(".sidebar-footer .user-name").GetAttribute("title"));
         Assert.Equal(shown, Person(ask, bob.OwnId).QuerySelector(".person-name")!.TextContent);
@@ -584,8 +592,8 @@ public sealed class LayoutTests : IDisposable
     private static void AssertPill<T>(IRenderedComponent<T> cut, string css, string text)
         where T : Microsoft.AspNetCore.Components.IComponent
     {
-        IElement row = Assert.Single(cut.FindAll("li.request"));
-        IElement pill = Assert.Single(row.QuerySelectorAll(".status-pill"));
+        IElement row = Assert.Single(cut.FindAll(".request"));
+        IElement pill = Assert.Single(row.QuerySelectorAll(".status-pill"), pill => pill.Closest("table") is null);
         Assert.Equal(css, pill.ClassName);
         Assert.Equal(text, pill.TextContent);
     }

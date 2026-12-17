@@ -72,10 +72,10 @@ public sealed class SafeTextTests : IDisposable
         IRenderedComponent<PeersPage> peers = pages.Render<PeersPage>(bob);
 
         Assert.Equal("<script>alert(1)</script>�", cut.Find("h1.question").TextContent);
-        Assert.Equal("<b>bold</b>�\nnext", cut.Find("p.context").TextContent);
-        Assert.Equal("Proposed by <b>Eve</b>�", cut.Find("p.asker").TextContent);
-        Assert.StartsWith("<i>One</i>�", cut.Find("div.option h2").TextContent, StringComparison.Ordinal);
-        Assert.Equal("<u>pro</u>�", cut.Find("div.option .pros li .text").TextContent);
+        Assert.Equal("<b>bold</b>�\nnext", cut.Find("div.context").TextContent);
+        Assert.Equal("Proposed by <b>Eve</b>�", cut.Find("span.asker").TextContent);
+        Assert.StartsWith("<i>One</i>�", cut.Find(".option h2").TextContent, StringComparison.Ordinal);
+        Assert.Equal("<u>pro</u>�", cut.Find(".option li.pro .text").TextContent);
         Assert.Equal("<img src=x>�", cut.Find(".comment .text").TextContent);
         Assert.Equal("<b>Eve</b>�", cut.Find(".comment .author").TextContent);
         Assert.Equal("<b>Eve</b>�", peers.Find("li.peer .name").TextContent);

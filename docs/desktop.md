@@ -172,14 +172,19 @@ opens from Inbox or Sent, and its Back button returns there. Errors have `role="
 "Copied.", why the verdict is disabled, why Send is disabled) `role="status"`; form fields without a visible label
 have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ...).
 
-- **Inbox / Sent**: one row per request, newest first: the question, a details line and one status pill
-  (`span.status-pill status-<kind>`, text and colour, see "Look"). Inbox pill: Decided → "Decided: <option>",
+- **Inbox / Sent**: one entry per request, newest first: the question, a details line and one status pill
+  (`span.status-pill status-<kind>`, text and colour, see "Look"). The Inbox is one bordered list
+  (`div.inbox-list`) of rows (`.inbox-row`; the whole row opens the request, the question is the button for the
+  keyboard) with the pill and the time on the right; a dot (`span.unread-dot`, `aria-label` "Awaits your verdict")
+  marks an open request where this instance is a decider without a sent verdict (the Inbox badge rule; there is no
+  read state). Sent shows one card per request (`article.sent-item`) with the participant table below its head. Inbox pill: Decided → "Decided: <option>",
   Undecided → "Undecided", open and escalated → "Escalated", open with the reminder note → "Reminder", open and this
   instance a decider without a sent verdict → "Open", any other open request → "Waiting". Sent pill: Decided,
   Undecided and Escalated as above, else "Open". Inbox details: asker (with the verified mark) · rule · "due
   <deadline>" when one is set; Sent details: rule · "N of M deciders answered" (always this plural wording). Sent
   adds per participant a row: role (Decider or Consulted), delivery state of the request message (not yet
-  delivered, delivered, failed), comment count, and for a decider "Waiting" or the option title. Empty lists show an
+  delivered, delivered with a tick, failed), comment count, and for a decider "Waiting" (as a pill) or the option
+  title. Empty lists show an
   empty state: Inbox "No requests yet. You are all caught up." (without a relay URL it adds the hint pointing to
   Settings), Sent "You have not proposed anything yet.".
 - **Request**: a header with the question and the status pill (the Sent pill), then a meta line: asker, rule chip,
@@ -189,8 +194,10 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   below; on a participant "Decided by the proposer" when the asker decided after escalation, else no "by" part and no
   reasons. The asker's Reopen (optional new deadline, local time; a refusal shows next to it, `role="alert"`) sits
   in the banner; others never see it. Earlier rounds show as "Round N: <option title>, <date>". Options are cards:
-  title, each pro as "+" and each con as "−" (the marker has `aria-label` "Pro"/"Con"), "Recommended" on the
-  recommended one. A decider of an open request, and the asker of an escalated one, choose by clicking a card: every
+  title, then one list (`ProConList`) with each pro as "+" and each con as "−" (the marker has `aria-label`
+  "Pro"/"Con"), "Recommended" on the recommended one. On a Decided request the decided option's card has the class
+  `option-card-chosen` and a "Chosen" pill (`RequestView.DecidedId`). A request keeps the nav button it was
+  opened from (Inbox or Sent) marked as the current page. A decider of an open request, and the asker of an escalated one, choose by clicking a card: every
   card holds a native radio (`name="verdict-choice"`, `aria-label` "Choose <title>") in one `role="radiogroup"`, so
   the keyboard reaches them; the chosen card gets class `selected` and a check, and "Your verdict: <title>" names
   it. The page has no `<select>`. The verdict panel has the optional reason and "Give verdict"; once the verdict is
@@ -225,31 +232,36 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   and no "From Context" line. When the shown draft goes while the page is open, `Refresh` shows
   `DraftGoneWhileOpen`, hides the "From Context" line and keeps what was typed; either way Send then starts a new
   request without a Context source. The page's own send of the draft shows no notice.
-- **Peers**: card sections. "Your card": the own card with a Copy button (`verdict.js` writes the clipboard; the
-  only script besides Blazor's) and "Your fingerprint" (also before a name is set). "Add a peer": a box to paste a
+- **Peers**: card sections. "Your card": the own name, the own fingerprint (`code.own-fingerprint`, `title` and
+  `aria-label` "Your fingerprint", also before a name is set), a Copy button (`verdict.js` writes the clipboard;
+  the only script besides Blazor's) and the card text. "Add a peer": a box to paste a
   peer's card. "Your peers": each peer's name, its fingerprint (`<code class="fingerprint">`, monospace) and its
   status as text, "Verified" or "Unverified", or an empty state without peers. An Unverified peer has Verify, which
   opens the compare step inline under that peer (one at a time): "Your fingerprint" and "<name>'s fingerprint" side
-  by side, with "They match: mark verified" (marks the peer Verified and saves) and "Cancel" (changes and saves
-  nothing). The compare box is a labelled group ("Compare fingerprints", `tabindex="-1"`): Verify moves focus into it
+  by side, with "Cancel" (changes and saves nothing) and then "They match: mark verified" (marks the peer Verified
+  and saves), in the mockup's order. The compare box is a labelled group ("Compare fingerprints", `tabindex="-1"`): Verify moves focus into it
   and Cancel puts focus back on that peer's Verify button; Confirm moves none (job 736). A Verified peer has
   "Remove verification". The user compares the two fingerprints with the peer out of
   band (in person or on a call); the flag is advisory and changes no inbound rule.
-- **Verified mark**: `VerifiedMark` puts `<span class="verified" title="Verified peer" aria-label="Verified peer">✓`
-  after a Verified peer's name on the Peers list, the Inbox asker, the Request page asker ("Proposed by …"), the
+- **Verified mark**: `VerifiedMark` puts `<span class="verified verified-icon" role="img" title="Verified peer"
+  aria-label="Verified peer">` with the tick icon after a Verified peer's name on the Peers list, the Inbox asker, the Request page asker ("Proposed by …"), the
   participant chips (Request page) and rows (Sent), the "Decided by" names and comment authors; outside the
   ellipsis-cut name, so a long name cannot hide it. Unverified peers, the own instance and "Unknown peer" never
   carry it.
-- **Settings**: card sections. Appearance first (theme buttons, custom theme rows, New theme… and the theme editor,
-  [themes.md](themes.md)), then Profile (name) and Relay (relay URL with the one-line relay state below it, see
-  "Relay state"), saved by one Save below them; Refused messages (count and last reason); Refused pushed questions
+- **Settings**: groups in the mockup's order (job 741). Profile (`section.profile`, `aria-label` "Profile"): name
+  and relay URL with the one-line relay state below it (`.relay-inline-status`, see "Relay state"), saved by one
+  Save; two metric cards side by side: Refused messages (count and last reason) and Refused pushed questions
   (count since start and last fixed reason); Updates: on/off, channel, interval, its own Save, the version and the
-  last update outcome ([update.md](update.md)).
+  last update outcome ([update.md](update.md)); then the parts the mockup does not have: Appearance (theme
+  buttons, custom theme rows, New theme… and the theme editor, [themes.md](themes.md)) and Language.
 
 ## Look
 
 The look follows the approved mockup `docs/design/mockup.html` (job 723); its demo controls (theme toggle, variant
-switch, "Simulate rule lock", DEMO labels) are not part of the app.
+switch, "Simulate rule lock", DEMO labels) are not part of the app. Since job 741 the component rules of `app.css`
+are the mockup's own (same selectors and declarations, in its order, between the tokens and the app-only rules at
+the end), and the pages render the mockup's markup and class names; the hooks tests and `aria-*` rely on stay as
+extra classes. See "Screenshots" for the check and the listed differences.
 
 - **Tokens**: every colour is a CSS custom property in `:root` of `wwwroot/app.css` (light theme), and every one is
   redefined in `@media (prefers-color-scheme: dark)`; the default theme, Verdict, follows the system setting. Other
@@ -257,7 +269,9 @@ switch, "Simulate rule lock", DEMO labels) are not part of the app.
   outside the token declarations names a colour (no `#hex`, `rgb(`, `hsl(` or named colour); alpha colours are
   8-digit hex tokens. Fonts are system stacks (`--font-sans`, `--font-mono`); spacing and radii are tokens too.
 - **Contrast**: each status pill (fg on bg), every text token on every background and the other pairs in
-  [themes.md](themes.md) reach their limit (4.5:1, 3:1 for borders) in both modes; dark pill backgrounds are opaque (the mockup's translucent ones blended over the surface).
+  [themes.md](themes.md) reach their limit (4.5:1, 3:1 for borders) in both modes; the mockup's translucent backgrounds and borders are stored as opaque blends
+  ([themes.md](themes.md), "Opaque blends"). A blend cannot darken with what is under it, so the badge of the
+  active nav row uses `--border-default` (`.nav-item.active .nav-badge`).
   The hovered primary button (`--text-on-accent` on `--accent-primary-hover`) is held to 4.5:1 too.
 - **Pills**: kinds open (blue), waiting (amber), decided (green), undecided (grey), escalated (red), reminder
   (violet); the text always names the state, the colour only repeats it.
@@ -336,6 +350,53 @@ text cannot show reversed or pass for another name, and Razor encodes
 the rest, so markup shows as literal text. One-line fields are cut with an ellipsis by CSS and carry the full text in
 `title`. No page uses `MarkupString` (a test checks the sources). The page's CSP is `default-src 'none'` with
 `script-src 'self'` and `style-src 'self'`.
+
+## Screenshots
+
+`MockupParityTests` (job 741) parse the `<style>` of `docs/design/mockup.html` and `app.css`: every mockup rule
+whose classes all appear in the rendered scenes must be in `app.css` with the same selector and declarations, and
+the tokens must equal the mockup's or be listed in [themes.md](themes.md) ("Contrast": the table of changes and
+"Opaque blends"). `Scenes` (tests) builds each mockup screen in the app with the mockup's people, questions,
+options and times: `inbox`, `request-open`, `request-decided`, `sent`, `drafts`, `propose`, `peers`, `settings`,
+and the app-only `extra-drafts` (two drafts) and `extra-peers` (the compare step); `ShotScenes` checks their parts.
+When the environment variable `VERDICT_SHOTS` names a folder, each `ShotScenes` test also writes `<screen>.html`
+(a static document around the rendered markup) and a copy of `app.css` there; unset, nothing is written. A local
+script outside the repo (the job's records) photographs these files and the mockup side by side in both modes.
+
+Rules that differ from the mockup (the exceptions list of `MockupParityTests`, at most 25):
+
+| Selector | Property | Why |
+|----------|----------|-----|
+| `.nav-item` | `color` | `--text-sidebar`, so a theme's `sidebar-text` has a token |
+| `.nav-badge` | `color` | `--text-badge`, so a theme's `tag-text` has a token |
+| `.conn-dot-connected` | `background-color` | `--conn-connected`, the relay state's own token |
+| `.verified-icon` | `color` | `--verified-fg`, the verified mark's own token and contrast pair |
+| `.input` | `width` | `calc(100% - 22px)`: the app keeps the browser's content-box sizing |
+| `.textarea` | `width` | `calc(100% - 22px)`: the app keeps the browser's content-box sizing |
+| `.rule-desc` | `display` | the mockup hides it for its DEMO toggle; the app renders only the chosen rule's |
+| `.relay-inline-status` | `display` | the mockup hides it for its DEMO control; the app renders one state |
+| `.rec-toggle-track::after` | `background-color` | `--toggle-knob`: no colour literal outside the tokens |
+
+Where the mockup styles a checked DEMO radio (`#nav-inbox:checked ~ …`, `#opt-sqlite:checked ~ …`), the app sets a
+class with the same declarations: `.nav-item.active` and `.option-card.selected`.
+
+What the app's screens show differently from the mockup's (behaviour and texts stay, the spec's rule):
+
+- All screens: dates in the user's format ("3/2/2026 9:00 AM") instead of ISO; no DEMO control; the tokens of the
+  "Contrast" table; the active nav row's badge colour.
+- Inbox: a row with a deadline also shows "due <deadline>"; the rule reads "All agree" where the mockup says
+  "Unanimous".
+- Request, open: "0 of 1 deciders answered" (always the plural); a consulted person's comment count shows only to
+  the asker; the comment box says "Add a comment" and stays inside its card.
+- Request, decided: the asker's view (only the asker sees Reopen and the reasons), so the sidebar shows Alice and
+  Sent is current; Reopen has its "New deadline" field; each reason names its author; a decider's chip says
+  "Answered"; no "Published as ADR" line.
+- Sent: the card's head also shows the rule and "N of M deciders answered".
+- Propose: the preview puts each pro and con on its own line and has no helper note; an empty field has no sample
+  placeholder.
+- Peers: "Copy" instead of "Copy my card", the card text is shown at once, the list is headed "Your peers", and a
+  verified peer has the "Remove verification" button instead of a menu.
+- Settings: Appearance and Language follow below Updates.
 
 ## Tests
 

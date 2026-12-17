@@ -273,7 +273,7 @@ public sealed class UpdateTests : IDisposable
         Assert.Null(app.UpdateStatus.Last);
         using Pages pages = new();
         IRenderedComponent<SettingsPage> cut = pages.Render<SettingsPage>(app);
-        Assert.Equal("No update check yet.", cut.Find("p.update-last").TextContent);
+        Assert.Equal("No update check yet.", cut.Find("span.update-last").TextContent);
         IRenderedComponent<PeersPage> peers = pages.Render<PeersPage>(app);
         Assert.NotEmpty(peers.FindAll("textarea.paste"));
         Assert.Null(app.SaveSettings("Alice", ""));

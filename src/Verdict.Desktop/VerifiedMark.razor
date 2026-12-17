@@ -2,7 +2,8 @@
 
 @if (Verified)
 {
-    <span class="verified" role="img" title="@App.Texts.Get("VerifiedPeer")" aria-label="@App.Texts.Get("VerifiedPeer")">✓</span>
+    <span class="verified verified-icon" role="img" title="@App.Texts.Get("VerifiedPeer")"
+          aria-label="@App.Texts.Get("VerifiedPeer")"><Icon Name="tick" Size="@Size" Stroke="2.1" /></span>
 }
 
 @code {
@@ -11,4 +12,8 @@
 
     [Parameter]
     public bool Verified { get; set; }
+
+    /// <summary>The mark's size in px.</summary>
+    [Parameter]
+    public string Size { get; set; } = "12";
 }

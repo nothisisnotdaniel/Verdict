@@ -122,6 +122,9 @@ internal sealed class RequestView
     /// <summary>The decided option's title (peer text), or null.</summary>
     public required string? DecidedTitle { get; init; }
 
+    /// <summary>The id of the decided option, to mark its card; null while the request is open.</summary>
+    public required string? DecidedId { get; init; }
+
     /// <summary>True when this instance is a decider of the request.</summary>
     public required bool IsDecider { get; init; }
 

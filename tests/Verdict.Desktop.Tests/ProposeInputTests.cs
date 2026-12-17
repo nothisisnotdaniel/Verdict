@@ -24,7 +24,7 @@ public sealed class ProposeInputTests : IDisposable
 
         cut.Find("input.question").Input("Which editor?");
 
-        Assert.Equal("Which editor?", cut.Find("p.preview-question").TextContent);
+        Assert.Equal("Which editor?", cut.Find("h3.preview-question").TextContent);
     }
 
     // AC-2: option title, pros and cons show in the preview after input only.
@@ -39,8 +39,8 @@ public sealed class ProposeInputTests : IDisposable
 
         IElement preview = cut.FindAll("div.preview-option")[0];
         Assert.Contains("Vim", preview.QuerySelector("span.preview-title")!.TextContent, StringComparison.Ordinal);
-        Assert.Equal("+ Fast", preview.QuerySelector("p.preview-pro")!.TextContent);
-        Assert.Equal("\u2212 Steep", preview.QuerySelector("p.preview-con")!.TextContent);
+        Assert.Equal("+ Fast", preview.QuerySelector("div.preview-pro")!.TextContent);
+        Assert.Equal("\u2212 Steep", preview.QuerySelector("div.preview-con")!.TextContent);
     }
 
     // AC-2: context is not in the preview; its value survives a re-render caused by another input.

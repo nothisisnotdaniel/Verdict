@@ -42,7 +42,7 @@ public sealed partial class LocalisedPagesTests : IDisposable
         context.Services.AddSingleton(new StartResult(trio.B, null));
         IRenderedComponent<App> cut = context.Render<App>();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("li.request")), Wait.Limit);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".request")), Wait.Limit);
         Assert.Equal(
             ["Eingang", "Gesendet", "Entwürfe", "Vorschlagen", "Kontakte", "Einstellungen"],
             cut.FindAll("nav.nav .nav-label").Select(label => label.TextContent));
@@ -65,8 +65,8 @@ public sealed partial class LocalisedPagesTests : IDisposable
         }
 
         cut.FindAll("nav.nav button")[0].Click();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("li.request button.open")), Wait.Limit);
-        cut.Find("li.request button.open").Click();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".request button.open")), Wait.Limit);
+        cut.Find(".request button.open").Click();
         cut.WaitForAssertion(() => Assert.NotNull(cut.Find("article.request-detail")), Wait.Limit);
         Assert.Equal("Zurück", cut.Find("button.back").TextContent);
         Assert.Equal("Ihr Votum", cut.Find("section.verdict h2").TextContent);
@@ -83,8 +83,8 @@ public sealed partial class LocalisedPagesTests : IDisposable
         IRenderedComponent<RequestList> inbox = pages.Render<RequestList>(trio.B, p => p.Add(x => x.Mine, false));
         IRenderedComponent<RequestPage> atA = pages.Render<RequestPage>(trio.A, p => p.Add(x => x.Key, key));
 
-        sent.WaitForAssertion(() => Assert.Single(sent.FindAll("li.request")), Wait.Limit);
-        inbox.WaitForAssertion(() => Assert.Single(inbox.FindAll("li.request")), Wait.Limit);
+        sent.WaitForAssertion(() => Assert.Single(sent.FindAll(".request")), Wait.Limit);
+        inbox.WaitForAssertion(() => Assert.Single(inbox.FindAll(".request")), Wait.Limit);
         atA.WaitForAssertion(() => Assert.NotNull(atA.Find("article.request-detail")), Wait.Limit);
         Assert.Equal("0 von 1 Entscheidern haben geantwortet", sent.Find(".details .answered").TextContent);
         Assert.Equal("Erst beraten, dann entscheiden", inbox.Find(".details .rule").TextContent);
@@ -93,7 +93,7 @@ public sealed partial class LocalisedPagesTests : IDisposable
             ["Entscheider", "Konsultiert"],
             atA.FindAll(".participant-chip .chip-role").Select(role => role.TextContent));
         Assert.Contains("0 Kommentare", atA.FindAll(".chip-state.comments").Select(state => state.TextContent));
-        Assert.Equal("Vorgeschlagen von Alice", atA.Find(".asker .line").TextContent);
+        Assert.Equal("Vorgeschlagen von Alice", atA.Find("span.asker").TextContent);
     }
 
     // AC-7: peer text that equals an English UI or fixed text renders unchanged in German.
@@ -114,9 +114,9 @@ public sealed partial class LocalisedPagesTests : IDisposable
 
         cut.WaitForAssertion(() => Assert.NotNull(cut.Find("article.request-detail")), Wait.Limit);
         Assert.Equal("Settings", cut.Find("h1.question").TextContent);
-        Assert.Equal("The name is blank.", cut.Find("p.context").TextContent);
+        Assert.Equal("The name is blank.", cut.Find("div.context").TextContent);
         Assert.Equal("Open", cut.FindAll(".option h2.title")[0].TextContent);
-        Assert.Equal("Inbox", cut.FindAll(".option ul.pros .text")[0].TextContent);
+        Assert.Equal("Inbox", cut.FindAll(".option li.pro .text")[0].TextContent);
         Assert.Equal("Offen", cut.Find("span.status-pill").TextContent);
         Assert.NotNull(key);
     }

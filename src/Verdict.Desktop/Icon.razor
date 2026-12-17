@@ -1,8 +1,8 @@
 @* An inline SVG icon (docs/desktop.md, "Look"): stroked in the text colour, hidden from screen readers. The strict
    CSP allows no image files from elsewhere, so every icon is drawn here. *@
 
-<svg class="icon icon-@Name" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
-     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<svg class="@Classes" width="@Size" height="@Size" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+     stroke-width="@Stroke" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
     @switch (Name)
     {
         case "inbox":
@@ -40,10 +40,29 @@
         case "back":
             <polyline points="10 3.5 5.5 8 10 12.5"></polyline>
             break;
+        case "tick":
+            <path d="M13.5 4.5L6.5 11.5L3 8"></path>
+            break;
+        case "close":
+            <line x1="4" y1="4" x2="12" y2="12"></line>
+            <line x1="12" y1="4" x2="4" y2="12"></line>
+            break;
+        case "plus":
+            <line x1="8" y1="3" x2="8" y2="13"></line>
+            <line x1="3" y1="8" x2="13" y2="8"></line>
+            break;
         case "info":
             <circle cx="8" cy="8" r="6"></circle>
             <line x1="8" y1="5" x2="8" y2="8.5"></line>
             <line x1="8" y1="11" x2="8" y2="11.01"></line>
+            break;
+        case "copy":
+            <rect x="5.5" y="5.5" width="8" height="8" rx="1.2"></rect>
+            <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"></path>
+            break;
+        case "decided":
+            <circle cx="8" cy="8" r="6"></circle>
+            <polyline points="5.5 8.2 7.2 9.9 10.7 6.3"></polyline>
             break;
         default:
             <polyline points="3.5 8.5 6.5 11.5 12.5 4.5"></polyline>
@@ -52,7 +71,21 @@
 </svg>
 
 @code {
-    /// <summary>inbox, sent, drafts, propose, peers, settings, lock, back, info; anything else draws a check.</summary>
+    /// <summary>inbox, sent, drafts, propose, peers, settings, lock, back, tick, close, plus, info, copy, decided;
+    /// anything else draws a check.</summary>
     [Parameter]
     public string Name { get; set; } = "check";
+
+    /// <summary>Width and height in px, as SVG attributes (no inline style).</summary>
+    [Parameter]
+    public string Size { get; set; } = "16";
+
+    [Parameter]
+    public string Stroke { get; set; } = "1.6";
+
+    /// <summary>Extra classes, for example <c>nav-icon</c>.</summary>
+    [Parameter]
+    public string? Class { get; set; }
+
+    private string Classes => Class is null ? "icon icon-" + Name : "icon icon-" + Name + " " + Class;
 }

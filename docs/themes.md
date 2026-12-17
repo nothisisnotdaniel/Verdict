@@ -119,6 +119,37 @@ Changes to the mockup palette (`app.css` and the Verdict table alike) so Verdict
 | `--text-on-accent` | dark | `#ffffff` | `#141518` | white on the lighter accent below is under 4.5:1; dark text gives 4.91:1 |
 | `--accent-primary` | dark | `#2563eb` | `#4d80ef` | 3.26:1 as link text on the dark surface; now 4.53:1 |
 
+Opaque blends (job 741). The mockup gives these backgrounds and borders as translucent `rgba()`; the app stores each
+as the opaque `#rrggbb` it has over its backing token, so every pair above is still computed on opaque colours
+(`MockupParityTests` computes each blend again and allows 2 per channel):
+
+| Token | Mode | Mockup | Over | Value |
+|-------|------|--------|------|-------|
+| `--bg-nav-active` | light | `rgba(0, 0, 0, 0.065)` | `--bg-sidebar` | `#e5e5e7` |
+| `--bg-nav-hover` | light | `rgba(0, 0, 0, 0.035)` | `--bg-sidebar` | `#ececee` |
+| `--bg-badge` | light | `rgba(0, 0, 0, 0.07)` | `--bg-sidebar` | `#e4e4e6` |
+| `--bg-nav-active` | dark | `rgba(255, 255, 255, 0.09)` | `--bg-sidebar` | `#2f3033` |
+| `--bg-nav-hover` | dark | `rgba(255, 255, 255, 0.045)` | `--bg-sidebar` | `#242529` |
+| `--bg-badge` | dark | `rgba(255, 255, 255, 0.1)` | `--bg-sidebar` | `#313235` |
+| `--status-open-bg` | dark | `rgba(37, 99, 235, 0.2)` | `--bg-surface` | `#1d2b4a` |
+| `--status-open-border` | dark | `rgba(59, 130, 246, 0.35)` | `--bg-surface` | `#26406c` |
+| `--status-waiting-bg` | dark | `rgba(217, 119, 6, 0.2)` | `--bg-surface` | `#412f1c` |
+| `--status-waiting-border` | dark | `rgba(245, 158, 11, 0.35)` | `--bg-surface` | `#674a1a` |
+| `--status-decided-bg` | dark | `rgba(5, 150, 105, 0.2)` | `--bg-surface` | `#173530` |
+| `--status-decided-border` | dark | `rgba(16, 185, 129, 0.35)` | `--bg-surface` | `#175443` |
+| `--status-escalated-bg` | dark | `rgba(220, 38, 38, 0.22)` | `--bg-surface` | `#451f23` |
+| `--status-escalated-border` | dark | `rgba(239, 68, 68, 0.38)` | `--bg-surface` | `#6c2c2f` |
+| `--status-reminder-bg` | dark | `rgba(124, 58, 237, 0.22)` | `--bg-surface` | `#30234f` |
+| `--status-reminder-border` | dark | `rgba(139, 92, 246, 0.38)` | `--bg-surface` | `#463573` |
+| `--pro-bg` | dark | `rgba(16, 185, 129, 0.14)` | `--bg-surface` | `#19332f` |
+| `--con-bg` | dark | `rgba(245, 158, 11, 0.14)` | `--bg-surface` | `#3a2f1f` |
+
+Only `--accent-ring` (the mockup's `rgba()` as 8-digit hex) and `--shadow-color` keep alpha; neither is in a pair.
+A blend is fixed for its backing colour: the mockup's badge darkens with the active nav
+row under it, the app's cannot, so the active row's badge uses `--border-default` ([desktop.md](desktop.md), "Look").
+`--toggle-knob` (the knob of the Recommended switch, `#ffffff` in both modes, the mockup's literal) is a token only
+because no rule may name a colour; no theme key sets it.
+
 New tokens, so a theme's `sidebar-text` and `tag-text` have somewhere to go: `--text-sidebar` (the nav items) and
 `--text-badge` (nav badges and rule chips), both `#4b5563` light and `#a1a1aa` dark, the values those elements had.
 

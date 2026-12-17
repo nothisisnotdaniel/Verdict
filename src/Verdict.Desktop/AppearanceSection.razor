@@ -4,20 +4,22 @@
 @using Verdict.Identity
 @inherits LiveComponent
 
-<section class="appearance card-section">
-    <h2 id="appearance-heading">@Texts.Get("Appearance")</h2>
-    <div class="theme-choice" role="group" aria-labelledby="appearance-heading">
-        @foreach (ThemeOption option in options)
-        {
-            string shownName = OptionName(option);
-            <button class="btn theme-option" data-choice="@option.Choice" title="@shownName"
-                    disabled="@(editor is not null)" aria-pressed="@(option.Choice == shown ? "true" : "false")"
-                    @onclick="() => Choose(option)"><span class="theme-line">@shownName</span></button>
-        }
+<section class="appearance settings-group form-stack form-stack-tight" aria-labelledby="appearance-heading">
+    <h2 id="appearance-heading" class="settings-group-title">@Texts.Get("Appearance")</h2>
+    <div>
+        <div class="theme-choice segmented-control segmented-wrap" role="group" aria-labelledby="appearance-heading">
+            @foreach (ThemeOption option in options)
+            {
+                string shownName = OptionName(option);
+                <button class="seg-item plain-button theme-option" data-choice="@option.Choice" title="@shownName"
+                        disabled="@(editor is not null)" aria-pressed="@(option.Choice == shown ? "true" : "false")"
+                        @onclick="() => Choose(option)"><span class="theme-line">@shownName</span></button>
+            }
+        </div>
     </div>
     @if (customs.Count > 0)
     {
-        <ul class="theme-list">
+        <ul class="theme-list plain-list">
             @foreach (ThemeOption custom in customs)
             {
                 string slug = custom.Slug!;
@@ -25,29 +27,29 @@
                 <li class="theme-row" data-slug="@slug">
                     @if (renaming == slug)
                     {
-                        <label class="theme-rename">@Texts.Get("NewName")
-                            <input class="theme-rename-input" maxlength="200" @bind="renameText"
+                        <label class="theme-rename form-label">@Texts.Get("NewName")
+                            <input class="theme-rename-input input input-compact" maxlength="200" @bind="renameText"
                                    @ref="renameInput" />
                         </label>
-                        <button class="btn btn-primary theme-rename-save" @onclick="() => Rename(slug)">@Texts.Get("Save")</button>
-                        <button class="btn theme-rename-cancel" @onclick="CancelRow">@Texts.Get("Cancel")</button>
+                        <button class="btn btn-sm btn-primary theme-rename-save" @onclick="() => Rename(slug)">@Texts.Get("Save")</button>
+                        <button class="btn btn-sm theme-rename-cancel" @onclick="CancelRow">@Texts.Get("Cancel")</button>
                     }
                     else if (deleting == slug)
                     {
                         <p class="theme-confirm">@Texts.Get("DeleteThemeBefore")<span class="theme-confirm-name theme-line"
                             title="@shownName">@shownName</span>@Texts.Get("DeleteThemeAfter")</p>
-                        <button class="btn btn-primary theme-delete-confirm" @onclick="() => Delete(slug, shownName)">
+                        <button class="btn btn-sm btn-primary theme-delete-confirm" @onclick="() => Delete(slug, shownName)">
                             @Texts.Get("Delete")</button>
-                        <button class="btn theme-delete-cancel" @onclick="CancelRow"
+                        <button class="btn btn-sm theme-delete-cancel" @onclick="CancelRow"
                                 @ref="deleteCancel">@Texts.Get("Cancel")</button>
                     }
                     else
                     {
                         <span class="theme-name theme-line" title="@shownName">@shownName</span>
-                        <button class="btn theme-edit" disabled="@(editor is not null)"
+                        <button class="btn btn-sm theme-edit" disabled="@(editor is not null)"
                                 @onclick="() => EditCustom(slug)">@Texts.Get("Edit")</button>
-                        <button class="btn theme-rename-start" @onclick="() => StartRename(custom)">@Texts.Get("Rename")</button>
-                        <button class="btn theme-delete" @onclick="() => StartDelete(slug)">@Texts.Get("Delete")</button>
+                        <button class="btn btn-sm theme-rename-start" @onclick="() => StartRename(custom)">@Texts.Get("Rename")</button>
+                        <button class="btn btn-sm theme-delete" @onclick="() => StartDelete(slug)">@Texts.Get("Delete")</button>
                     }
                 </li>
             }
@@ -55,35 +57,50 @@
     }
     @if (form)
     {
-        <div class="theme-form">
-            <p id="theme-start-heading">@Texts.Get("StartFrom")</p>
-            <div class="theme-start" role="group" aria-labelledby="theme-start-heading">
-                @foreach (ThemeOption option in options)
-                {
-                    string shownName = OptionName(option);
-                    <button class="btn theme-start-option" data-choice="@option.Choice" title="@shownName"
-                            aria-pressed="@(option.Choice == startChoice ? "true" : "false")"
-                            @onclick="() => startChoice = option.Choice"><span class="theme-line">@shownName</span>
-                    </button>
-                }
+        <div class="theme-form form-stack form-stack-tight">
+            <div class="form-row form-row-top">
+                <span id="theme-start-heading" class="form-label">@Texts.Get("StartFrom")</span>
+                <div>
+                    <div class="theme-start segmented-control segmented-wrap" role="group"
+                         aria-labelledby="theme-start-heading">
+                        @foreach (ThemeOption option in options)
+                        {
+                            string shownName = OptionName(option);
+                            <button class="seg-item plain-button theme-start-option" data-choice="@option.Choice"
+                                    title="@shownName"
+                                    aria-pressed="@(option.Choice == startChoice ? "true" : "false")"
+                                    @onclick="() => startChoice = option.Choice"><span class="theme-line">@shownName</span>
+                            </button>
+                        }
+                    </div>
+                </div>
             </div>
-            <label>@Texts.Get("Name") <input class="theme-new-name" maxlength="200" @bind="newName" @ref="nameInput" /></label>
-            <div class="theme-actions">
-                <button class="btn btn-primary theme-form-edit" @onclick="OpenNew">@Texts.Get("EditColours")</button>
-                <button class="btn theme-form-cancel" @onclick="CloseForm">@Texts.Get("Cancel")</button>
+            <div class="form-row">
+                <label for="theme-new-name" class="form-label">@Texts.Get("Name")</label>
+                <input id="theme-new-name" class="theme-new-name input input-compact" maxlength="200" @bind="newName"
+                       @ref="nameInput" />
+            </div>
+            <div class="form-row">
+                <span></span>
+                <div class="theme-actions action-row">
+                    <button class="btn btn-primary theme-form-edit" @onclick="OpenNew">@Texts.Get("EditColours")</button>
+                    <button class="btn theme-form-cancel" @onclick="CloseForm">@Texts.Get("Cancel")</button>
+                </div>
             </div>
         </div>
     }
     else if (editor is null)
     {
-        <button class="btn theme-new" @onclick="OpenForm">@Texts.Get("NewTheme")</button>
+        <div>
+            <button class="btn theme-new" @onclick="OpenForm">@Texts.Get("NewTheme")</button>
+        </div>
     }
     @if (editor is not null)
     {
         string shownName = SafeText.OneLine(editor.Name);
-        <div class="theme-editor">
-            <h3 class="theme-line" title="@shownName" tabindex="-1" @ref="editorHeading">@Texts.Format("ThemeHeading", shownName)</h3>
-            <p class="theme-based">@Texts.Format("BasedOn", ThemeChoice.NameOf(editor.Base, Texts))</p>
+        <div class="theme-editor form-stack form-stack-tight">
+            <h3 class="theme-line theme-editor-title" title="@shownName" tabindex="-1" @ref="editorHeading">@Texts.Format("ThemeHeading", shownName)</h3>
+            <p class="theme-based helper-note">@Texts.Format("BasedOn", ThemeChoice.NameOf(editor.Base, Texts))</p>
             <div class="theme-colours">
                 @foreach (string key in ThemeColours.Keys)
                 {
@@ -109,10 +126,10 @@
             <div class="theme-warnings" role="status">
                 @foreach (string warning in warnings)
                 {
-                    <p class="theme-contrast">@Texts.Format("Warning", warning)</p>
+                    <p class="theme-contrast helper-note">@Texts.Format("Warning", warning)</p>
                 }
             </div>
-            <div class="theme-actions">
+            <div class="theme-actions action-row">
                 <button class="btn btn-primary theme-save" @onclick="SaveEditor">@Texts.Get("Save")</button>
                 <button class="btn theme-cancel" @onclick="CancelEditor">@Texts.Get("Cancel")</button>
             </div>
@@ -120,7 +137,7 @@
     }
     @if (message is not null)
     {
-        <p class="theme-message @(messageIsError ? "error" : "note")"
+        <p class="theme-message @(messageIsError ? "error" : "note helper-note")"
            role="@(messageIsError ? "alert" : "status")">@Texts.Fixed(message)</p>
     }
 </section>

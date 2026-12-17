@@ -1946,6 +1946,7 @@ internal sealed partial class VerdictApp : IDisposable
                 .ToList(),
             Participants = participants,
             DecidedTitle = request.DecidedOption?.Title,
+            DecidedId = request.DecidedOption?.Id,
             IsDecider = isDecider,
             CanComment = request.Status == RequestStatus.Open,
             VerdictBlocked = blocked,

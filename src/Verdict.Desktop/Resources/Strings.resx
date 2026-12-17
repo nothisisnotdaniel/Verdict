@@ -411,6 +411,12 @@
   <data name="Recommended" xml:space="preserve">
     <value>Recommended</value>
   </data>
+  <data name="AwaitsVerdict" xml:space="preserve">
+    <value>Waits for your verdict</value>
+  </data>
+  <data name="Chosen" xml:space="preserve">
+    <value>Chosen</value>
+  </data>
   <data name="Pro" xml:space="preserve">
     <value>Pro</value>
   </data>
