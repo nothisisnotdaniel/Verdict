@@ -37,6 +37,8 @@
     <Compile Include="..\Verdict.Core.Tests\UnixFactAttribute.cs" Link="Shared\UnixFactAttribute.cs" />
     <!-- Network deletes its folder (with the relay's relay.db) through the shared, retrying delete. -->
     <Compile Include="..\Shared\TempFolders.cs" Link="TempFolders.cs" />
+    <!-- One shared copy of the bounded waits for background work (Waits.Until, Waits.Within). -->
+    <Compile Include="..\Shared\Waits.cs" Link="Waits.cs" />
     <!-- The update source test (job 716) reads the source files to find every use of the update library. -->
     <Compile Include="..\Verdict.Core.Tests\RepoFiles.cs" Link="Shared\RepoFiles.cs" />
   </ItemGroup>

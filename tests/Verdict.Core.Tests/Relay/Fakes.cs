@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using System.Net;
 using System.Text;
 using Org.BouncyCastle.Math.EC.Rfc8032;
 using Verdict.Core.Relay;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Core.Tests.Relay;
 
@@ -182,42 +182,5 @@ internal sealed class FakeRelayInbox : IRelayInbox
         }
 
         return Task.FromResult(rule(message));
-    }
-}
-
-/// <summary>Waits for an observable state, bounded by a named limit; never for time itself.</summary>
-internal static class Waits
-{
-    public static readonly TimeSpan BackgroundWorkLimit = TimeSpan.FromSeconds(10);
-
-    public static void Until(Func<bool> condition, string what)
-    {
-        Stopwatch watch = Stopwatch.StartNew();
-        SpinWait spin = default;
-        while (!condition())
-        {
-            if (watch.Elapsed > BackgroundWorkLimit)
-            {
-                Assert.Fail($"Timed out after {BackgroundWorkLimit.TotalSeconds} s waiting for {what}.");
-            }
-
-            spin.SpinOnce(sleep1Threshold: 10);
-        }
-    }
-
-    /// <summary>The result of <paramref name="work"/>, run on a pool thread (so a call that blocks before its first
-    /// await cannot hold the test's thread) and bounded by <see cref="BackgroundWorkLimit"/>: past it the test fails
-    /// with a message naming <paramref name="what"/> instead of hanging the run.</summary>
-    public static async Task<T> Within<T>(Func<Task<T>> work, string what)
-    {
-        try
-        {
-            return await Task.Run(work).WaitAsync(BackgroundWorkLimit);
-        }
-        catch (TimeoutException)
-        {
-            Assert.Fail($"Timed out after {BackgroundWorkLimit.TotalSeconds} s waiting for {what}.");
-            throw;
-        }
     }
 }

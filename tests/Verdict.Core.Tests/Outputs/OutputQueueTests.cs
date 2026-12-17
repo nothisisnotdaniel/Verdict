@@ -3,6 +3,7 @@ using System.Runtime.Versioning;
 using Verdict.Core.Outputs;
 using Verdict.Core.Tests.Relay;
 using Verdict.Outputs;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Core.Tests.Outputs;
 
@@ -133,10 +134,10 @@ public sealed class OutputQueueTests
         OutputItem item = Assert.Single(queue.Enqueue(Records.Decided()));
 
         Task first = Task.Run(() => queue.RunDueAsync(CancellationToken.None));
-        Relay.Waits.Until(() => channel.Calls == 1, "the channel entered once");
+        Waits.Until(() => channel.Calls == 1, "the channel entered once");
         Task second = Task.Run(() => queue.RunDueAsync(CancellationToken.None));
         channel.Release();
-        await Task.WhenAll(first, second).WaitAsync(Relay.Waits.BackgroundWorkLimit);
+        await Task.WhenAll(first, second).WaitAsync(Waits.BackgroundWorkLimit);
 
         Assert.Equal(1, channel.Calls);
         Assert.Equal(OutputState.Published, item.State);

@@ -295,6 +295,12 @@ and `Microsoft.Extensions.Hosting.WindowsServices` (10.0.3, the installed runtim
   system temp path is refused with an `ArgumentException` and nothing is deleted.
 - Users: `RelayClientTests` and `RelaySigningTests` (Core.Tests) and `TempFolder` (Relay.Tests, disposed after the
   `RelayHost` declared below it).
+- Bounded waits: `Waits` (`tests/Shared/Waits.cs`, one file linked into `Verdict.Core.Tests` and
+  `Verdict.Desktop.Tests`) has three members. `BackgroundWorkLimit` is the 10 s limit, `Until(condition, what)` polls
+  an observable state, and `Within(work, what)` runs the work on a pool thread and returns its result (an exception
+  of the work comes through unchanged). At the limit both fail the test with
+  `Timed out after <n> s waiting for <what>.` `Until` and `Within` each have an overload with the limit as a last
+  `TimeSpan` argument; only the helper's own tests (`WaitsTests`) pass another limit.
 - Updates (`tests/Verdict.Relay.Tests/Updates/`): `UpdateRig` starts a `RelayHost` with service overrides: a
   `FakeInstall` (version, runtime, single-file flag, an executable in its own temp folder), `FakeGitHub` (an
   `HttpMessageHandler` that serves the release list, `SHA256SUMS` and archives built in the test and records every

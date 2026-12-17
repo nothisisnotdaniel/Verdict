@@ -2,8 +2,8 @@ using System.Runtime.Versioning;
 using Bunit;
 using Verdict.Core.Tests;
 using Verdict.Core.Tests.Identity;
-using Verdict.Core.Tests.Relay;
 using Verdict.Identity;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Desktop.Tests;
 

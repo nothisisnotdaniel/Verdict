@@ -1,7 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
-using Verdict.Core.Tests.Relay;
 using Verdict.Identity;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Desktop.Tests;
 
