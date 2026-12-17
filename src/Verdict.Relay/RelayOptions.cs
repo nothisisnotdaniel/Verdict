@@ -36,6 +36,9 @@ internal sealed class RelayOptions
     /// <summary>Invites one client (an IPv4 address or an IPv6 /64) may have stored at once.</summary>
     public int ClientMaxInvites { get; set; } = 20;
 
+    /// <summary>Invites one network (an IPv4 /24 or an IPv6 /48) may have stored at once.</summary>
+    public int NetworkMaxInvites { get; set; } = 100;
+
     public int RequestsPerMinute { get; set; } = 120;
 
     /// <summary>Use the last <c>X-Forwarded-For</c> address, and only for connections from loopback.</summary>
@@ -68,6 +71,7 @@ internal sealed class RelayOptions
         new(nameof(BackupsKept), 1, int.MaxValue, options => options.BackupsKept),
         new(nameof(MaxInvites), 1, int.MaxValue, options => options.MaxInvites),
         new(nameof(ClientMaxInvites), 1, int.MaxValue, options => options.ClientMaxInvites),
+        new(nameof(NetworkMaxInvites), 1, int.MaxValue, options => options.NetworkMaxInvites),
         new(nameof(MailboxMaxBytes), 1, long.MaxValue, options => options.MailboxMaxBytes),
         new(nameof(MaxTotalBytes), 1, long.MaxValue, options => options.MaxTotalBytes),
         new(nameof(ClientMaxBytes), 1, long.MaxValue, options => options.ClientMaxBytes),

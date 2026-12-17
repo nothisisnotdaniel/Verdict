@@ -57,17 +57,25 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
                 id TEXT PRIMARY KEY,
                 card BLOB NOT NULL,
                 expires_at INTEGER NOT NULL,
-                sender TEXT NOT NULL);
+                sender TEXT NOT NULL,
+                network TEXT);
             CREATE INDEX IF NOT EXISTS invites_sender ON invites (sender);
             CREATE INDEX IF NOT EXISTS invites_expiry ON invites (expires_at);
             """);
-        if (!HasSenderColumn())
+        if (!HasColumn("messages", "sender"))
         {
             // A relay.db from before the sender column: its rows keep NULL and count for no client.
             Execute("ALTER TABLE messages ADD COLUMN sender TEXT;");
         }
 
         Execute("CREATE INDEX IF NOT EXISTS messages_sender ON messages (sender);");
+        if (!HasColumn("invites", "network"))
+        {
+            // A relay.db from before the network column: its invites keep NULL and count for no network.
+            Execute("ALTER TABLE invites ADD COLUMN network TEXT;");
+        }
+
+        Execute("CREATE INDEX IF NOT EXISTS invites_network ON invites (network);");
         // The purge prunes claims by time; IF NOT EXISTS adds the index to a relay.db from before it, no migration.
         Execute("CREATE INDEX IF NOT EXISTS claimed_time ON claimed (claimed_at);");
         totalBytes = SumSizes();
@@ -316,10 +324,12 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         string id,
         byte[] card,
         string sender,
+        string network,
         DateTimeOffset now,
         DateTimeOffset expiresAt,
         int maxInvites,
-        int maxClientInvites)
+        int maxClientInvites,
+        int maxNetworkInvites)
     {
         long nowMs = now.ToUnixTimeMilliseconds();
         lock (gate)
@@ -335,6 +345,12 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
                 return InviteRefusal.ClientFull;
             }
 
+            const string OfNetwork = "SELECT COUNT(*) FROM invites WHERE expires_at > $now AND network = $value;";
+            if (InvitesLocked(OfNetwork, nowMs, network) >= maxNetworkInvites)
+            {
+                return InviteRefusal.NetworkFull;
+            }
+
             const string WithId = "SELECT COUNT(*) FROM invites WHERE expires_at > $now AND id = $value;";
             if (InvitesLocked(WithId, nowMs, id) > 0)
             {
@@ -345,13 +361,14 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText =
                 """
-                INSERT OR REPLACE INTO invites (id, card, expires_at, sender)
-                VALUES ($id, $card, $expires, $sender);
+                INSERT OR REPLACE INTO invites (id, card, expires_at, sender, network)
+                VALUES ($id, $card, $expires, $sender, $network);
                 """;
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$card", card);
             command.Parameters.AddWithValue("$expires", expiresAt.ToUnixTimeMilliseconds());
             command.Parameters.AddWithValue("$sender", sender);
+            command.Parameters.AddWithValue("$network", network);
             command.ExecuteNonQuery();
             return InviteRefusal.None;
         }
@@ -452,10 +469,12 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         return (long)command.ExecuteScalar()!;
     }
 
-    private bool HasSenderColumn()
+    private bool HasColumn(string table, string column)
     {
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('messages') WHERE name = 'sender';";
+        command.CommandText = "SELECT COUNT(*) FROM pragma_table_info($table) WHERE name = $column;";
+        command.Parameters.AddWithValue("$table", table);
+        command.Parameters.AddWithValue("$column", column);
         return (long)command.ExecuteScalar()! == 1;
     }
 
