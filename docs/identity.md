@@ -158,9 +158,13 @@ What the code gives and does not give:
 - A reply under a name that reads as the inviter's own name or as another peer's name is not marked Verified: a
   new sender is added Unverified, and a sender already in the book keeps the flag it has. The names are compared
   by a key made for this decision only: `SafeText.OneLine`, then without the soft hyphen (U+00AD) and the
-  zero-width joiners (U+200C, U+200D), every Unicode white space as one space, runs collapsed, trimmed. Not
-  covered: letters of another script that look the same (homoglyphs, a Cyrillic "о" for a Latin "o"); those stay
-  with the fingerprint compare, as for a pasted card. With the exact name of a known peer, `PeerBook.Add` also clears
+  zero-width joiners (U+200C, U+200D), every Unicode white space as one space, runs collapsed, trimmed.
+  The key does not catch every name that looks the same. Not covered are: letters of another script
+  (homoglyphs, a Cyrillic "о" for a Latin "o"); the same letter written in two ways (canonical equivalents, "ë" as
+  one code point or as "e" with a combining mark; nothing is normalised); and invisible code points other than
+  the ones named here and the ones `SafeText` replaces (for example U+2061 to U+2064, U+034F, variation
+  selectors, tag characters). A sender with such a name is still marked Verified, so these stay with the
+  fingerprint compare, as for a pasted card. With the exact name of a known peer, `PeerBook.Add` also clears
   that
   peer's Verified flag, as a pasted card of that name does: whoever holds a code can so make the inviter compare
   one fingerprint again, and nothing more. The Peers page says so in a fixed line under the note

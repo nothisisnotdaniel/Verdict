@@ -165,8 +165,10 @@ book as on a first start ([identity.md](identity.md), "Two apps, one folder"). A
   the own name or as the name of a known peer with other keys is added Unverified (the lookalike rule, here on
   a compare key for this decision only: `SafeText.OneLine`, then without U+00AD, U+200C and U+200D, every
   Unicode white space as one space, runs collapsed, trimmed; so a name that differs only in a line break, a tab,
-  spaces, a soft hyphen or a hidden character gives no Verified lookalike. Letters of another script that look
-  the same, homoglyphs, are not covered and stay with the fingerprint compare. With the exact same name
+  spaces, a soft hyphen or a hidden character gives no Verified lookalike. The key does not catch every
+  lookalike: letters of another script (homoglyphs), the same letter written in two ways (canonical equivalents;
+  nothing is normalised) and other invisible code points are not covered, such a sender is still marked Verified,
+  and they stay with the fingerprint compare ([identity.md](identity.md), "Invite code"). With the exact same name
   `PeerBook.Add` also clears the known peer's flag). A reply that is taken uses its invite up (one
   reply per invite; `Invite` reads null when it was the shown one), sets `InviteAcceptedBy` (and
   `InviteAcceptedWarning` for a peer added Unverified for its name) and fires `Changed`.
