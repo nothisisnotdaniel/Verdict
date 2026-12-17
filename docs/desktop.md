@@ -469,6 +469,11 @@ Rules that differ from the mockup (the exceptions list of `MockupParityTests`, a
 Where the mockup styles a checked DEMO radio (`#nav-inbox:checked ~ …`, `#opt-sqlite:checked ~ …`), the app sets a
 class with the same declarations: `.nav-item.active` and `.option-card.selected`.
 
+The request page's Back is a ghost button (`btn btn-ghost`): transparent at rest and filled with `--bg-nav-hover`
+only on hover, in the app and in the mockup (job 759, the decision on backlog #84). The mockup's active-item rules
+select `label.nav-item[for="nav-…"]` only, so its Back label and relay link, which are also labels for a nav radio,
+no longer take the active sidebar item's look.
+
 What the app's screens show differently from the mockup's (behaviour and texts stay, the spec's rule):
 
 - All screens: dates in the user's format ("3/2/2026 9:00 AM") instead of ISO; no DEMO control; the tokens of the
