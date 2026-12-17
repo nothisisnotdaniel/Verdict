@@ -54,6 +54,10 @@ internal static partial class NativeFile
     private const int LinuxWouldBlock = 11;
     private const int Interrupted = 4;
 
+    /// <summary>How often <see cref="Describe(SafeFileHandle, NativePlatform)"/> makes its check in all, when the mode
+    /// changes while it runs.</summary>
+    internal const int DescribeTries = 3;
+
     private const uint GenericRead = 0x80000000;
     private const uint GenericWrite = 0x40000000;
     private const uint OpenAlways = 4;
@@ -221,8 +225,21 @@ internal static partial class NativeFile
 
     /// <summary>The kind, owner and size of the open <paramref name="handle"/>; throws
     /// <see cref="PlatformNotSupportedException"/> on a Unix flavour whose <c>struct stat</c> it does not
-    /// know.</summary>
+    /// know, and <see cref="IOException"/> when .NET reads another mode from the handle than <c>fstat</c> although
+    /// the mode did not change during the check (a mode that changes is checked again, at most
+    /// <see cref="DescribeTries"/> times in all).</summary>
     public static NativeFileFacts Describe(SafeFileHandle handle, NativePlatform platform)
+    {
+        // The Windows branch never reads a Unix mode.
+        return OperatingSystem.IsWindows()
+            ? Describe(handle, platform, static _ => UnixFileMode.None)
+            : Describe(handle, platform, File.GetUnixFileMode);
+    }
+
+    /// <summary>As <see cref="Describe(SafeFileHandle, NativePlatform)"/>, with the .NET mode reader of the layout
+    /// guard passed in (macOS and Linux; tests pass one that changes the mode at that point).</summary>
+    internal static NativeFileFacts Describe(
+        SafeFileHandle handle, NativePlatform platform, Func<SafeFileHandle, UnixFileMode> readMode)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -241,29 +258,45 @@ internal static partial class NativeFile
         }
 
         Span<byte> stat = stackalloc byte[StatBufferBytes];
-        stat.Clear();
         (int modeAt, int ownerAt, int sizeAt, bool shortMode) = StatLayout(platform);
+        for (int tries = 1; ; tries++)
+        {
+            int mode = StatMode(handle, stat, modeAt, shortMode, platform);
+
+            // A guard against a wrong struct layout: .NET reads the same permission bits from the same handle.
+            if ((mode & 0xFFF) == (int)readMode(handle))
+            {
+                uint owner = BitConverter.ToUInt32(stat.Slice(ownerAt, 4));
+                long size = BitConverter.ToInt64(stat.Slice(sizeAt, 8));
+                NativeFileKind kind = (mode & StatTypeMask) switch
+                {
+                    StatRegular => NativeFileKind.Regular,
+                    StatFolder => NativeFileKind.Folder,
+                    StatLink => NativeFileKind.Link,
+                    _ => NativeFileKind.Other,
+                };
+                return new NativeFileFacts(kind, owner, size);
+            }
+
+            // The two reads are made at two moments. When someone changed the mode between them (another store
+            // narrowing the data folder), a second fstat differs from the first: that is no layout mismatch, so
+            // the whole check is made again. A wrong layout gives the same wrong value twice and is refused.
+            if (tries >= DescribeTries || StatMode(handle, stat, modeAt, shortMode, platform) == mode)
+            {
+                throw new IOException("stat layout mismatch");
+            }
+        }
+    }
+
+    /// <summary>Fills <paramref name="stat"/> with <c>fstat</c> of the handle and returns its st_mode.</summary>
+    private static int StatMode(
+        SafeFileHandle handle, Span<byte> stat, int modeAt, bool shortMode, NativePlatform platform)
+    {
+        stat.Clear();
         FileStat(handle, stat, platform);
-        int mode = shortMode
+        return shortMode
             ? BitConverter.ToUInt16(stat.Slice(modeAt, 2))
             : (int)BitConverter.ToUInt32(stat.Slice(modeAt, 4));
-        uint owner = BitConverter.ToUInt32(stat.Slice(ownerAt, 4));
-        long size = BitConverter.ToInt64(stat.Slice(sizeAt, 8));
-        NativeFileKind kind = (mode & StatTypeMask) switch
-        {
-            StatRegular => NativeFileKind.Regular,
-            StatFolder => NativeFileKind.Folder,
-            StatLink => NativeFileKind.Link,
-            _ => NativeFileKind.Other,
-        };
-
-        // A guard against a wrong struct layout: .NET reads the same permission bits from the same handle.
-        if ((mode & 0xFFF) != (int)File.GetUnixFileMode(handle))
-        {
-            throw new IOException("stat layout mismatch");
-        }
-
-        return new NativeFileFacts(kind, owner, size);
     }
 
     private static int OpenFlags(NativePlatform platform)
