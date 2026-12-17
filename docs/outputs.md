@@ -310,8 +310,16 @@ names only the new ADR and the superseded one). A rerun before the commit (step 
 file; a superseded ADR that became a special file is not found, so the new ADR gets no link lines and the special file
 stays as it is (step 6). Where an ADR must be read after the search (a file swapped for a special file in between) or
 the configured folder itself is a special file, the result is `RetryLater` "The ADR file could not be written.".
-Windows has no FIFOs in folders. Tests: `GitAdrSpecialFileTests`, `RegularFileTests`; each publish there runs within
-a 10 s bound, so one that blocks fails the test by name instead of hanging the run.
+Windows has no FIFOs in folders. There the ADR open (job 752) is one `CreateFileW` with
+`FILE_FLAG_OPEN_REPARSE_POINT`, so a symbolic link or junction opens as itself instead of being followed, and the
+check runs on that handle (`GetFileInformationByHandle`, `GetFileType`): it refuses any reparse point, folder or
+non-disk file on the opened handle, and nothing is decided by the path, so an entry swapped for a link around the open
+is never followed. Any reparse point is refused, also a cloud placeholder that shows the attribute. Every failure is
+an `IOException` with a fixed text ("open failed", "stat failed", "not a regular file"), also a file the user may not
+read. The path is passed as a full path in the `\\?\` form (`\\?\UNC\` for a share), so long paths open. The webhook
+secret file (`OpenRead` without `noFollow`) still opens with `File.OpenHandle` and follows a link. Tests:
+`GitAdrSpecialFileTests`, `RegularFileTests`; each publish there runs within a 10 s bound, so one that blocks fails
+the test by name instead of hanging the run.
 
 Git runs without a shell (`ProcessStartInfo.ArgumentList`) in the repository folder, with `GIT_TERMINAL_PROMPT=0`,
 `GIT_LITERAL_PATHSPECS=1`, `GIT_CEILING_DIRECTORIES=<parent>` and without inherited `GIT_DIR`, `GIT_WORK_TREE`,
