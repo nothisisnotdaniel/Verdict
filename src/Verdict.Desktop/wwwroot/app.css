@@ -2128,8 +2128,18 @@ h2.decided-banner-title {
   white-space: nowrap;
 }
 
+/* The label's text takes two short lines (2 x 14 px, under the button's 32 px), so the row leaves the banner's
+   left column room for the title and the "Decided ... by ..." line. */
+.reopen-label-text {
+  max-width: 136px;
+  line-height: 14px;
+  text-align: right;
+  white-space: normal;
+  text-wrap: balance;
+}
+
 .reopen-deadline {
-  width: 190px;
+  width: 150px;
   height: 22px;
   padding: 3px 8px;
   font-size: var(--text-xs);

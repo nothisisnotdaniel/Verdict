@@ -54,17 +54,17 @@ public sealed partial class ReopenRowTests : IDisposable
         Assert.Contains("btn", button.ClassList);
         Assert.Equal("Reopen", button.TextContent.Trim());
 
-        IElement input = Assert.Single(label.Children);
+        // The label: its text in a span (two short lines, see AppCss_RowRules), then the field.
+        Assert.Equal(2, label.Children.Length);
+        IElement text = label.Children[0];
+        IElement input = label.Children[1];
+        Assert.Equal("SPAN", text.TagName);
+        Assert.Contains("reopen-label-text", text.ClassList);
+        Assert.StartsWith("New deadline", text.TextContent, StringComparison.Ordinal);
+        Assert.Equal("New deadline (optional, empty = none)", label.TextContent.Trim());
         Assert.Equal("INPUT", input.TagName);
         Assert.Contains("reopen-deadline", input.ClassList);
         Assert.Equal("datetime-local", input.GetAttribute("type"));
-        List<INode> parts = label.ChildNodes
-            .Where(node => node is IElement || node.TextContent.Trim().Length > 0).ToList();
-        Assert.Equal(2, parts.Count);
-        Assert.Equal(NodeType.Text, parts[0].NodeType);
-        Assert.StartsWith("New deadline", parts[0].TextContent.Trim(), StringComparison.Ordinal);
-        Assert.Equal(NodeType.Element, parts[1].NodeType);
-        Assert.Equal("INPUT", parts[1].NodeName);
         Assert.Single(cut.FindAll("input.reopen-deadline"));
         Assert.Empty(cut.FindAll(".reopen-error"));
     }
@@ -94,6 +94,17 @@ public sealed partial class ReopenRowTests : IDisposable
         Dictionary<string, string> field = rules[".reopen-deadline"];
         Assert.Equal("22px", field["height"]);
         Assert.Equal("3px 8px", field["padding"]);
+        Assert.Equal("150px", field["width"]);
+
+        // Round 2: the label's text takes two lines of 14 px (under the button's 32 px) within 136 px, so the row
+        // stays about 390 px wide; measured in WKWebView (build.md), which bUnit cannot do.
+        Dictionary<string, string> text = rules[".reopen-label-text"];
+        Assert.Equal("136px", text["max-width"]);
+        Assert.Equal("14px", text["line-height"]);
+        Assert.Equal("normal", text["white-space"]);
+        Assert.DoesNotContain(text.Keys, property => property.StartsWith("margin", StringComparison.Ordinal));
+        Assert.DoesNotContain("height", text.Keys);
+        Assert.DoesNotContain("min-height", text.Keys);
 
         // Every block, also those inside @media.
         int seen = 0;

@@ -261,7 +261,12 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   below; on a participant "Decided by the proposer" when the asker decided after escalation, else no "by" part and no
   reasons. The asker's Reopen (optional new deadline, local time) sits in the banner; others never see it. The "New
   deadline" field is on one row with the Reopen button (`.reopen-row`: the label text, the field, then the button at
-  the right), so the banner is as tall as the mockup's (job 761); a refusal shows under that row (`role="alert"`). Earlier rounds show as "Round N: <option title>, <date>". Options are cards:
+  the right; job 761). The label text is in `span.reopen-label-text`, which takes two short lines (2 x 14 px, at
+  most 136 px wide), and the field is 150 px wide, so the row is as tall as its 32 px button and about 390 px wide
+  (about 435 px in German). A banner without a reason is as tall as the mockup's (78.6 px); with a reason it is
+  taller, because each reason starts with its author on a line of its own and the quote has less room beside the
+  field. A refusal shows under that row (`role="alert"`). Earlier rounds show as "Round N: <option title>, <date>".
+  Options are cards:
   title, then one list (`ProConList`) with each pro as "+" and each con as "−" (the marker has `aria-label`
   "Pro"/"Con"), "Recommended" on the recommended one. On a Decided request the decided option's card has the class
   `option-card-chosen` and a "Chosen" pill (`RequestView.DecidedId`). A request keeps the nav button it was
@@ -489,9 +494,10 @@ What the app's screens show differently from the mockup's (behaviour and texts s
 - Request, open: "0 of 1 deciders answered" (always the plural); a consulted person's comment count shows only to
   the asker; the comment box says "Add a comment" and stays inside its card.
 - Request, decided: the asker's view (only the asker sees Reopen and the reasons), so the sidebar shows Alice and
-  Sent is current; the "New deadline" field is on one row with the Reopen button, left of it, so the banner keeps
-  the mockup's height; each reason names its author; a decider's chip says
-  "Answered"; no "Published as ADR" line.
+  Sent is current; the "New deadline" field is on one row with the Reopen button, left of it, with its label text
+  on two lines, so a banner without a reason keeps the mockup's height; each reason names its author on a line of
+  its own, so with a reason the banner is taller than the mockup's; a decider's chip says "Answered"; no "Published
+  as ADR" line.
 - Sent: the card's head also shows the rule and "N of M deciders answered".
 - Propose: the helper note under the preview says "Deciders get this request end-to-end encrypted and can comment
   before recording a verdict." instead of the mockup's "Deciders see encrypted options ...", because deciders see
