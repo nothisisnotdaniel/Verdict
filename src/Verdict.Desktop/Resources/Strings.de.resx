@@ -769,7 +769,7 @@
     <value>Akzentfarbe (Hover)</value>
   </data>
   <data name="Token-error-fg" xml:space="preserve">
-    <value>Fehler</value>
+    <value>Fehlerfarbe</value>
   </data>
   <data name="Token-verified-fg" xml:space="preserve">
     <value>Bestätigungszeichen</value>
