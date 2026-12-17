@@ -63,6 +63,9 @@
   <data name="That theme no longer exists." xml:space="preserve">
     <value>Dieses Design gibt es nicht mehr.</value>
   </data>
+  <data name="The backup copy of the request file could not be written, so the change was not saved." xml:space="preserve">
+    <value>Die Sicherungskopie der Anfragedatei konnte nicht geschrieben werden, daher wurde die Änderung nicht gespeichert.</value>
+  </data>
   <data name="The change could not be saved." xml:space="preserve">
     <value>Die Änderung konnte nicht gespeichert werden.</value>
   </data>
