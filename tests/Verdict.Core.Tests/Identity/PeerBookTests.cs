@@ -155,7 +155,9 @@ public sealed class PeerBookTests : IDisposable
 
         Assert.Equal(book.Peers, loaded.Peers);
         Assert.Equal(Own, loaded.Own);
-        Assert.Equal(new[] { "peers.json" }, Directory.GetFiles(temp.Path).Select(file => Path.GetFileName(file)));
+        Assert.Equal(
+            new[] { "identity.lock", "peers.json" },
+            Directory.GetFiles(temp.Path).Select(file => Path.GetFileName(file)).Order(StringComparer.Ordinal));
     }
 
     [Fact]

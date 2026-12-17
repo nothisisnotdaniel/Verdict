@@ -262,6 +262,88 @@ public sealed class InboundTests : IDisposable
         await ExpectDroppedAsync(trio.B, bobKeys, "The message kind is not known.");
     }
 
+    // Job 745 AC-14 (a): a peer another program on the data folder (Context) added to peers.json is known to the
+    // running instance at the next message, without a restart.
+    [Fact]
+    public async Task PeerAddedByAnotherProgram_AcceptedWithoutRestart()
+    {
+        VerdictApp dave = trio.Net.Open("Dave", 4);
+        InstanceKeys daveKeys = Keys("Dave");
+        Assert.Null(dave.AddPeer(trio.B.OwnCard!));
+        Assert.Null(dave.Send(DraftFor(trio.B, "Before?")).Error);
+        await dave.PollOnceAsync(CancellationToken.None);
+        await ExpectDroppedAsync(trio.B, bobKeys, null);
+        Assert.Empty(trio.B.Inbox);
+
+        new PeerStore(trio.Net.FolderOf("Bob")).Change(
+            bobKeys.Identity("Bob"), book => book.Add(daveKeys.Identity("Dave")));
+        Assert.Null(dave.Send(DraftFor(trio.B, "After?")).Error);
+        await Network.PollAsync(dave, trio.B);
+
+        Assert.Equal("After?", Assert.Single(trio.B.Inbox).Question);
+        Assert.Equal(1, trio.B.RefusedCount);
+        Assert.Contains(trio.B.Peers, peer => peer.Id == dave.OwnId);
+        Assert.Empty(await trio.Net.ClientFor(bobKeys).FetchAsync(CancellationToken.None));
+    }
+
+    // Job 745 AC-14 (c): a peer another program removed from peers.json is refused from then on.
+    [Fact]
+    public async Task PeerRemovedByAnotherProgram_RefusedAfterwards()
+    {
+        PublicIdentity own = bobKeys.Identity("Bob");
+        PeerBook withoutAlice = new(own);
+        withoutAlice.Add(carolKeys.Identity("Carol"));
+        new PeerStore(trio.Net.FolderOf("Bob")).Save(withoutAlice);
+
+        Assert.Null(trio.A.Send(trio.Draft()).Error);
+        await trio.A.PollOnceAsync(CancellationToken.None);
+
+        await ExpectDroppedAsync(trio.B, bobKeys, null);
+        Assert.Empty(trio.B.Inbox);
+        Assert.Equal([trio.C.OwnId], trio.B.Peers.Select(peer => peer.Id));
+    }
+
+    // Job 745 AC-15: a peers.json that cannot be read never falls back to the old book: Receive returns false,
+    // nothing changes and the message stays on the relay until the file is valid again.
+    [Fact]
+    public async Task PeerFileUnreadable_KeptOnRelay()
+    {
+        string file = Path.Combine(trio.Net.FolderOf("Bob"), PeerStore.FileName);
+        byte[] valid = File.ReadAllBytes(file);
+        Assert.Null(trio.A.Send(trio.Draft()).Error);
+        await trio.A.PollOnceAsync(CancellationToken.None);
+        File.WriteAllText(file, "{\"version\":2,\"peers\":[42]}");
+        string[] peersBefore = trio.B.Peers.Select(peer => peer.Id).ToArray();
+
+        await trio.B.PollOnceAsync(CancellationToken.None);
+        RelayMessage waiting = Assert.Single(await trio.Net.ClientFor(bobKeys).FetchAsync(CancellationToken.None));
+        bool taken = trio.B.Receive(waiting);
+
+        Assert.False(taken);
+        Assert.Empty(trio.B.Inbox);
+        Assert.Equal(0, trio.B.RefusedCount);
+        Assert.Null(trio.B.LastRefusal);
+        Assert.Equal(peersBefore, trio.B.Peers.Select(peer => peer.Id));
+        Assert.False(File.Exists(Path.Combine(trio.Net.FolderOf("Bob"), RequestStore.FileName)));
+        Assert.Single(await trio.Net.ClientFor(bobKeys).FetchAsync(CancellationToken.None));
+
+        File.WriteAllBytes(file, valid);
+        await trio.B.PollOnceAsync(CancellationToken.None);
+
+        Assert.Single(trio.B.Inbox);
+        Assert.Equal(0, trio.B.RefusedCount);
+        Assert.Empty(await trio.Net.ClientFor(bobKeys).FetchAsync(CancellationToken.None));
+    }
+
+    private static ProposeDraft DraftFor(VerdictApp decider, string question)
+    {
+        ProposeDraft draft = new() { Question = question, Rule = DecisionRule.SingleOwner };
+        draft.Options[0].Title = "SQLite";
+        draft.Options[1].Title = "Postgres";
+        draft.Deciders.Add(decider.OwnId);
+        return draft;
+    }
+
     private ParticipantView Bob(string key)
     {
         return trio.A.Find(key)!.Participants.Single(person => person.Id == trio.B.OwnId);

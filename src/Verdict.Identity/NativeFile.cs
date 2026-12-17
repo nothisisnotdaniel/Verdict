@@ -48,7 +48,16 @@ internal static partial class NativeFile
     private const int StatLink = 0xA000;
     private const int StatBufferBytes = 256;
 
+    private const int LockExclusiveNoWait = 2 | 4;
+    private const int LockRelease = 8;
+    private const int MacWouldBlock = 35;
+    private const int LinuxWouldBlock = 11;
+    private const int Interrupted = 4;
+
     private const uint GenericRead = 0x80000000;
+    private const uint GenericWrite = 0x40000000;
+    private const uint OpenAlways = 4;
+    private const int WindowsSharingViolation = 32;
     private const uint ShareAll = 0x1 | 0x2 | 0x4;
     private const uint OpenExisting = 3;
     private const uint OpenReparsePoint = 0x00200000;
@@ -112,6 +121,99 @@ internal static partial class NativeFile
         if (error == (platform.IsMacOS ? MacLinkLoop : LinuxLinkLoop))
         {
             throw new LinkException();
+        }
+
+        throw new IOException("open failed");
+    }
+
+    /// <summary>Takes an exclusive lock on the open <paramref name="handle"/> without waiting (macOS and Linux:
+    /// <c>flock</c> with <c>LOCK_EX | LOCK_NB</c>). The lock belongs to this open file and ends when the handle is
+    /// closed or the process ends. False when another open file, in this process or another one, holds it; throws
+    /// <see cref="PlatformNotSupportedException"/> on another system and <see cref="IOException"/> for any other
+    /// failure.</summary>
+    public static bool TryLock(SafeFileHandle handle, NativePlatform platform)
+    {
+        if (!platform.IsMacOS && !platform.IsLinux)
+        {
+            throw new PlatformNotSupportedException();
+        }
+
+        bool added = false;
+        try
+        {
+            handle.DangerousAddRef(ref added);
+            if (FileLock((int)handle.DangerousGetHandle(), LockExclusiveNoWait) == 0)
+            {
+                return true;
+            }
+
+            int error = Marshal.GetLastPInvokeError();
+            if (error == (platform.IsMacOS ? MacWouldBlock : LinuxWouldBlock) || error == Interrupted)
+            {
+                return false;
+            }
+
+            throw new IOException("lock failed");
+        }
+        finally
+        {
+            if (added)
+            {
+                handle.DangerousRelease();
+            }
+        }
+    }
+
+    /// <summary>Lets go of the lock <see cref="TryLock"/> took (macOS and Linux: <c>flock</c> with <c>LOCK_UN</c>);
+    /// does nothing on another system. Closing the handle alone is not enough: a child process this program starts
+    /// at that moment holds a copy of the open file between its fork and its exec, and the lock would last until
+    /// then. A failure is ignored, because the close that follows ends the lock as well.</summary>
+    public static void Unlock(SafeFileHandle handle)
+    {
+        if (OperatingSystem.IsWindows() || handle.IsInvalid || handle.IsClosed)
+        {
+            return;
+        }
+
+        bool added = false;
+        try
+        {
+            handle.DangerousAddRef(ref added);
+            _ = FileLock((int)handle.DangerousGetHandle(), LockRelease);
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            if (added)
+            {
+                handle.DangerousRelease();
+            }
+        }
+    }
+
+    /// <summary>Windows: opens <paramref name="path"/> with no sharing, creating an empty file when nothing is there;
+    /// a link opens as itself (<see cref="Describe"/> names it). While the handle is open no one else can open the
+    /// file: <paramref name="held"/> is true (and the result null) when another handle has it open. Throws
+    /// <see cref="IOException"/> for any other failure.</summary>
+    public static SafeFileHandle? TryOpenUnshared(string path, out bool held)
+    {
+        held = false;
+        SafeFileHandle windows = CreateFile(
+            path, GenericRead | GenericWrite, 0, IntPtr.Zero, OpenAlways, OpenReparsePoint | BackupSemantics,
+            IntPtr.Zero);
+        if (!windows.IsInvalid)
+        {
+            return windows;
+        }
+
+        int error = Marshal.GetLastPInvokeError();
+        windows.Dispose();
+        if (error == WindowsSharingViolation)
+        {
+            held = true;
+            return null;
         }
 
         throw new IOException("open failed");
@@ -267,6 +369,9 @@ internal static partial class NativeFile
 
     [LibraryImport(LibC, EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int Open(string path, int flags);
+
+    [LibraryImport(LibC, EntryPoint = "flock", SetLastError = true)]
+    private static partial int FileLock(int descriptor, int operation);
 
     [LibraryImport(LibC, EntryPoint = "geteuid")]
     private static partial uint GetEffectiveUserId();

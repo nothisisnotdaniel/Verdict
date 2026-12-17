@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace Verdict.Core.Relay;
 
 /// <summary>Talks to one relay (docs/relay.md): posts sealed blobs to a recipient's mailbox, and fetches and deletes
-/// messages of the own mailbox with signed requests. Answers are read up to a size cap and checked against the
+/// messages of the own mailbox with signed requests; with a channel, all three use the keys' channel mailbox. Answers are read up to a size cap and checked against the
 /// relay's schema; nothing else in them is trusted.</summary>
 public sealed class RelayClient
 {
@@ -21,6 +21,10 @@ public sealed class RelayClient
     /// <summary>The largest answer read: a full list of base64 blobs plus room for ids and times.</summary>
     public const int MaxResponseBytes = 10 * 1024 * 1024;
 
+    /// <summary>The channel of Context's messages: a second mailbox of the same key
+    /// (<c>mailboxes/&lt;key&gt;/context</c>), with its own messages, quotas and fetch window.</summary>
+    public const string ContextChannel = "context";
+
     private const int MaxIdLength = 64;
 
     private readonly HttpClient http;
@@ -28,8 +32,19 @@ public sealed class RelayClient
     private readonly IRelaySigner signer;
     private readonly TimeProvider time;
     private readonly INonceSource nonces;
+    private readonly string channelSuffix;
 
+    /// <summary>A client for the default mailbox of each key.</summary>
     public RelayClient(HttpClient http, Uri relayUrl, IRelaySigner signer, TimeProvider time, INonceSource nonces)
+        : this(http, relayUrl, signer, time, nonces, null)
+    {
+    }
+
+    /// <param name="channel">Null for the default mailbox of each key, or <see cref="ContextChannel"/> to post to,
+    /// fetch from and delete in the keys' <c>context</c> mailbox. Any other text throws
+    /// <see cref="ArgumentException"/>.</param>
+    public RelayClient(
+        HttpClient http, Uri relayUrl, IRelaySigner signer, TimeProvider time, INonceSource nonces, string? channel)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(relayUrl);
@@ -41,12 +56,22 @@ public sealed class RelayClient
             throw new ArgumentException("The relay URL must be an absolute http or https URL.", nameof(relayUrl));
         }
 
+        if (channel is not null && !string.Equals(channel, ContextChannel, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The channel is not known.", nameof(channel));
+        }
+
         this.http = http;
         this.relayUrl = relayUrl.AbsoluteUri.EndsWith('/') ? relayUrl : new Uri(relayUrl.AbsoluteUri + "/");
         this.signer = signer;
         this.time = time;
         this.nonces = nonces;
+        Channel = channel;
+        channelSuffix = channel is null ? "" : "/" + channel;
     }
+
+    /// <summary>The channel this client uses; null for the default mailbox.</summary>
+    public string? Channel { get; }
 
     /// <summary>The URL of the relay this client talks to (always ending in a slash).</summary>
     public Uri RelayUrl => relayUrl;
@@ -82,7 +107,7 @@ public sealed class RelayClient
             return new RelayPostResult(RelayPostOutcome.Rejected, null, null);
         }
 
-        using HttpRequestMessage request = new(HttpMethod.Post, new Uri(relayUrl, "mailboxes/" + mailbox));
+        using HttpRequestMessage request = new(HttpMethod.Post, new Uri(relayUrl, "mailboxes/" + mailbox + channelSuffix));
         request.Content = new ByteArrayContent(blob);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         HttpResponseMessage response;
@@ -120,7 +145,7 @@ public sealed class RelayClient
     /// <summary>Fetches the oldest messages (at most 100) of the own mailbox with a signed GET.</summary>
     public async Task<IReadOnlyList<RelayMessage>> FetchAsync(CancellationToken cancel)
     {
-        string path = "mailboxes/" + MailboxOf(signer.PublicKey);
+        string path = "mailboxes/" + MailboxOf(signer.PublicKey) + channelSuffix;
         using HttpRequestMessage request = Signed(HttpMethod.Get, path);
         using HttpResponseMessage response = await SendAsync(request, cancel);
         if (response.StatusCode != HttpStatusCode.OK)
@@ -141,7 +166,7 @@ public sealed class RelayClient
             throw new ArgumentException("A message id is base64url text of at most 64 characters.", nameof(messageId));
         }
 
-        string path = "mailboxes/" + MailboxOf(signer.PublicKey) + "/messages/" + messageId;
+        string path = "mailboxes/" + MailboxOf(signer.PublicKey) + channelSuffix + "/messages/" + messageId;
         using HttpRequestMessage request = Signed(HttpMethod.Delete, path);
         using HttpResponseMessage response = await SendAsync(request, cancel);
         return response.StatusCode switch

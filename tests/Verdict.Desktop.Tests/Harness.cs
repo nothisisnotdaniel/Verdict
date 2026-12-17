@@ -117,7 +117,8 @@ internal sealed class Network : IDisposable
         IRandomSource? random = null,
         TimeProvider? time = null,
         RelaySwitch? relaySwitch = null,
-        InboundCaps? caps = null)
+        InboundCaps? caps = null,
+        PeerStore? peerStore = null)
     {
         HttpClient http = relaySwitch is null ? relay.CreateClient() : relay.CreateDefaultClient(relaySwitch);
         clients.Add(http);
@@ -150,10 +151,26 @@ internal sealed class Network : IDisposable
             InboundStoreBytes = caps?.StoreBytes ?? defaults.InboundStoreBytes,
             SystemCulture = TestCulture.English,
             InboundBytesPerAsker = caps?.BytesPerAsker ?? defaults.InboundBytesPerAsker,
+            PeerStore = peerStore,
         });
         apps.Add(app);
         Assert.Null(app.SaveSettings(name, RelayUrl.AbsoluteUri));
         return app;
+    }
+
+    /// <summary>A peer store on the data folder <paramref name="name"/> that never waits for the identity lock
+    /// (job 745): with the lock held by the test, a change fails at once.</summary>
+    public PeerStore ImpatientPeers(string name)
+    {
+        return new PeerStore(FolderOf(name), NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero);
+    }
+
+    /// <summary>Takes the identity lock of the data folder <paramref name="name"/>, as another program on it that
+    /// is writing would (job 745).</summary>
+    public IdentityLock HoldLock(string name)
+    {
+        return IdentityLock.Acquire(
+            FolderOf(name), NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero, null);
     }
 
     /// <summary>Disposes <paramref name="app"/> and opens a new instance on its data folder with

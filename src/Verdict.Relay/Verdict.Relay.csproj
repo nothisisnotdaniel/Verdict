@@ -19,8 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Verdict.Relay.Tests" />
-    <InternalsVisibleTo Include="Verdict.Core.Tests" />
+    <InternalsVisibleTo Include="Verdict.Relay.Tests" Key="$(VerdictPublicKey)" />
+    <InternalsVisibleTo Include="Verdict.Core.Tests" Key="$(VerdictPublicKey)" />
   </ItemGroup>
 
 </Project>

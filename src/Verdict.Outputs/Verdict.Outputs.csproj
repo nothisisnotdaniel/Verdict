@@ -13,7 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Verdict.Core.Tests" />
+    <InternalsVisibleTo Include="Verdict.Core.Tests" Key="$(VerdictPublicKey)" />
   </ItemGroup>
 
 </Project>

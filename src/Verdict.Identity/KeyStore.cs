@@ -8,7 +8,9 @@ namespace Verdict.Identity;
 /// (never wider, not even for a moment). A data folder that is a link, not a folder or owned by another user, and a
 /// key file that is a link, a folder, a FIFO or device, owned by another user, grants group or other any access or is
 /// not exactly 32 bytes are refused and left as they are, each checked on its open handle
-/// (<see cref="OwnerOnlyFile"/>). On Windows the files get the user profile's default ACL.</summary>
+/// (<see cref="OwnerOnlyFile"/>). On Windows the files get the user profile's default ACL. A missing key file is
+/// created under <see cref="IdentityLock"/>, through a temp file with a random name, so two programs that start on
+/// one empty folder at the same moment end with the same keys; loading existing keys takes no lock.</summary>
 public sealed class KeyStore
 {
     public const string SigningFile = "signing.key";
@@ -21,6 +23,8 @@ public sealed class KeyStore
     private readonly IRandomSource random;
     private readonly uint? owner;
     private readonly NativePlatform platform;
+    private readonly TimeSpan lockWait;
+    private int lockBusyCount;
 
     public KeyStore(ICurve25519 curve, IRandomSource random)
         : this(curve, random, NativeFile.EffectiveUser(), NativePlatform.Current)
@@ -32,6 +36,14 @@ public sealed class KeyStore
     /// <param name="platform">The Unix flavour (<see cref="NativePlatform.Current"/>; tests pass an unknown
     /// one).</param>
     internal KeyStore(ICurve25519 curve, IRandomSource random, uint? owner, NativePlatform platform)
+        : this(curve, random, owner, platform, IdentityLock.DefaultWait)
+    {
+    }
+
+    /// <param name="lockWait">How long the creation of a key waits for <see cref="IdentityLock"/> (tests pass
+    /// zero: one try).</param>
+    internal KeyStore(
+        ICurve25519 curve, IRandomSource random, uint? owner, NativePlatform platform, TimeSpan lockWait)
     {
         ArgumentNullException.ThrowIfNull(curve);
         ArgumentNullException.ThrowIfNull(random);
@@ -39,16 +51,38 @@ public sealed class KeyStore
         this.random = random;
         this.owner = owner;
         this.platform = platform;
+        this.lockWait = lockWait;
     }
 
+    /// <summary>How many tries for the lock found it held by another holder.</summary>
+    internal int LockBusyCount => Volatile.Read(ref lockBusyCount);
+
     /// <summary>Loads the keys from <paramref name="folder"/>, creating each missing key file with new random
-    /// bytes (and the folder, if missing).</summary>
+    /// bytes (and the folder, if missing). Throws <see cref="IdentityException"/>
+    /// "The data folder is in use by another program." when a key must be created and the lock stays held past
+    /// the wait limit; nothing is written then.</summary>
     public InstanceKeys LoadOrCreate(string folder)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         OwnerOnlyFile.PrepareFolder(folder, owner, platform);
-        byte[] signing = LoadOrCreateKey(Path.Combine(folder, SigningFile));
-        byte[] sealing = LoadOrCreateKey(Path.Combine(folder, SealingFile));
+        string signingPath = Path.Combine(folder, SigningFile);
+        string sealingPath = Path.Combine(folder, SealingFile);
+        byte[] signing;
+        byte[] sealing;
+        if (OwnerOnlyFile.Exists(signingPath) && OwnerOnlyFile.Exists(sealingPath))
+        {
+            // Both are there, each moved into place whole: no lock for a load.
+            signing = LoadKey(signingPath);
+            sealing = LoadKey(sealingPath);
+        }
+        else
+        {
+            using IdentityLock held = IdentityLock.Acquire(
+                folder, owner, platform, lockWait, () => Interlocked.Increment(ref lockBusyCount));
+            signing = LoadOrCreateKey(held, signingPath, SigningFile);
+            sealing = LoadOrCreateKey(held, sealingPath, SealingFile);
+        }
+
         try
         {
             return new InstanceKeys(curve, signing, sealing);
@@ -81,27 +115,24 @@ public sealed class KeyStore
         stream.Flush(flushToDisk: true);
     }
 
-    private byte[] LoadOrCreateKey(string path)
+    /// <summary>Under the lock: the key of another creator that came first, or a new one.</summary>
+    private byte[] LoadOrCreateKey(IdentityLock held, string path, string fileName)
     {
         if (OwnerOnlyFile.Exists(path))
         {
             return LoadKey(path);
         }
 
-        string temporary = path + ".new";
-        File.Delete(temporary);
         byte[] key = random.GetBytes(InstanceKeys.PrivateKeyBytes);
         try
         {
-            CreateOwnerOnly(temporary, key);
-            File.Move(temporary, path, overwrite: false);
+            held.Write(fileName, key, overwrite: false);
             return key;
         }
-        catch (IOException) when (File.Exists(path))
+        catch
         {
-            File.Delete(temporary);
             CryptographicOperations.ZeroMemory(key);
-            return LoadKey(path);
+            throw;
         }
     }
 
