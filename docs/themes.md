@@ -148,7 +148,7 @@ Only `--accent-ring` (the mockup's `rgba()` as 8-digit hex) and `--shadow-color`
 A blend is fixed for its backing colour: the mockup's badge darkens with the active nav
 row under it, the app's cannot, so the active row's badge uses `--border-default` ([desktop.md](desktop.md), "Look").
 `--toggle-knob` (the knob of the Recommended switch, `#ffffff` in both modes, the mockup's literal) is a token only
-because no rule may name a colour; no theme key sets it.
+because no rule may name a colour; no theme key sets it, so under every theme it is kept from Verdict.
 
 New tokens, so a theme's `sidebar-text` and `tag-text` have somewhere to go: `--text-sidebar` (the nav items) and
 `--text-badge` (nav badges and rule chips), both `#4b5563` light and `#a1a1aa` dark, the values those elements had.
