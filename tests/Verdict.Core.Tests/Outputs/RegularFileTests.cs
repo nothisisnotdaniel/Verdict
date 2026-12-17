@@ -271,6 +271,7 @@ public sealed class RegularFileTests : IDisposable
     [Fact]
     public void OutputsDoc_DescribesTheWindowsOpen()
     {
+        // ReadText has already turned CRLF into LF, so joining the wrapped lines needs only '\n'.
         string doc = RepoFiles.ReadText("docs", "outputs.md").Replace('\n', ' ');
 
         Assert.Contains("FILE_FLAG_OPEN_REPARSE_POINT", doc, StringComparison.Ordinal);

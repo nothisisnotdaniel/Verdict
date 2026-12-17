@@ -36,6 +36,10 @@ internal static partial class RegularFile
     private const uint ShareRead = 0x1;
     private const uint OpenExisting = 3;
     private const uint OpenReparsePoint = 0x00200000;
+
+    // SECURITY_SQOS_PRESENT with SECURITY_ANONYMOUS (0), as File.OpenHandle passes: should the path lead to a named
+    // pipe, its server cannot impersonate this process.
+    private const uint AnonymousPipeClient = 0x00100000;
     private const uint AttributeFolder = 0x10;
     private const uint AttributeReparsePoint = 0x400;
     private const uint FileTypeDisk = 1;
@@ -122,7 +126,9 @@ internal static partial class RegularFile
     /// <summary>Windows: opens the entry at <paramref name="path"/> itself (a link is not followed) and returns the
     /// handle only when the handle names a regular file. No <c>FILE_FLAG_BACKUP_SEMANTICS</c>, so a folder, a link
     /// to a folder or a junction fails the open; a link to a file opens as the link and fails the check. Every
-    /// failure closes the handle first and throws <see cref="IOException"/> with a fixed text.</summary>
+    /// failure closes the handle first and throws <see cref="IOException"/> with a fixed text. The open also passes
+    /// <c>SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS</c>, so a named pipe at the path cannot impersonate the
+    /// caller.</summary>
     private static SafeFileHandle OpenWindowsNoFollow(string path)
     {
         string full;
@@ -137,7 +143,8 @@ internal static partial class RegularFile
         }
 
         SafeFileHandle handle = CreateFile(
-            full, GenericRead, ShareRead, IntPtr.Zero, OpenExisting, OpenReparsePoint, IntPtr.Zero);
+            full, GenericRead, ShareRead, IntPtr.Zero, OpenExisting, OpenReparsePoint | AnonymousPipeClient,
+            IntPtr.Zero);
         if (handle.IsInvalid)
         {
             handle.Dispose();
