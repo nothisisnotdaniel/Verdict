@@ -149,7 +149,9 @@ learns the code's check.
   more /48s or /24s. A party that has them (an IPv6 /32, a botnet, many rented hosts) can still keep `MaxInvites`
   invites stored and hold the relay at `507` `relay full`. That blocks new invites only: messages keep working, and
   peers can still exchange cards by hand. On a public relay, a lower `NetworkMaxInvites` or a higher `MaxInvites`
-  raises the cost.
+  raises the cost. A 6to4 address (`2002::/16`) is counted like any other IPv6 address, and each of its /48s
+  carries one IPv4 address, so a party with one IPv4 /24 that reaches the relay over 6to4 gets 256 networks, not
+  one. That needs a working 6to4 path to the relay, which is rare.
 - What the network cap costs: users who share a /48 or /24 (customers of one ISP block, one VPS host, one office)
   share its 100 stored invites, each kept for 60 minutes at most, so one of them can block the others' invites with
   `429` `network full` until invites are taken or expire. Messages are not affected.
