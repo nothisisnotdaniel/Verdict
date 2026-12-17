@@ -1035,6 +1035,7 @@ internal sealed partial class VerdictApp : IDisposable
     /// (<see cref="AskerShareFull"/>) and any change that would make the request file larger than the inbound byte
     /// budget (<see cref="StoreFull"/>, nothing written). The one exception is an identical repeat of a verdict already
     /// held (same decider, current round, same option, any reason): it is dropped the same way but not counted.
+    /// An <c>invite-reply</c> with the proof of an open invite adds its sender as a peer (<see cref="Take"/>).
     /// False only when a change could not be saved or peers.json, which is read again when its bytes changed
     /// (<see cref="PeerStore.LoadIfChanged"/>), could not be read or is gone since this app read or wrote it (the
     /// blob stays on the relay, and the book in memory stays as it is but opens nothing).</summary>
@@ -1061,17 +1062,7 @@ internal sealed partial class VerdictApp : IDisposable
             string? refusal;
             try
             {
-                OpenedMessage opened = envelope.Open(keys, book, message.Blob);
-                ParticipantId sender = ParticipantId.FromSigningKey(opened.Sender.SigningKey);
-                refusal = opened.Kind switch
-                {
-                    RequestMessages.Kind => ReceiveRequest(sender, opened.Payload),
-                    UpdateMessages.Kind => ReceiveUpdate(sender, opened.Payload),
-                    CommentMessages.Kind => ReceiveComment(sender, opened.Payload),
-                    SignedVerdicts.Kind => ReceiveVerdict(sender, opened),
-                    ReminderMessages.Kind => ReceiveReminder(sender, opened.Payload),
-                    _ => "The message kind is not known.",
-                };
+                refusal = Take(message.Blob);
             }
             catch (IdentityException error)
             {
@@ -1105,6 +1096,42 @@ internal sealed partial class VerdictApp : IDisposable
 
         RaiseChanged();
         return true;
+    }
+
+    /// <summary>Opens one blob against the peer book and applies it; the refusal, or null. A blob the book refuses
+    /// is looked at once more only while an invite is open: an <c>invite-reply</c> from a sender that is not a peer
+    /// yet goes to <see cref="ReceiveInviteReply"/> (docs/desktop.md, "Inbound rules"); everything else keeps the
+    /// refusal of <see cref="Envelope.Open"/>. Called under the state lock.</summary>
+    private string? Take(byte[] blob)
+    {
+        OpenedMessage opened;
+        try
+        {
+            opened = envelope.Open(keys, book, blob);
+        }
+        catch (IdentityException)
+        {
+            // Tried after any refusal of Open, so a known sender's refused blob is decrypted and checked twice;
+            // that is harmless, because UnknownInviteReply gives nothing for a sender that is in the book.
+            if (UnknownInviteReply(blob) is { } reply)
+            {
+                return ReceiveInviteReply(reply.SenderKey, reply.Payload);
+            }
+
+            throw;
+        }
+
+        ParticipantId sender = ParticipantId.FromSigningKey(opened.Sender.SigningKey);
+        return opened.Kind switch
+        {
+            RequestMessages.Kind => ReceiveRequest(sender, opened.Payload),
+            UpdateMessages.Kind => ReceiveUpdate(sender, opened.Payload),
+            CommentMessages.Kind => ReceiveComment(sender, opened.Payload),
+            SignedVerdicts.Kind => ReceiveVerdict(sender, opened),
+            ReminderMessages.Kind => ReceiveReminder(sender, opened.Payload),
+            InviteReplyMessages.Kind => ReceiveInviteReply(opened.Sender.SigningKey, opened.Payload),
+            _ => "The message kind is not known.",
+        };
     }
 
     /// <summary>One poll of the relay (fetch, take, delete, send due outbox items); nothing without a relay

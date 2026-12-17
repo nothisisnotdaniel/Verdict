@@ -1,11 +1,16 @@
 using System.Text;
+using Verdict.Core;
 using Verdict.Core.Identity;
+using Verdict.Core.Messages;
 using Verdict.Core.Relay;
+using Verdict.Identity;
 
 namespace Verdict.Desktop;
 
 /// <summary>One-time invite codes (docs/desktop.md, "Invite codes"): the inviter parks its card on the relay and
-/// shares a short code; the invitee takes the card with it and gets the inviter as a Verified peer.</summary>
+/// shares a short code; the invitee takes the card with it, gets the inviter as a Verified peer and sends its own
+/// card back as a sealed <c>invite-reply</c> with a proof made from the code, so the inviter gains the invitee
+/// too.</summary>
 internal sealed partial class VerdictApp
 {
     public const string InviteNeedsName = "Set your name before you make an invite.";
@@ -15,15 +20,38 @@ internal sealed partial class VerdictApp
     public const string RelayUnreachable = "The relay could not be reached.";
     public const string InviteNotFound = "The invite was not found: it is used up or has expired.";
     public const string InviteMismatch = "The invite does not match its code.";
+    public const string InviteAcceptNeedsName = "Set your name before you accept an invite.";
+    public const string InviteReplyNotSent = "The inviter was added, but your card could not be sent back.";
+    /// <summary>Shown with the accepted note when the reply's sender was added Unverified because its name reads
+    /// as the own name or as a known peer's name.</summary>
+    public const string InviteAcceptedUnverified =
+        "This peer is not verified, because its name reads like your own or like a peer you know. "
+        + "Compare fingerprints before you trust it.";
+
+    /// <summary>As <see cref="InviteAcceptedUnverified"/>, when the reply also cleared the Verified flag of a known
+    /// peer with the same name.</summary>
+    public const string InviteAcceptedClearedPeer =
+        "This peer is not verified, and a peer you had verified under the same name is no longer verified either. "
+        + "Compare both fingerprints before you trust them.";
+
+    public const string InviteReplyNoMatch = "The invite reply matches no open invite.";
+    public const string InviteReplyInvalid = InviteReplyMessages.Error;
+
+    /// <summary>How many unexpired invites wait for their reply at once; a further one drops the oldest.</summary>
+    public const int MaxOpenInvites = 16;
 
     /// <summary>How long an invite works; the relay keeps the card as long (docs/relay.md, "Invites").</summary>
     public static readonly TimeSpan InviteLifetime = TimeSpan.FromMinutes(60);
 
-    // Memory only: the code is never written to the data folder.
+    // Memory only: the codes are never written to the data folder, so a restart closes every invite. Oldest first.
+    private readonly List<OpenInvite> openInvites = [];
     private InviteView? invite;
+    private OpenInvite? shownInvite;
+    private string? inviteAcceptedBy;
+    private string? inviteAcceptedWarning;
 
-    /// <summary>The invite made last, or null when none was made in this run or the clock reached its
-    /// expiry.</summary>
+    /// <summary>The invite made last, or null when none was made in this run, the clock reached its expiry or its
+    /// reply was taken (the code is used up).</summary>
     public InviteView? Invite
     {
         get
@@ -33,6 +61,7 @@ internal sealed partial class VerdictApp
                 if (invite is not null && time.GetUtcNow() >= invite.ExpiresAt)
                 {
                     invite = null;
+                    shownInvite = null;
                 }
 
                 return invite;
@@ -40,7 +69,35 @@ internal sealed partial class VerdictApp
         }
     }
 
-    /// <summary>Uploads the own card under a new random id and sets <see cref="Invite"/>. Returns null, or the
+    /// <summary>The name of the peer whose invite reply was taken last in this run (the name the peer book holds:
+    /// peer text), or null when none was or a newer invite was made since.</summary>
+    public string? InviteAcceptedBy
+    {
+        get
+        {
+            lock (gate)
+            {
+                return inviteAcceptedBy;
+            }
+        }
+    }
+
+    /// <summary>The fixed line that goes with <see cref="InviteAcceptedBy"/> when that peer was added Unverified
+    /// for its name (<see cref="InviteAcceptedUnverified"/>, or <see cref="InviteAcceptedClearedPeer"/> when a
+    /// known peer of the same name lost its Verified flag by it); null otherwise.</summary>
+    public string? InviteAcceptedWarning
+    {
+        get
+        {
+            lock (gate)
+            {
+                return inviteAcceptedWarning;
+            }
+        }
+    }
+
+    /// <summary>Uploads the own card under the id of a new code and sets <see cref="Invite"/>; the code stays open
+    /// for its one reply until it expires (at most <see cref="MaxOpenInvites"/> at once). Returns null, or the
     /// refusal: <see cref="InviteNeedsName"/> and <see cref="InviteNeedsRelay"/> (nothing is uploaded),
     /// <see cref="InviteRelayFull"/>, <see cref="InviteNotOffered"/> or <see cref="RelayUnreachable"/>. The request
     /// runs outside the state lock.</summary>
@@ -81,7 +138,17 @@ internal sealed partial class VerdictApp
 
         lock (gate)
         {
+            DropExpiredInvites();
+            if (openInvites.Count >= MaxOpenInvites)
+            {
+                openInvites.RemoveAt(0);
+            }
+
+            shownInvite = new OpenInvite(code, expiresAt);
+            openInvites.Add(shownInvite);
             invite = new InviteView { Code = code.Text, ExpiresAt = expiresAt };
+            inviteAcceptedBy = null;
+            inviteAcceptedWarning = null;
         }
 
         RaiseChanged();
@@ -90,11 +157,14 @@ internal sealed partial class VerdictApp
 
     /// <summary>Takes the card an invite code names from the relay and adds its owner as a Verified peer: the code's
     /// check covers the whole card, so the relay cannot swap a key or the name. A peer already known with the same
-    /// keys is marked Verified and keeps its stored name. Returns null, or the refusal with the peer book and
-    /// <c>peers.json</c> unchanged: "The invite code is not valid." (no request is sent),
-    /// <see cref="InviteNeedsRelay"/>, <see cref="InviteNotFound"/>, <see cref="InviteMismatch"/>, the
-    /// <see cref="PeerBook.Add"/> refusal, <see cref="RelayUnreachable"/> or <see cref="SaveFailed"/>. The request
-    /// runs outside the state lock.</summary>
+    /// keys is marked Verified and keeps its stored name. Then it queues the own card for the inviter as a sealed
+    /// <c>invite-reply</c> with <see cref="InviteCode.ReplyProof"/>, so the inviter gains this instance as a peer.
+    /// Returns null, or the refusal with the peer book and <c>peers.json</c> unchanged: "The invite code is not
+    /// valid.", <see cref="InviteAcceptNeedsName"/>, <see cref="InviteNeedsRelay"/> (no request is sent for these
+    /// three), <see cref="InviteNotFound"/>, <see cref="InviteMismatch"/>, the <see cref="PeerBook.Add"/> refusal,
+    /// <see cref="RelayUnreachable"/> or <see cref="SaveFailed"/>. <see cref="InviteReplyNotSent"/> means the
+    /// inviter was added and saved but the reply could not be queued. The request runs outside the state
+    /// lock.</summary>
     public async Task<string?> AcceptInviteAsync(string code)
     {
         ArgumentNullException.ThrowIfNull(code);
@@ -111,6 +181,12 @@ internal sealed partial class VerdictApp
         RelayClient client;
         lock (gate)
         {
+            // Checked before the take: the reply carries the own card, and a card needs a name.
+            if (string.IsNullOrWhiteSpace(settings.Name))
+            {
+                return InviteAcceptNeedsName;
+            }
+
             if (settings.RelayUrl is null)
             {
                 return InviteNeedsRelay;
@@ -149,13 +225,307 @@ internal sealed partial class VerdictApp
             return InviteMismatch;
         }
 
-        string? refusal = AddVerified(peer);
-        if (refusal is null)
+        bool queued;
+        lock (gate)
         {
-            RaiseChanged();
+            string? refusal = AddVerified(peer);
+            if (refusal is not null)
+            {
+                return refusal;
+            }
+
+            queued = QueueInviteReply(parsed, peer);
         }
 
-        return refusal;
+        RaiseChanged();
+        return queued ? null : InviteReplyNotSent;
+    }
+
+    /// <summary>Queues the own card and its proof for <paramref name="inviter"/> (now a peer); false when the name
+    /// was cleared meanwhile, the message could not be sealed or the outbox could not be saved.</summary>
+    private bool QueueInviteReply(InviteCode code, PublicIdentity inviter)
+    {
+        if (string.IsNullOrWhiteSpace(settings.Name))
+        {
+            return false;
+        }
+
+        string card = PeerCard.Format(keys.Identity(settings.Name));
+        byte[] payload = InviteReplyMessages.Payload(card, code.ReplyProof(Encoding.UTF8.GetBytes(card)));
+        OutboxItem? item = Seal(
+            ParticipantId.FromSigningKey(inviter.SigningKey), InviteReplyMessages.Kind, payload, time.GetUtcNow());
+        if (item is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            outbox.AddRange([item]);
+            return true;
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            return false;
+        }
+    }
+
+    /// <summary>True while at least one invite made in this run is unexpired and unused: only then is a blob from
+    /// an unknown sender looked at (<see cref="UnknownInviteReply"/>). Called under the state lock.</summary>
+    private bool HasOpenInvite()
+    {
+        DropExpiredInvites();
+        return openInvites.Count > 0;
+    }
+
+    /// <summary>True when <paramref name="peer"/>'s name reads (<see cref="NameKey"/>) as the own name or as the
+    /// name of a peer of <paramref name="current"/> with another signing key. Also true, the safe way, when one
+    /// of these names has no key (<see cref="NameKey"/> gave null), so such a reply is never marked Verified by
+    /// itself.</summary>
+    private bool ReadsAsAnother(PeerBook current, PublicIdentity peer)
+    {
+        string? key = NameKey(peer.Name);
+        string? own = NameKey(settings.Name);
+        if (key is null || own is null || string.Equals(own, key, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (PublicIdentity other in current.Peers)
+        {
+            if (other.HasSigningKey(peer.SigningKey))
+            {
+                continue;
+            }
+
+            string? otherKey = NameKey(other.Name);
+            if (otherKey is null || string.Equals(otherKey, key, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The key two names are compared by for the decision to mark an invite reply's sender Verified, and
+    /// for nothing else: <see cref="SafeText.OneLine"/>, then without every invisible code point
+    /// (<see cref="IsInvisible"/>), every Unicode noncharacter (U+FFFE, U+FFFF and the others, which
+    /// <see cref="string.Normalize()"/> may refuse) as U+FFFD, normalised to NFKC (so a composed and a decomposed
+    /// letter, and a letter and its compatibility forms, are one), every Unicode white space a space, runs of
+    /// spaces one space, and trimmed.
+    /// Names the pages show alike so get the same key; letters of other scripts that look alike (homoglyphs) do
+    /// not, they stay with the fingerprint compare. Null when the name still cannot be normalised: the caller
+    /// then takes the safe side. The name is a peer's text, so this never throws.</summary>
+    private static string? NameKey(string name)
+    {
+        // Invisible code points go first, so a letter and its combining mark with one of them in between still
+        // compose; EnumerateRunes reads a lone surrogate as U+FFFD, so Normalize never sees one.
+        StringBuilder visible = new();
+        foreach (Rune rune in SafeText.OneLine(name).EnumerateRunes())
+        {
+            if (IsNoncharacter(rune))
+            {
+                visible.Append('\uFFFD');
+            }
+            else if (!IsInvisible(rune))
+            {
+                visible.Append(rune.ToString());
+            }
+        }
+
+        string normalised;
+        try
+        {
+            normalised = visible.ToString().Normalize(NormalizationForm.FormKC);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+
+        StringBuilder builder = new();
+        bool space = false;
+        foreach (Rune rune in normalised.EnumerateRunes())
+        {
+            if (IsInvisible(rune))
+            {
+                continue;
+            }
+
+            if (Rune.IsWhiteSpace(rune))
+            {
+                space = builder.Length > 0;
+                continue;
+            }
+
+            if (space)
+            {
+                builder.Append(' ');
+                space = false;
+            }
+
+            builder.Append(rune.ToString());
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>True for the 66 Unicode noncharacters: U+FDD0 to U+FDEF and the last two code points of every
+    /// plane (U+FFFE, U+FFFF, U+1FFFE and so on).</summary>
+    private static bool IsNoncharacter(Rune rune)
+    {
+        int value = rune.Value;
+        return (value >= 0xFDD0 && value <= 0xFDEF) || (value & 0xFFFE) == 0xFFFE;
+    }
+
+    /// <summary>True for a code point a page shows as nothing: the Unicode category Format (Cf: the soft hyphen,
+    /// the zero-width joiners, U+061C, U+180E, U+2061 to U+2064, the tag characters and more), the combining
+    /// grapheme joiner (U+034F), the Khmer inherent vowels (U+17B4, U+17B5), the Hangul fillers (U+115F, U+1160,
+    /// U+3164, U+FFA0), the variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) and the whole tag block
+    /// (U+E0000 to U+E007F).</summary>
+    private static bool IsInvisible(Rune rune)
+    {
+        int value = rune.Value;
+        return Rune.GetUnicodeCategory(rune) == System.Globalization.UnicodeCategory.Format
+            || value == 0x034F || value == 0x180E
+            || value == 0x17B4 || value == 0x17B5
+            || value == 0x115F || value == 0x1160 || value == 0x3164 || value == 0xFFA0
+            || (value >= 0x2061 && value <= 0x2064)
+            || (value >= 0xFE00 && value <= 0xFE0F)
+            || (value >= 0xE0000 && value <= 0xE007F)
+            || (value >= 0xE0100 && value <= 0xE01EF);
+    }
+
+    private void DropExpiredInvites()
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        openInvites.RemoveAll(open => now >= open.ExpiresAt);
+    }
+
+    /// <summary>The <c>invite-reply</c> in a blob that <see cref="Envelope.Open"/> refused, when an invite is open
+    /// and the blob is a well-formed message to this instance, signed with the key it names, from a sender that is
+    /// in no peer book; else null (the caller keeps the refusal of <see cref="Envelope.Open"/>). Any other kind
+    /// from an unknown sender is never acted on.</summary>
+    private UnknownSenderMessage? UnknownInviteReply(byte[] blob)
+    {
+        if (!HasOpenInvite())
+        {
+            return null;
+        }
+
+        UnknownSenderMessage unknown;
+        try
+        {
+            unknown = envelope.OpenUnknown(keys, blob);
+        }
+        catch (IdentityException)
+        {
+            return null;
+        }
+
+        bool reply = string.Equals(unknown.Kind, InviteReplyMessages.Kind, StringComparison.Ordinal);
+        return reply && book.Find(unknown.SenderKey) is null ? unknown : null;
+    }
+
+    /// <summary>Takes an <c>invite-reply</c> signed with <paramref name="senderKey"/> (a peer's key, or an unknown
+    /// sender's while an invite is open): the card must parse and carry that signing key
+    /// (<see cref="InviteReplyInvalid"/>), and the proof must be the one an open, unexpired invite gives for the
+    /// card (<see cref="InviteReplyNoMatch"/>). Then the sender is added as a Verified peer; one already known with
+    /// the same keys is marked Verified and keeps its stored name; a sender whose name reads as another peer's
+    /// name, or as the own name, is not marked Verified: a new one is added Unverified, a known one keeps the flag
+    /// it has (the lookalike rule of <see cref="PeerBook.Add"/>, here on <see cref="NameKey"/>, so a name that
+    /// differs only in what the pages show alike is no way to a Verified lookalike). The
+    /// invite is used up only when the peer was saved: a refused reply (also a <see cref="PeerBook.Add"/> refusal)
+    /// leaves it open. Throws <see cref="StoreException"/> when <c>peers.json</c> could not be saved (the blob
+    /// stays on the relay and the invite open). Called under the state lock.</summary>
+    private string? ReceiveInviteReply(byte[] senderKey, byte[] payload)
+    {
+        InviteReplyPayload reply = InviteReplyMessages.Read(payload);
+        PublicIdentity peer;
+        try
+        {
+            peer = PeerCard.Parse(reply.Card);
+        }
+        catch (IdentityException)
+        {
+            return InviteReplyInvalid;
+        }
+
+        if (!peer.HasSigningKey(senderKey))
+        {
+            return InviteReplyInvalid;
+        }
+
+        DropExpiredInvites();
+        byte[] card = Encoding.UTF8.GetBytes(reply.Card);
+        byte[] proof = reply.Proof;
+        OpenInvite? used = openInvites.FirstOrDefault(open => open.Code.ProvesReply(card, proof));
+        if (used is null)
+        {
+            return InviteReplyNoMatch;
+        }
+
+        string name = peer.Name;
+        string? warning = null;
+        string? refusal = ChangePeers(current =>
+        {
+            warning = null;
+            PublicIdentity? known = current.Find(peer.SigningKey);
+            if (known is not null && known.HasSealingKey(peer.SealingKey))
+            {
+                name = known.Name;
+                // The stored name is the one the pages show. When it reads as the own name or another peer's, the
+                // reply verifies nothing: the flag stays as it is, set or not.
+                if (!ReadsAsAnother(current, known))
+                {
+                    current.SetVerified(peer.SigningKey, true);
+                }
+                else if (!current.IsVerified(peer.SigningKey))
+                {
+                    warning = InviteAcceptedUnverified;
+                }
+
+                return;
+            }
+
+            // Decided before Add puts the sender into the book.
+            bool lookalike = ReadsAsAnother(current, peer);
+            // Mirrors the lookalike rule of PeerBook.Add (exact name, ordinal), which clears the Verified flag of
+            // such a peer: when that rule changes, this check changes with it.
+            bool clears = current.Peers.Any(
+                other => string.Equals(other.Name, peer.Name, StringComparison.Ordinal)
+                    && current.IsVerified(other.SigningKey));
+            // Refuses the own keys and a known signing or sealing key with another partner key.
+            current.Add(peer);
+            if (!lookalike)
+            {
+                current.SetVerified(peer.SigningKey, true);
+                return;
+            }
+
+            warning = clears ? InviteAcceptedClearedPeer : InviteAcceptedUnverified;
+        });
+        if (string.Equals(refusal, SaveFailed, StringComparison.Ordinal))
+        {
+            throw new StoreException();
+        }
+
+        if (refusal is not null)
+        {
+            return refusal;
+        }
+
+        openInvites.Remove(used);
+        if (ReferenceEquals(used, shownInvite))
+        {
+            invite = null;
+            shownInvite = null;
+        }
+
+        inviteAcceptedBy = name;
+        inviteAcceptedWarning = warning;
+        return null;
     }
 
     private string? AddVerified(PublicIdentity peer)
@@ -171,5 +541,19 @@ internal sealed partial class VerdictApp
 
             current.SetVerified(peer.SigningKey, true);
         });
+    }
+
+    /// <summary>An invite that waits for its reply: the code (memory only) and when it stops working.</summary>
+    private sealed class OpenInvite
+    {
+        public OpenInvite(InviteCode code, DateTimeOffset expiresAt)
+        {
+            Code = code;
+            ExpiresAt = expiresAt;
+        }
+
+        public InviteCode Code { get; }
+
+        public DateTimeOffset ExpiresAt { get; }
     }
 }

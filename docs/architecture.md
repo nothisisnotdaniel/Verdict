@@ -37,7 +37,9 @@ Decided with the user on 2026-12-14. Change a point here only through a backlog 
   peer card (display name and public keys, not sealed) on the relay for at most 60 minutes, and the invitee takes
   it once with a short code. The relay can read that card while it holds it, but cannot replace it: the code
   carries a check over the whole card that the relay never sees. Accepting an invite marks the inviter Verified,
-  which rests on the channel the code travelled over.
+  which rests on the channel the code travelled over. The invitee's app then sends its own card back sealed, with
+  a proof made from the code, and the inviter's app adds the invitee Verified: whoever holds the code within its
+  60 minutes can become a Verified peer of the inviter, once per code.
 - Text from peers is untrusted: clean it before showing it (as Context's `SafeText.Clean`) and never execute it.
 
 ## Decision rules (set per request by the asker)
