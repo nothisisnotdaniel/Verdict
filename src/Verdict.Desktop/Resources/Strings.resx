@@ -600,6 +600,81 @@
   <data name="CardsColour" xml:space="preserve">
     <value>Cards: {0}</value>
   </data>
+  <data name="SidebarColour" xml:space="preserve">
+    <value>Sidebar: {0}</value>
+  </data>
+  <data name="Colour-background" xml:space="preserve">
+    <value>Background</value>
+  </data>
+  <data name="Colour-panel" xml:space="preserve">
+    <value>Panels and hover</value>
+  </data>
+  <data name="Colour-frame" xml:space="preserve">
+    <value>Sidebar background</value>
+  </data>
+  <data name="Colour-text" xml:space="preserve">
+    <value>Text</value>
+  </data>
+  <data name="Colour-sidebar-text" xml:space="preserve">
+    <value>Sidebar text</value>
+  </data>
+  <data name="Colour-todo-text" xml:space="preserve">
+    <value>To-do text (Context only)</value>
+  </data>
+  <data name="Colour-grey" xml:space="preserve">
+    <value>Secondary text and strong borders</value>
+  </data>
+  <data name="Colour-line" xml:space="preserve">
+    <value>Lines and borders</value>
+  </data>
+  <data name="Colour-accent" xml:space="preserve">
+    <value>Focus glow</value>
+  </data>
+  <data name="Colour-accent-strong" xml:space="preserve">
+    <value>Buttons, links and focus outline</value>
+  </data>
+  <data name="Colour-on-accent" xml:space="preserve">
+    <value>Text on buttons</value>
+  </data>
+  <data name="Colour-selected-row" xml:space="preserve">
+    <value>Selected row</value>
+  </data>
+  <data name="Colour-tag-bg" xml:space="preserve">
+    <value>Badge background</value>
+  </data>
+  <data name="Colour-tag-text" xml:space="preserve">
+    <value>Badge text</value>
+  </data>
+  <data name="Colour-red" xml:space="preserve">
+    <value>Errors and relay offline</value>
+  </data>
+  <data name="Colour-yellow" xml:space="preserve">
+    <value>No relay set</value>
+  </data>
+  <data name="Colour-open" xml:space="preserve">
+    <value>Status: Open</value>
+  </data>
+  <data name="Colour-waiting" xml:space="preserve">
+    <value>Status: Waiting</value>
+  </data>
+  <data name="Colour-decided" xml:space="preserve">
+    <value>Status: Decided</value>
+  </data>
+  <data name="Colour-undecided" xml:space="preserve">
+    <value>Status: Undecided</value>
+  </data>
+  <data name="Colour-escalated" xml:space="preserve">
+    <value>Status: Escalated</value>
+  </data>
+  <data name="Colour-reminder" xml:space="preserve">
+    <value>Status: Reminder</value>
+  </data>
+  <data name="Colour-pro" xml:space="preserve">
+    <value>Pro arguments</value>
+  </data>
+  <data name="Colour-con" xml:space="preserve">
+    <value>Con arguments</value>
+  </data>
   <data name="ThemeChosen" xml:space="preserve">
     <value>Theme: {0}.</value>
   </data>

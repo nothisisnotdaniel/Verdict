@@ -66,26 +66,32 @@ moved into place. Rename keeps the slug; Delete removes only the file.
 
 Context's 16 keys and Verdict's 8 extra keys set these `app.css` tokens (`ThemeTokens.Mapping`):
 
-| Key | Tokens |
-|-----|--------|
-| `background` | `--bg-window`, `--bg-surface`, `--bg-input` |
-| `panel` | `--bg-surface-subtle`, `--bg-surface-hover`, `--bg-nav-hover` |
-| `frame` | `--bg-sidebar` |
-| `text` | `--text-primary` |
-| `sidebar-text` | `--text-sidebar` |
-| `todo-text` | none (read and kept for Context) |
-| `grey` | `--text-secondary`, `--text-muted`, `--border-strong`, `--conn-checking` |
-| `line` | `--border-subtle`, `--border-default` |
-| `accent` | `--accent-ring` |
-| `accent-strong` | `--accent-primary`, `--accent-primary-hover`, `--border-focus` |
-| `on-accent` | `--text-on-accent` |
-| `selected-row` | `--bg-nav-active`, `--accent-subtle` |
-| `tag-bg` | `--bg-badge` |
-| `tag-text` | `--text-badge` |
-| `red` | `--error-fg`, `--conn-offline` |
-| `yellow` | `--conn-missing` |
-| `open`, `waiting`, `decided`, `undecided`, `escalated`, `reminder` (Verdict only) | `--status-<kind>-fg`, `-bg`, `-border` |
-| `pro`, `con` (Verdict only) | `--pro-fg`, `--pro-bg` / `--con-fg`, `--con-bg` |
+| Key | Label | Tokens |
+|-----|-------|--------|
+| `background` | Background | `--bg-window`, `--bg-surface`, `--bg-input` |
+| `panel` | Panels and hover | `--bg-surface-subtle`, `--bg-surface-hover`, `--bg-nav-hover` |
+| `frame` | Sidebar background | `--bg-sidebar` |
+| `text` | Text | `--text-primary` |
+| `sidebar-text` | Sidebar text | `--text-sidebar` |
+| `todo-text` | To-do text (Context only) | none (read and kept for Context) |
+| `grey` | Secondary text and strong borders | `--text-secondary`, `--text-muted`, `--border-strong`, `--conn-checking` |
+| `line` | Lines and borders | `--border-subtle`, `--border-default` |
+| `accent` | Focus glow | `--accent-ring` |
+| `accent-strong` | Buttons, links and focus outline | `--accent-primary`, `--accent-primary-hover`, `--border-focus` |
+| `on-accent` | Text on buttons | `--text-on-accent` |
+| `selected-row` | Selected row | `--bg-nav-active`, `--accent-subtle` |
+| `tag-bg` | Badge background | `--bg-badge` |
+| `tag-text` | Badge text | `--text-badge` |
+| `red` | Errors and relay offline | `--error-fg`, `--conn-offline` |
+| `yellow` | No relay set | `--conn-missing` |
+| `open`, `waiting`, `decided`, `undecided`, `escalated`, `reminder` (Verdict only) | Status: Open, Status: Waiting, Status: Decided, Status: Undecided, Status: Escalated, Status: Reminder | `--status-<kind>-fg`, `-bg`, `-border` |
+| `pro`, `con` (Verdict only) | Pro arguments, Con arguments | `--pro-fg`, `--pro-bg` / `--con-fg`, `--con-bg` |
+
+**Labels** (job 744). The Label column is the English text beside the key's colour input in the editor; it says what
+the colour changes and is shown text only, so it never reaches a theme file. English and German come from
+`Strings.resx` and `Strings.de.resx` (`Colour-<key>`, read by `AppearanceSection.ColourLabel`); a key without a
+resource would show `Colour-<key>`, which `ThemeSettingsPageTests` refuses. The labels differ from Context's key
+names on purpose; `todo-text` says "Context only" because Verdict maps it to no token.
 
 `accent` sets `--accent-ring` with the alpha of the Verdict ring of the same lightness (`2e` light, `40` dark).
 
@@ -157,11 +163,15 @@ New tokens, so a theme's `sidebar-text` and `tag-text` have somewhere to go: `--
 
 The first section of Settings ([desktop.md](desktop.md), Pages): a group of `aria-pressed` buttons, labelled by the
 heading, in the order Verdict, System, Light, Dark, Cream, Dim Cream, then the custom themes. A click saves at once
-and shows `Theme: <name>.`; a failed save shows "The change could not be saved." and keeps the old choice. Each
-custom theme has a row with Edit, Rename and Delete (Delete asks inline: "Delete the theme <name>? Its file is
-removed."); presets have none. New theme… opens Start from (every theme, Verdict pressed first) and a name; a name
-that is not 1 to 60 characters shows "A theme name must be 1 to 60 characters.". The editor (`Theme: <name>`,
-`Based on <base>.`) has one labelled colour input per key (Cream: frame and `Cards: ` inputs), previews every change
-and lists contrast warnings; while it is open the theme buttons are disabled. Opening the form, the editor, a
-rename or a delete confirm moves keyboard focus to its name field, heading, rename field or Cancel. Save writes the file (nothing before Save) and chooses a new theme. Every theme name goes
-through `SafeText.OneLine`, is Razor-encoded and is cut by CSS with the full text in `title`.
+and shows `Theme: <name>.`; a failed save shows "The change could not be saved." and keeps the old choice. Each custom
+theme has a row with Edit, Rename and Delete (Delete asks inline: "Delete the theme <name>? Its file is removed.");
+presets have none. New theme… opens Start from (every theme, Verdict pressed first) and a name; a name that is not 1
+to 60 characters shows "A theme name must be 1 to 60 characters.". The editor (`Theme: <name>`, `Based on <base>.`)
+has one colour input per key, in a `role="group"` named by the editor heading (`aria-labelledby`), each labelled with
+what it changes in the app's language ("Keys and tokens", Label). On a Cream base every key is shown twice, so the
+frame set reads `Sidebar: <label>` (German `Seitenleiste: `) and the card set `Cards: <label>` (`Karten: `); no other
+base has a prefix. The editor previews every change and lists contrast warnings (English, naming tokens); while it is
+open the theme buttons are disabled. Opening the form, the editor, a rename or a delete confirm moves keyboard focus
+to its name field, heading, rename field or Cancel. Save writes the file (nothing before Save) and chooses a new
+theme. Every theme name goes through `SafeText.OneLine`, is Razor-encoded and is cut by CSS with the full text in
+`title`.
