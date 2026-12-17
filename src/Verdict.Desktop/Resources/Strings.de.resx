@@ -603,6 +603,12 @@
   <data name="SidebarColour" xml:space="preserve">
     <value>Seitenleiste: {0}</value>
   </data>
+  <data name="SidebarColour-frame" xml:space="preserve">
+    <value>Hintergrund der Leiste</value>
+  </data>
+  <data name="SidebarColour-sidebar-text" xml:space="preserve">
+    <value>Navigationstext</value>
+  </data>
   <data name="Colour-background" xml:space="preserve">
     <value>Hintergrund</value>
   </data>
