@@ -69,7 +69,8 @@ public sealed class PeerStore
     /// <see cref="IdentityException"/> when the file is not valid, or is not a regular owner-only file (a link, a
     /// folder, a FIFO or device, another owner, or a mode that grants group or others any access), or when the data
     /// folder is a link or owned by another user (<see cref="OwnerOnlyFile"/>): the peer book is the trust
-    /// anchor.</summary>
+    /// anchor. A load that finds no file makes this a store that has seen none: <see cref="LoadIfChanged"/> and
+    /// <see cref="Change"/> no longer refuse the missing file then.</summary>
     public PeerBook Load(PublicIdentity own)
     {
         ArgumentNullException.ThrowIfNull(own);
