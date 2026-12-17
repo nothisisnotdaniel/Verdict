@@ -352,6 +352,57 @@ public sealed class ThemeSettingsPageTests : IDisposable
         Assert.Equal(ThemeTokens.Table(ThemeSet.CreamFrame)["--bg-window"], preview.Light.Sidebar["--bg-window"]);
     }
 
+    // Job 758, AC-6: with the language German the contrast warnings of the open editor are German, in the
+    // role=status container; a language change shows them in English at once, without reopening the editor.
+    [Fact]
+    public void Editor_WarningsFollowTheLanguage()
+    {
+        Assert.Null(solo.App.SetLanguage(VerdictSettings.LanguageGerman));
+        IRenderedComponent<SettingsPage> cut = Page();
+        cut.Find("button.theme-new").Click();
+        cut.Find("div.theme-start button[data-choice=dark]").Click();
+        cut.Find("input.theme-new-name").Change("Nacht");
+        cut.Find("button.theme-form-edit").Click();
+        cut.WaitForAssertion(
+            () => Assert.Equal("Design: Nacht", cut.Find("div.theme-editor h3").TextContent), Wait.Limit);
+        Assert.Empty(cut.FindAll("p.theme-contrast"));
+
+        Field(cut, "text").Input(ThemeTokens.BaseColours(ThemeBase.Dark, card: false)["background"]);
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("p.theme-contrast")), Wait.Limit);
+        Assert.Equal("status", cut.Find("div.theme-warnings").GetAttribute("role"));
+        List<string> german = [.. cut.FindAll("p.theme-contrast").Select(warning => warning.TextContent)];
+        Assert.Contains("Warnung: Geringer Kontrast: Text auf Fenster 1,0:1 (benötigt 4,5:1).", german);
+        Assert.All(german, warning =>
+        {
+            Assert.StartsWith("Warnung: Geringer Kontrast", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain("Low", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain("needs", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain(" on ", warning, StringComparison.Ordinal);
+        });
+
+        Assert.Null(solo.App.SetLanguage(VerdictSettings.LanguageEnglish));
+
+        cut.WaitForAssertion(
+            () => Assert.StartsWith(
+                "Warning: Low contrast", cut.FindAll("p.theme-contrast")[0].TextContent, StringComparison.Ordinal),
+            Wait.Limit);
+        List<string> english = [.. cut.FindAll("p.theme-contrast").Select(warning => warning.TextContent)];
+        Assert.Contains(english,
+            warning => warning.StartsWith("Warning: Low contrast: Text on Window 1.0:1", StringComparison.Ordinal));
+        Assert.Equal(german.Count, english.Count);
+        Assert.Equal("status", cut.Find("div.theme-warnings").GetAttribute("role"));
+        Assert.Equal("Theme: Nacht", cut.Find("div.theme-editor h3").TextContent);
+
+        Assert.Null(solo.App.SetLanguage(VerdictSettings.LanguageGerman));
+
+        cut.WaitForAssertion(
+            () => Assert.StartsWith(
+                "Warnung:", cut.FindAll("p.theme-contrast")[0].TextContent, StringComparison.Ordinal),
+            Wait.Limit);
+        Assert.Equal(german, cut.FindAll("p.theme-contrast").Select(warning => warning.TextContent));
+    }
+
     // Job 744, AC-1, AC-5, AC-6: in English each field is a label with one colour input and the text that says what
     // the colour changes, in key order and without a prefix on a base other than Cream; the inputs are a group
     // named by the editor heading.

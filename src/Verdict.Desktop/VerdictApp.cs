@@ -89,6 +89,8 @@ internal sealed partial class VerdictApp : IDisposable
     public const string NameTooLong = "The name is longer than 100 bytes.";
     public const string RelayRefused = "The relay URL must use https://, or http:// to this computer.";
     public const string SaveFailed = "The change could not be saved.";
+    public const string CopyFailed =
+        "The backup copy of the request file could not be written, so the change was not saved.";
     public const string LanguageRefused = "The language is not known.";
     public const string PeerUnknown = "The peer is not known.";
     public const string ConsultPending =
@@ -1341,7 +1343,7 @@ internal sealed partial class VerdictApp : IDisposable
 
     private static bool IsStoreError(Exception error)
     {
-        return error is IdentityException or IOException or UnauthorizedAccessException;
+        return error is IdentityException or IOException or UnauthorizedAccessException or RequestCopyException;
     }
 
     private static string KeyOf(StoredRequest stored)
@@ -1776,8 +1778,9 @@ internal sealed partial class VerdictApp : IDisposable
 
     /// <summary>Saves <paramref name="next"/> as the request list, then adds <paramref name="items"/> to the outbox;
     /// when either fails nothing changes (the request file is written back) and it returns
-    /// <see cref="SaveFailed"/>. With <paramref name="maxBytes"/> (a received change) a request file that would be
-    /// larger throws <see cref="RequestFileFullException"/> before anything is written.</summary>
+    /// <see cref="SaveFailed"/>, or <see cref="CopyFailed"/> when the save stopped because the copy of an older
+    /// request file could not be written. With <paramref name="maxBytes"/> (a received change) a request file that
+    /// would be larger throws <see cref="RequestFileFullException"/> before anything is written.</summary>
     private string? Commit(List<StoredRequest> next, IReadOnlyList<OutboxItem> items, long? maxBytes = null)
     {
         try
@@ -1790,6 +1793,10 @@ internal sealed partial class VerdictApp : IDisposable
             {
                 requestStore.Save(next);
             }
+        }
+        catch (RequestCopyException)
+        {
+            return CopyFailed;
         }
         catch (Exception error) when (IsStoreError(error))
         {

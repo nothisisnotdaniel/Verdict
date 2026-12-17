@@ -714,4 +714,109 @@
   <data name="InviteAccepted" xml:space="preserve">
     <value>{0} accepted your invite and is now in your peers.</value>
   </data>
+  <data name="ContrastWarning" xml:space="preserve">
+    <value>Low contrast: {0} on {1} {2}:1 (needs {3}:1).</value>
+  </data>
+  <data name="ContrastWarningAt" xml:space="preserve">
+    <value>Low contrast ({0}): {1} on {2} {3}:1 (needs {4}:1).</value>
+  </data>
+  <data name="ContrastLight" xml:space="preserve">
+    <value>light</value>
+  </data>
+  <data name="ContrastDark" xml:space="preserve">
+    <value>dark</value>
+  </data>
+  <data name="ContrastSidebar" xml:space="preserve">
+    <value>sidebar</value>
+  </data>
+  <data name="Token-text-primary" xml:space="preserve">
+    <value>Text</value>
+  </data>
+  <data name="Token-text-secondary" xml:space="preserve">
+    <value>Secondary text</value>
+  </data>
+  <data name="Token-text-muted" xml:space="preserve">
+    <value>Muted text</value>
+  </data>
+  <data name="Token-text-sidebar" xml:space="preserve">
+    <value>Sidebar text</value>
+  </data>
+  <data name="Token-text-badge" xml:space="preserve">
+    <value>Badge text</value>
+  </data>
+  <data name="Token-text-on-accent" xml:space="preserve">
+    <value>Text on accent</value>
+  </data>
+  <data name="Token-bg-window" xml:space="preserve">
+    <value>Window</value>
+  </data>
+  <data name="Token-bg-surface" xml:space="preserve">
+    <value>Surface</value>
+  </data>
+  <data name="Token-bg-surface-subtle" xml:space="preserve">
+    <value>Subtle surface</value>
+  </data>
+  <data name="Token-bg-sidebar" xml:space="preserve">
+    <value>Sidebar</value>
+  </data>
+  <data name="Token-bg-badge" xml:space="preserve">
+    <value>Badge</value>
+  </data>
+  <data name="Token-bg-input" xml:space="preserve">
+    <value>Input</value>
+  </data>
+  <data name="Token-accent-primary" xml:space="preserve">
+    <value>Accent</value>
+  </data>
+  <data name="Token-accent-primary-hover" xml:space="preserve">
+    <value>--accent-primary-hover</value>
+  </data>
+  <data name="Token-error-fg" xml:space="preserve">
+    <value>Errors</value>
+  </data>
+  <data name="Token-verified-fg" xml:space="preserve">
+    <value>Verified mark</value>
+  </data>
+  <data name="Token-border-focus" xml:space="preserve">
+    <value>Focus ring</value>
+  </data>
+  <data name="Token-border-strong" xml:space="preserve">
+    <value>Strong border</value>
+  </data>
+  <data name="Token-pro-fg" xml:space="preserve">
+    <value>Pro</value>
+  </data>
+  <data name="Token-pro-bg" xml:space="preserve">
+    <value>Pro background</value>
+  </data>
+  <data name="Token-con-fg" xml:space="preserve">
+    <value>Con</value>
+  </data>
+  <data name="Token-con-bg" xml:space="preserve">
+    <value>Con background</value>
+  </data>
+  <data name="TokenStatusText" xml:space="preserve">
+    <value>{0} pill text</value>
+  </data>
+  <data name="TokenStatusPill" xml:space="preserve">
+    <value>{0} pill</value>
+  </data>
+  <data name="TokenStatus-open" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="TokenStatus-waiting" xml:space="preserve">
+    <value>Waiting</value>
+  </data>
+  <data name="TokenStatus-decided" xml:space="preserve">
+    <value>Decided</value>
+  </data>
+  <data name="TokenStatus-undecided" xml:space="preserve">
+    <value>Undecided</value>
+  </data>
+  <data name="TokenStatus-escalated" xml:space="preserve">
+    <value>Escalated</value>
+  </data>
+  <data name="TokenStatus-reminder" xml:space="preserve">
+    <value>Reminder</value>
+  </data>
 </root>

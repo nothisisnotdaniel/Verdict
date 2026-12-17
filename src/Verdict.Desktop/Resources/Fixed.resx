@@ -63,6 +63,9 @@
   <data name="That theme no longer exists." xml:space="preserve">
     <value>That theme no longer exists.</value>
   </data>
+  <data name="The backup copy of the request file could not be written, so the change was not saved." xml:space="preserve">
+    <value>The backup copy of the request file could not be written, so the change was not saved.</value>
+  </data>
   <data name="The change could not be saved." xml:space="preserve">
     <value>The change could not be saved.</value>
   </data>
@@ -293,5 +296,110 @@
   </data>
   <data name="This peer is not verified, and a peer you had verified under the same name is no longer verified either. Compare both fingerprints before you trust them." xml:space="preserve">
     <value>This peer is not verified, and a peer you had verified under the same name is no longer verified either. Compare both fingerprints before you trust them.</value>
+  </data>
+  <data name="The question is blank." xml:space="preserve">
+    <value>The question is blank.</value>
+  </data>
+  <data name="A request needs at least two options." xml:space="preserve">
+    <value>A request needs at least two options.</value>
+  </data>
+  <data name="Every option needs a title." xml:space="preserve">
+    <value>Every option needs a title.</value>
+  </data>
+  <data name="Option titles must be unique." xml:space="preserve">
+    <value>Option titles must be unique.</value>
+  </data>
+  <data name="The recommendation is not one of the options." xml:space="preserve">
+    <value>The recommendation is not one of the options.</value>
+  </data>
+  <data name="A request needs at least one decider." xml:space="preserve">
+    <value>A request needs at least one decider.</value>
+  </data>
+  <data name="Deciders must be unique." xml:space="preserve">
+    <value>Deciders must be unique.</value>
+  </data>
+  <data name="No one can be both decider and consulted." xml:space="preserve">
+    <value>No one can be both decider and consulted.</value>
+  </data>
+  <data name="This rule needs exactly one decider." xml:space="preserve">
+    <value>This rule needs exactly one decider.</value>
+  </data>
+  <data name="Consult-then-owner needs at least one consulted person." xml:space="preserve">
+    <value>Consult-then-owner needs at least one consulted person.</value>
+  </data>
+  <data name="The request record is not valid." xml:space="preserve">
+    <value>The request record is not valid.</value>
+  </data>
+  <data name="The request payload is not valid." xml:space="preserve">
+    <value>The request payload is not valid.</value>
+  </data>
+  <data name="The comment payload is not valid." xml:space="preserve">
+    <value>The comment payload is not valid.</value>
+  </data>
+  <data name="The update payload is not valid." xml:space="preserve">
+    <value>The update payload is not valid.</value>
+  </data>
+  <data name="The reminder payload is not valid." xml:space="preserve">
+    <value>The reminder payload is not valid.</value>
+  </data>
+  <data name="The verdict payload is not valid." xml:space="preserve">
+    <value>The verdict payload is not valid.</value>
+  </data>
+  <data name="The verdict is for another round." xml:space="preserve">
+    <value>The verdict is for another round.</value>
+  </data>
+  <data name="The pushed question is not valid." xml:space="preserve">
+    <value>The pushed question is not valid.</value>
+  </data>
+  <data name="The data folder is in use by another program." xml:space="preserve">
+    <value>The data folder is in use by another program.</value>
+  </data>
+  <data name="The intake folder is not owner-only." xml:space="preserve">
+    <value>The intake folder is not owner-only.</value>
+  </data>
+  <data name="The intake folder holds too many entries." xml:space="preserve">
+    <value>The intake folder holds too many entries.</value>
+  </data>
+  <data name="The pushed file is too large." xml:space="preserve">
+    <value>The pushed file is too large.</value>
+  </data>
+  <data name="The pushed file could not be deleted." xml:space="preserve">
+    <value>The pushed file could not be deleted.</value>
+  </data>
+  <data name="The peer file is not valid." xml:space="preserve">
+    <value>The peer file is not valid.</value>
+  </data>
+  <data name="The peer file is gone." xml:space="preserve">
+    <value>The peer file is gone.</value>
+  </data>
+  <data name="The request is not known." xml:space="preserve">
+    <value>The request is not known.</value>
+  </data>
+  <data name="The comment is too large to send." xml:space="preserve">
+    <value>The comment is too large to send.</value>
+  </data>
+  <data name="The verdict is too large to send." xml:space="preserve">
+    <value>The verdict is too large to send.</value>
+  </data>
+  <data name="The request does not name this instance." xml:space="preserve">
+    <value>The request does not name this instance.</value>
+  </data>
+  <data name="The request is already known." xml:space="preserve">
+    <value>The request is already known.</value>
+  </data>
+  <data name="The update is for an unknown request." xml:space="preserve">
+    <value>The update is for an unknown request.</value>
+  </data>
+  <data name="The update is not newer than the one held." xml:space="preserve">
+    <value>The update is not newer than the one held.</value>
+  </data>
+  <data name="The comment is for a request this instance did not propose." xml:space="preserve">
+    <value>The comment is for a request this instance did not propose.</value>
+  </data>
+  <data name="The comment was already taken." xml:space="preserve">
+    <value>The comment was already taken.</value>
+  </data>
+  <data name="The verdict is for a request this instance did not propose." xml:space="preserve">
+    <value>The verdict is for a request this instance did not propose.</value>
   </data>
 </root>

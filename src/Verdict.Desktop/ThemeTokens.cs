@@ -186,32 +186,6 @@ internal static class ThemeTokens
         "#fefdfb", "#f0efec", "#f0efec", "#111111", "#6b6b70", "#e2e0dc", "#c4392b", "#c4392b", "#ffffff",
         "#e6e4df", "#e3ecfa", "#1f4f99", "#b8321f", "#8a6100");
 
-    private static readonly IReadOnlyDictionary<string, string> TokenLabels =
-        new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["--text-primary"] = "Text",
-            ["--text-secondary"] = "Secondary text",
-            ["--text-muted"] = "Muted text",
-            ["--text-sidebar"] = "Sidebar text",
-            ["--text-badge"] = "Badge text",
-            ["--text-on-accent"] = "Text on accent",
-            ["--bg-window"] = "Window",
-            ["--bg-surface"] = "Surface",
-            ["--bg-surface-subtle"] = "Subtle surface",
-            ["--bg-sidebar"] = "Sidebar",
-            ["--bg-badge"] = "Badge",
-            ["--bg-input"] = "Input",
-            ["--accent-primary"] = "Accent",
-            ["--error-fg"] = "Errors",
-            ["--verified-fg"] = "Verified mark",
-            ["--border-focus"] = "Focus ring",
-            ["--border-strong"] = "Strong border",
-            ["--pro-fg"] = "Pro",
-            ["--pro-bg"] = "Pro background",
-            ["--con-fg"] = "Con",
-            ["--con-bg"] = "Con background",
-        };
-
     /// <summary>Verdict's table for the OS light or dark mode (app.css).</summary>
     public static IReadOnlyDictionary<string, string> Verdict(bool dark)
     {
@@ -388,60 +362,83 @@ internal static class ThemeTokens
         return failures;
     }
 
-    /// <summary>The editor's warnings: one fixed-text line per pair below its minimum (the ratio cut, not rounded,
-    /// to one decimal), for each OS mode a two-mode base shows and for the sidebar of a Cream base.</summary>
+    /// <summary>The editor's warnings in English: <see cref="Warnings(ThemeBase, ThemeTokenMaps, Texts)"/> with
+    /// <see cref="Texts.English"/>.</summary>
     public static IReadOnlyList<string> Warnings(ThemeBase theme, ThemeTokenMaps maps)
     {
+        return Warnings(theme, maps, Texts.English);
+    }
+
+    /// <summary>The editor's warnings in the language of <paramref name="texts"/>: one line per pair below its
+    /// minimum (the ratio cut, not rounded, to one decimal, in the culture's number format), for each OS mode a
+    /// two-mode base shows and for the sidebar of a Cream base. A line is built from app-owned resource texts, token
+    /// labels and numbers only. Both languages give the same lines in the same order.</summary>
+    public static IReadOnlyList<string> Warnings(ThemeBase theme, ThemeTokenMaps maps, Texts texts)
+    {
         ArgumentNullException.ThrowIfNull(maps);
+        ArgumentNullException.ThrowIfNull(texts);
         bool twoModes = theme is ThemeBase.Verdict or ThemeBase.System;
         List<string> warnings = [];
-        Add(warnings, maps.Light.Root, twoModes ? " (light)" : "");
+        Add(warnings, maps.Light.Root, twoModes ? "ContrastLight" : null, texts);
         if (twoModes)
         {
-            Add(warnings, maps.Dark.Root, " (dark)");
+            Add(warnings, maps.Dark.Root, "ContrastDark", texts);
         }
 
         if (maps.Light.Sidebar.Count > 0)
         {
-            Add(warnings, maps.Light.Sidebar, " (sidebar)");
+            Add(warnings, maps.Light.Sidebar, "ContrastSidebar", texts);
         }
 
         return warnings;
     }
 
-    /// <summary>The words a pair's token has in a warning.</summary>
+    /// <summary>The English words a pair's token has in a warning.</summary>
     public static string Label(string token)
     {
-        if (TokenLabels.TryGetValue(token, out string? label))
+        return Label(token, Texts.English);
+    }
+
+    /// <summary>The words a pair's token has in a warning, in the language of <paramref name="texts"/>: the text
+    /// <c>Token-&lt;name&gt;</c> (the token without its first <c>-</c>), for a status pill its text or background
+    /// form with the status name, else the token itself.</summary>
+    public static string Label(string token, Texts texts)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(texts);
+        if (token.StartsWith("--", StringComparison.Ordinal) && texts.Find("Token" + token[1..]) is { } label)
         {
             return label;
         }
 
         foreach (string key in StatusKeys)
         {
-            string name = char.ToUpperInvariant(key[0]) + key[1..];
             if (token == "--status-" + key + "-fg")
             {
-                return name + " pill text";
+                return texts.Format("TokenStatusText", texts.Get("TokenStatus-" + key));
             }
 
             if (token == "--status-" + key + "-bg")
             {
-                return name + " pill";
+                return texts.Format("TokenStatusPill", texts.Get("TokenStatus-" + key));
             }
         }
 
         return token;
     }
 
-    private static void Add(List<string> warnings, IReadOnlyDictionary<string, string> tokens, string where)
+    private static void Add(
+        List<string> warnings, IReadOnlyDictionary<string, string> tokens, string? place, Texts texts)
     {
         foreach ((ContrastPair pair, double ratio) in Failures(tokens))
         {
-            string shown = (Math.Floor(ratio * 10) / 10).ToString("0.0", CultureInfo.InvariantCulture);
-            string needed = pair.Minimum.ToString("0.#", CultureInfo.InvariantCulture);
-            warnings.Add("Low contrast" + where + ": " + Label(pair.Foreground) + " on " + Label(pair.Background)
-                + " " + shown + ":1 (needs " + needed + ":1).");
+            string shown = (Math.Floor(ratio * 10) / 10).ToString("0.0", texts.Culture);
+            string needed = pair.Minimum.ToString("0.#", texts.Culture);
+            string foreground = Label(pair.Foreground, texts);
+            string background = Label(pair.Background, texts);
+            warnings.Add(place is null
+                ? texts.Format("ContrastWarning", foreground, background, shown, needed)
+                : texts.Format("ContrastWarningAt", texts.Get(place), foreground, background, shown, needed));
         }
     }
 

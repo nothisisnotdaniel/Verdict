@@ -19,6 +19,10 @@ public sealed partial class LocalisationTests
         "RequestFileFullException",
     ];
 
+    // Job 758, AC-2: whole-sentence literals the widened rule finds that Fixed.resx leaves out, each with its reason.
+    // No text a page passes to Texts.Fixed belongs here. Today the rule needs no exclusion.
+    private static readonly (string Text, string Reason)[] NotFixed = [];
+
     // The words a Razor file may show as they are (AC-3): the app's name, the tag, and the language names.
     private static readonly HashSet<string> AllowedWords = new(StringComparer.Ordinal)
     {
@@ -54,8 +58,20 @@ public sealed partial class LocalisationTests
         });
     }
 
-    // AC-2: Fixed.resx names exactly the VerdictApp constants that end in "." and the single literals thrown as a
-    // whole message by the fixed exception types in Core (without Outputs/), Identity and Desktop.
+    // Job 758, AC-3: no German fixed text is its English name left as it was.
+    [Fact]
+    public void GermanFixedTexts_DifferFromTheEnglish()
+    {
+        Dictionary<string, string> german = Resx("Fixed.de.resx");
+
+        Assert.True(german.Count >= 129, $"only {german.Count} fixed texts");
+        Assert.All(german, entry => Assert.NotEqual(entry.Key, entry.Value));
+    }
+
+    // AC-2: Fixed.resx names exactly the VerdictApp constants that end in ".", the single literals thrown as a
+    // whole message by the fixed exception types in Core (without Outputs/), Identity and Desktop, and (job 758)
+    // every whole-sentence literal of the same sources that is a const value or stands alone after return, =, ?, :
+    // or ?? (FixedSentences), less the entries of NotFixed.
     [Fact]
     public void FixedResource_NamesExactlyTheFixedTexts()
     {
@@ -73,16 +89,79 @@ public sealed partial class LocalisationTests
             RegexOptions.CultureInvariant);
         foreach (string file in FixedSources())
         {
-            foreach (Match match in thrown.Matches(File.ReadAllText(file)))
+            string source = File.ReadAllText(file);
+            foreach (Match match in thrown.Matches(source))
             {
                 expected.Add(Regex.Unescape(match.Groups[1].Value));
             }
+
+            expected.UnionWith(FixedSentences(source));
         }
 
+        Assert.All(NotFixed, entry =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(entry.Reason), entry.Text + ": no reason");
+            Assert.True(expected.Remove(entry.Text), entry.Text + ": not found by the rule");
+        });
         Assert.Contains(VerdictApp.LanguageRefused, expected);
         Assert.Contains("The name is blank.", expected);
+        Assert.Contains("The question is blank.", expected);
+        Assert.Contains("The request is not known.", expected);
+        Assert.Contains("The comment is too large to send.", expected);
+        Assert.Contains("The data folder is in use by another program.", expected);
         Assert.Equal(expected, new SortedSet<string>(Resx("Fixed.resx").Keys, StringComparer.Ordinal));
         Assert.All(Resx("Fixed.resx"), entry => Assert.Equal(entry.Key, entry.Value));
+    }
+
+    // Job 758, AC-2: the scanner finds a whole sentence that is a const value or stands alone after return, =, ?, :
+    // or ??, and skips concatenations, comments, comparisons, texts that are no whole sentence and the arguments of
+    // an exception type outside FixedTypes.
+    [Fact]
+    public void FixedSentences_FindsWhatTheRuleNames()
+    {
+        string source = string.Join('\n',
+            "internal sealed class Sample",
+            "{",
+            "    public const string Error = \"The sample is not valid.\";",
+            "    // return \"A line comment.\";",
+            "    /* string x = \"A block comment.\"; */",
+            "    /// <summary>Returns \"A doc comment.\"</summary>",
+            "    private string? last = \"An assigned text.\";",
+            "    public string? Check(bool flag, string? name, char mark)",
+            "    {",
+            "        if (mark == '\"' || name == \"A compared text.\")",
+            "        {",
+            "            return \"A returned text.\";",
+            "        }",
+            "",
+            "        last = flag ? \"The first branch.\" : \"The second branch.\";",
+            "        last = name ?? \"The fallback text.\";",
+            "        last = \"A joined text.\" + name;",
+            "        last = name + \"Another joined text.\";",
+            "        last = \"A \\\"quoted\\\" text.\";",
+            "        last = @\"C:\\\" + \"A text after a verbatim one.\";",
+            "        last = \"lower case text.\";",
+            "        last = \"Oneword.\";",
+            "        last = \"No full stop\";",
+            "        last = \"The {0} placeholder.\";",
+            "        Log(\"An argument text.\");",
+            "        if (flag)",
+            "        {",
+            "            throw new InvalidOperationException(",
+            "                flag ? \"Another type (one).\" : \"Another type (two).\");",
+            "        }",
+            "",
+            "        throw new DecisionException(flag ? \"A fixed type (one).\" : \"A fixed type (two).\");",
+            "    }",
+            "}");
+
+        Assert.Equal(
+            [
+                "The sample is not valid.", "An assigned text.", "A returned text.", "The first branch.",
+                "The second branch.", "The fallback text.", "A \"quoted\" text.", "A fixed type (one).",
+                "A fixed type (two).",
+            ],
+            FixedSentences(source));
     }
 
     // AC-3: no Razor file has English text in element content or in title, aria-label, placeholder or Text outside
@@ -197,6 +276,106 @@ public sealed partial class LocalisationTests
         Assert.Null(german.Fixed(null));
         Assert.Equal(VerdictApp.NameBlank, Texts.English.Fixed(VerdictApp.NameBlank));
         Assert.Equal(VerdictApp.NameBlank, new Texts(CultureInfo.GetCultureInfo("fr-FR")).Fixed(VerdictApp.NameBlank));
+    }
+
+    /// <summary>Job 758: the whole-sentence string literals of a C# source (upper-case first letter, a space, a final
+    /// ".", no "{") that are the value of a const or stand alone after <c>return</c>, <c>=</c>, <c>?</c>, <c>:</c>
+    /// or <c>??</c>, in source order. Comments, parts of a <c>+</c> concatenation, comparisons and the arguments of
+    /// an exception type outside <see cref="FixedTypes"/> do not count.</summary>
+    internal static List<string> FixedSentences(string source)
+    {
+        string code = OtherExceptionPattern().Replace(WithoutComments(source), match =>
+            FixedTypes.Contains(match.Groups[1].Value) ? match.Value : " ");
+        List<string> found = [];
+        foreach (Match match in SentencePattern().Matches(code))
+        {
+            string text = Regex.Unescape(match.Groups[1].Value);
+            if (match.Groups[2].Value != "+" && text.Length > 0 && char.IsUpper(text[0]) && text.Contains(' ')
+                && text.EndsWith('.') && !text.Contains('{'))
+            {
+                found.Add(text);
+            }
+        }
+
+        return found;
+    }
+
+    // The source without its // and /* */ comments; string and char literals stay as they are.
+    private static string WithoutComments(string source)
+    {
+        StringBuilder kept = new();
+        int at = 0;
+        while (at < source.Length)
+        {
+            int end = at + 1;
+            bool comment = false;
+            if (source.AsSpan(at).StartsWith("//", StringComparison.Ordinal))
+            {
+                end = source.IndexOf('\n', at);
+                comment = true;
+            }
+            else if (source.AsSpan(at).StartsWith("/*", StringComparison.Ordinal))
+            {
+                end = source.IndexOf("*/", at + 2, StringComparison.Ordinal);
+                end = end < 0 ? end : end + 2;
+                comment = true;
+            }
+            else if (source.AsSpan(at).StartsWith("\"\"\"", StringComparison.Ordinal))
+            {
+                end = source.IndexOf("\"\"\"", at + 3, StringComparison.Ordinal);
+                end = end < 0 ? end : end + 3;
+            }
+            else if (source[at] == '"' && at > 0 && source[at - 1] == '@')
+            {
+                end = VerbatimEnd(source, at);
+            }
+            else if (source[at] is '"' or '\'')
+            {
+                end = LiteralEnd(source, at);
+            }
+
+            end = end < 0 || end > source.Length ? source.Length : end;
+            kept.Append(comment ? " " : source[at..end]);
+            at = end;
+        }
+
+        return kept.ToString();
+    }
+
+    // Past the closing quote of the string or char literal opening at start.
+    private static int LiteralEnd(string source, int start)
+    {
+        int at = start + 1;
+        while (at < source.Length && source[at] != source[start] && source[at] != '\n')
+        {
+            at += source[at] == '\\' ? 2 : 1;
+        }
+
+        return at + 1;
+    }
+
+    // Past the closing quote of the verbatim string opening at start ("" is a quote inside it).
+    private static int VerbatimEnd(string source, int start)
+    {
+        int at = start + 1;
+        while (at < source.Length)
+        {
+            if (source[at] == '"')
+            {
+                if (at + 1 < source.Length && source[at + 1] == '"')
+                {
+                    at++;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            at++;
+        }
+
+        return at + 1;
     }
 
     /// <summary>The English left in a Razor source after its comments, its <c>@code</c> block, its @ expressions and
@@ -408,7 +587,7 @@ public sealed partial class LocalisationTests
         return text.Length;
     }
 
-    private static Dictionary<string, string> Resx(string name)
+    internal static Dictionary<string, string> Resx(string name)
     {
         XDocument document = XDocument.Load(Path.Combine(RepoRoot(), "src", "Verdict.Desktop", "Resources", name));
         return document.Root!.Elements("data").ToDictionary(
@@ -466,4 +645,16 @@ public sealed partial class LocalisationTests
 
     [GeneratedRegex(@"\{\d+\}", RegexOptions.CultureInvariant)]
     private static partial Regex PlaceholderPattern();
+
+    // A literal after return, =, ?, : or ?? (not ==, != or a lambda's =>); group 2 is the first character after it.
+    [GeneratedRegex(
+        @"(?:\breturn|\?\?|(?<![=!<>])=(?![=>])|[?:])\s*""((?:[^""\\\n]|\\.)*)""(?=\s*(\S))",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex SentencePattern();
+
+    // new SomeException( ... ) with its balanced argument list.
+    [GeneratedRegex(
+        @"\bnew\s+(\w+Exception)\s*\((?>[^()""]+|""(?:[^""\\\n]|\\.)*""|\((?<depth>)|\)(?<-depth>))*(?(depth)(?!))\)",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex OtherExceptionPattern();
 }
