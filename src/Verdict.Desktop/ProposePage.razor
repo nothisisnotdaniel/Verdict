@@ -204,18 +204,19 @@
                                 <span class="recommended badge-recommended">@Texts.Get("Recommended")</span>
                             }
                         </div>
-                        @foreach (string pro in Lines(option.Pros))
+                        @if (Joined(option.Pros) is { Length: > 0 } pros)
                         {
-                            <div class="preview-pro preview-pro-con">+ @SafeText.OneLine(pro)</div>
+                            <div class="preview-pro preview-pro-con wrap-text">+ @pros</div>
                         }
-                        @foreach (string con in Lines(option.Cons))
+                        @if (Joined(option.Cons) is { Length: > 0 } cons)
                         {
-                            <div class="preview-con preview-pro-con">− @SafeText.OneLine(con)</div>
+                            <div class="preview-con preview-pro-con wrap-text">− @cons</div>
                         }
                     </div>
                 }
             </div>
         </div>
+        <p class="helper-note preview-note">@Texts.Get("DeciderPreviewNote")</p>
     </aside>
 </div>
 
@@ -310,6 +311,13 @@
     private static IEnumerable<string> Lines(string text)
     {
         return text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0);
+    }
+
+    /// <summary>The preview's one line of pros or cons: each entry cleaned by <see cref="SafeText.OneLine"/>, then
+    /// joined with ", "; empty without an entry.</summary>
+    private static string Joined(string text)
+    {
+        return string.Join(", ", Lines(text).Select(line => SafeText.OneLine(line)));
     }
 
     private bool PreviewRecommended(OptionDraft option)

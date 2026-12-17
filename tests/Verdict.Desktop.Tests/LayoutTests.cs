@@ -395,8 +395,7 @@ public sealed class LayoutTests : IDisposable
         IReadOnlyList<IElement> options = cut.FindAll(".preview-option");
         Assert.Equal(2, options.Count);
         Assert.Equal("Redis", options[0].QuerySelector(".preview-title")!.TextContent);
-        Assert.Equal(
-            ["+ fast", "+ known"], options[0].QuerySelectorAll(".preview-pro").Select(line => line.TextContent));
+        Assert.Equal(["+ fast, known"], options[0].QuerySelectorAll(".preview-pro").Select(line => line.TextContent));
         Assert.Equal(["− memory"], options[0].QuerySelectorAll(".preview-con").Select(line => line.TextContent));
         Assert.Equal("Recommended", options[0].QuerySelector(".recommended")!.TextContent);
         Assert.Null(options[1].QuerySelector(".recommended"));
@@ -405,6 +404,95 @@ public sealed class LayoutTests : IDisposable
         Assert.Equal(SafeText.Clean("\u202E<b>Which</b>"), cut.Find(".preview-question").TextContent);
         Assert.Empty(cut.FindAll("aside b"));
         Assert.DoesNotContain('\u202E', cut.Find("aside.decider-preview").OuterHtml);
+    }
+
+    // Job 760, AC-1 and AC-2: the pros are one line and the cons are one line, the pro line first.
+    [Fact]
+    public void Propose_Preview_JoinsProsAndConsOnOneLineEach()
+    {
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
+
+        cut.FindAll("textarea.option-pros")[0].Input("fast\nknown");
+        cut.FindAll("textarea.option-cons")[0].Input("memory\ncost");
+
+        IElement item = cut.FindAll(".preview-option-item")[0];
+        IElement pro = Assert.Single(item.QuerySelectorAll(".preview-pro"));
+        IElement con = Assert.Single(item.QuerySelectorAll(".preview-con"));
+        Assert.Equal("+ fast, known", pro.TextContent);
+        Assert.Equal("\u2212 memory, cost", con.TextContent);
+        Assert.Equal(
+            ["preview-pro", "preview-con"],
+            item.QuerySelectorAll(".preview-pro-con").Select(line => line.ClassList[0]));
+        // AC-8: both carry the existing wrap-text class, so a long line wraps.
+        Assert.Contains("wrap-text", pro.ClassList);
+        Assert.Contains("wrap-text", con.ClassList);
+    }
+
+    // Job 760, AC-3: blank lines are left out, entries are trimmed, and a kind without an entry has no line.
+    [Fact]
+    public void Propose_Preview_SkipsBlankLinesAndEmptyKinds()
+    {
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
+
+        cut.FindAll("textarea.option-pros")[0].Input("fast\n\n  known  ");
+        cut.FindAll("textarea.option-cons")[0].Input("  \n\t\n");
+        cut.FindAll("textarea.option-cons")[1].Input("\n  cost \n ");
+
+        IReadOnlyList<IElement> items = cut.FindAll(".preview-option-item");
+        Assert.Equal("+ fast, known", Assert.Single(items[0].QuerySelectorAll(".preview-pro")).TextContent);
+        Assert.Empty(items[0].QuerySelectorAll(".preview-con"));
+        Assert.Empty(items[1].QuerySelectorAll(".preview-pro"));
+        Assert.Equal("\u2212 cost", Assert.Single(items[1].QuerySelectorAll(".preview-con")).TextContent);
+    }
+
+    // Job 760, AC-4: each entry passes SafeText.OneLine; markup shows as literal text.
+    [Fact]
+    public void Propose_Preview_CleansEachProAndCon()
+    {
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
+
+        cut.FindAll("textarea.option-pros")[0].Input("\u202Efast\n<b>x</b>");
+        cut.FindAll("textarea.option-cons")[0].Input("slow\u202E");
+
+        IElement item = cut.FindAll(".preview-option-item")[0];
+        Assert.Equal(
+            "+ " + SafeText.Placeholder + "fast, <b>x</b>", item.QuerySelector(".preview-pro")!.TextContent);
+        Assert.Equal("\u2212 slow" + SafeText.Placeholder, item.QuerySelector(".preview-con")!.TextContent);
+        Assert.Empty(cut.FindAll("aside b"));
+        Assert.DoesNotContain('\u202E', cut.Find("aside.decider-preview").OuterHtml);
+    }
+
+    // Job 760, AC-6: the aside ends with one helper note after the preview surface, also for an empty draft.
+    [Fact]
+    public void Propose_Preview_HasTheHelperNoteAfterTheSurface()
+    {
+        const string Note =
+            "Deciders get this request end-to-end encrypted and can comment before recording a verdict.";
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
+
+        AssertNote(cut, Note);
+
+        cut.Find("input.question").Input("Which cache?");
+        cut.FindAll("textarea.option-pros")[0].Input("fast");
+
+        AssertNote(cut, Note);
+    }
+
+    // Job 760, AC-8: app.css sizes the note with one declaration and leaves the pro and con rule as it was.
+    [Fact]
+    public void AppCss_PreviewNote_IsElevenPixels()
+    {
+        string css = File.ReadAllText(
+            Path.Combine(LocalisationTests.RepoRoot(), "src", "Verdict.Desktop", "wwwroot", "app.css"))
+            .ReplaceLineEndings("\n");
+
+        Assert.Contains("\n.preview-note {\n  font-size: 11px;\n}\n", css, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(css, @"\.preview-note\b"));
+        Assert.Contains(
+            "\n.preview-pro-con {\n  font-size: 11px;\n  color: var(--text-secondary);\n  line-height: 1.35;\n}\n",
+            css,
+            StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(css, @"\.preview-pro-con\b"));
     }
 
     // AC-10: a refusal from Send itself (too large) shows with role=alert and keeps the form.
@@ -628,6 +716,17 @@ public sealed class LayoutTests : IDisposable
         string shown = string.Concat(cut.Nodes.Select(node => node.TextContent));
         Assert.False(string.IsNullOrWhiteSpace(shown));
         Assert.DoesNotMatch(new Regex(@"\b(ask|asks|asked|asker)\b", RegexOptions.IgnoreCase), shown);
+    }
+
+    private static void AssertNote(IRenderedComponent<ProposePage> cut, string text)
+    {
+        IElement aside = cut.Find("aside.decider-preview");
+        IElement note = Assert.Single(aside.QuerySelectorAll("p.helper-note.preview-note"));
+        Assert.Equal(text, note.TextContent);
+        Assert.Contains("decider-preview", note.ParentElement!.ClassList);
+        Assert.Contains("preview-surface", note.PreviousElementSibling!.ClassList);
+        Assert.Null(note.NextElementSibling);
+        Assert.Single(cut.FindAll(".preview-note"));
     }
 
     private static IElement Person(IRenderedComponent<ProposePage> cut, string id)

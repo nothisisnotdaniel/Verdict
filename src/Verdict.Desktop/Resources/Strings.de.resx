@@ -543,6 +543,9 @@
   <data name="DeciderPreview" xml:space="preserve">
     <value>Vorschau für Entscheider</value>
   </data>
+  <data name="DeciderPreviewNote" xml:space="preserve">
+    <value>Entscheider erhalten diese Anfrage Ende-zu-Ende-verschlüsselt und können kommentieren, bevor sie ihr Votum abgeben.</value>
+  </data>
   <data name="SupersedesItem" xml:space="preserve">
     <value>{0} (Runde {1}: {2})</value>
   </data>
