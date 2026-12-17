@@ -264,8 +264,22 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   decided time, and "Decided by <names>": on the asker the deciders whose current verdict names the decided option
   (with the verified mark), or the asker's own name when it decided as asker, each such verdict's reason quoted
   below; on a participant "Decided by the proposer" when the asker decided after escalation, else no "by" part and no
-  reasons. The asker's Reopen (optional new deadline, local time; a refusal shows next to it, `role="alert"`) sits
-  in the banner; others never see it. Earlier rounds show as "Round N: <option title>, <date>". Options are cards:
+  reasons. The asker's Reopen (optional new deadline, local time) sits in the banner; others never see it. The "New
+  deadline" field is on one row with the Reopen button (`.reopen-row`: the label text, the field, then the button at
+  the right; job 761). The label text is in `span.reopen-label-text`, which takes two short lines (2 x 14 px, at
+  most 136 px wide), and the field is 150 px wide, so the row is as tall as its 32 px button and about 390 px wide
+  (about 435 px in German). A banner without a reason is as tall as the mockup's (78.6 px); with a reason it is
+  taller, because each reason starts with its author on a line of its own and the quote has less room beside the
+  field. Limits of job 761: with the mockup's reason the banner is still 143 px tall against the mockup's 105 px,
+  as it was before the job, so the mockup's height holds only without a reason. These figures, and that
+  `text-wrap: balance` gives the label text two lines within 136 px, were measured only in WKWebView (macOS) at
+  the default 1100 px window; Windows (WebView2) and Linux (WebKitGTK) are not measured. The row does not wrap and
+  does not shrink, and only the banner's left column gives way in a narrower window: its text still wraps, but
+  with the mockup's reason the banner is about 198 px tall at a 900 px window and 350 px at 800 px (162 px there
+  before the job), and the left column has no width left below about 720 px (about 760 px in German; about 540 px
+  before the job). There is no narrow-window layout yet.
+  A refusal shows under that row (`role="alert"`). Earlier rounds show as "Round N: <option title>, <date>".
+  Options are cards:
   title, then one list (`ProConList`) with each pro as "+" and each con as "−" (the marker has `aria-label`
   "Pro"/"Con"), "Recommended" on the recommended one. On a Decided request the decided option's card has the class
   `option-card-chosen` and a "Chosen" pill (`RequestView.DecidedId`). A request keeps the nav button it was
@@ -504,8 +518,10 @@ What the app's screens show differently from the mockup's (behaviour and texts s
 - Request, open: "0 of 1 deciders answered" (always the plural); a consulted person's comment count shows only to
   the asker; the comment box says "Add a comment" and stays inside its card.
 - Request, decided: the asker's view (only the asker sees Reopen and the reasons), so the sidebar shows Alice and
-  Sent is current; Reopen has its "New deadline" field; each reason names its author; a decider's chip says
-  "Answered"; no "Published as ADR" line.
+  Sent is current; the "New deadline" field is on one row with the Reopen button, left of it, with its label text
+  on two lines, so a banner without a reason keeps the mockup's height; each reason names its author on a line of
+  its own, so with a reason the banner is taller than the mockup's; a decider's chip says "Answered"; no "Published
+  as ADR" line.
 - Sent: the card's head also shows the rule and "N of M deciders answered".
 - Propose: the helper note under the preview says "Deciders get this request end-to-end encrypted and can comment
   before recording a verdict." instead of the mockup's "Deciders see encrypted options ...", because deciders see
