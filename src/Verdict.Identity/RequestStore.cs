@@ -211,27 +211,45 @@ public sealed class RequestStore
 
     /// <summary>Copies the file as it is to <see cref="CopyFileName"/> of <paramref name="version"/>, unless that copy
     /// exists already (it is never overwritten) or the file is gone. Throws <see cref="RequestCopyException"/> when
-    /// the copy cannot be made.</summary>
+    /// the copy cannot be looked for or written; a failure to read <c>requests.json</c> itself keeps its own
+    /// exception, so the copy is not named as the cause.</summary>
     private void KeepCopy(int version)
     {
+        string name = CopyFileName(version);
+        bool kept;
         try
         {
-            string name = CopyFileName(version);
-            if (OwnerOnlyFile.Exists(Path.Combine(folder, name)))
-            {
-                return;
-            }
-
-            byte[]? current = file.ReadOrNull();
-            if (current is not null)
-            {
-                new JsonFile(folder, name, "The request file copy", MaxFileBytes, owner, platform).Write(current);
-            }
+            kept = OwnerOnlyFile.Exists(Path.Combine(folder, name));
         }
-        catch (Exception error) when (error is IdentityException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (IsCopyError(error))
         {
             throw new RequestCopyException();
         }
+
+        if (kept)
+        {
+            return;
+        }
+
+        byte[]? current = file.ReadOrNull();
+        if (current is null)
+        {
+            return;
+        }
+
+        try
+        {
+            new JsonFile(folder, name, "The request file copy", MaxFileBytes, owner, platform).Write(current);
+        }
+        catch (Exception error) when (IsCopyError(error))
+        {
+            throw new RequestCopyException();
+        }
+    }
+
+    private static bool IsCopyError(Exception error)
+    {
+        return error is IdentityException or IOException or UnauthorizedAccessException;
     }
 
     private static StoredRequest Read(JsonElement element, string error, int version)

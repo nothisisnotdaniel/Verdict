@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Bunit;
 using Verdict.Core;
+using Verdict.Core.Identity;
 using Verdict.Core.Relay;
 using Verdict.Core.Tests.Identity;
 using Verdict.Identity;
@@ -121,6 +122,28 @@ public sealed class RequestCopyFailureTests : IDisposable
         Assert.Empty(alice.Find(key)!.Comments);
         Assert.Equal(before, File.ReadAllBytes(RequestsPath));
         Assert.False(File.Exists(CopyPath));
+    }
+
+    // PR #54 nit 1: with a copy due, a requests.json that cannot be read (here: empty, which the store refuses on
+    // every OS) keeps its own error: the store throws IdentityException, not RequestCopyException, the action
+    // returns SaveFailed, not CopyFailed, and neither the copy nor the file is written.
+    [Fact]
+    public async Task Comment_MainFileRefusedWithCopyDue_ReturnsSaveFailed()
+    {
+        string key = await AskAsync();
+        MakeOlder();
+        alice = Restart();
+        RequestStore store = new(Folder);
+        IReadOnlyList<StoredRequest> loaded = store.Load();
+        File.WriteAllBytes(RequestsPath, []);
+
+        IdentityException error = Assert.Throws<IdentityException>(() => store.Save(loaded));
+        Assert.NotEqual(VerdictApp.CopyFailed, error.Message);
+        Assert.Equal(VerdictApp.SaveFailed, alice.Comment(key, "One more thing."));
+
+        Assert.Empty(alice.Find(key)!.Comments);
+        Assert.False(File.Exists(CopyPath));
+        Assert.Empty(File.ReadAllBytes(RequestsPath));
     }
 
     // AC-5: a received comment whose save hits the blocked copy is not taken: it stays on the relay, is not
