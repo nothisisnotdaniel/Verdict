@@ -58,15 +58,15 @@ internal sealed class CommentView
 /// <summary>Where the request message to one participant stands.</summary>
 internal enum DeliveryState
 {
-    /// <summary>The asker itself: nothing to deliver.</summary>
+    /// <summary>The proposer itself: nothing to deliver.</summary>
     None,
     NotYetDelivered,
     Delivered,
     Failed,
 }
 
-/// <summary>One participant of a shown request: name (peer text), role, delivery of the request (asker only),
-/// comment count and, for a decider, the answer: for the asker "Waiting" or the option title of the current
+/// <summary>One participant of a shown request: name (peer text), role, delivery of the request (proposer only),
+/// comment count and, for a decider, the answer: for the proposer "Waiting" or the option title of the current
 /// verdict; for a participant only "Answered" or "Waiting".</summary>
 internal sealed class ParticipantView
 {
@@ -86,19 +86,19 @@ internal sealed class ParticipantView
 
     public required int CommentCount { get; init; }
 
-    /// <summary>For a decider: "Waiting", "Answered" (participant view) or the chosen option's title (asker view,
+    /// <summary>For a decider: "Waiting", "Answered" (participant view) or the chosen option's title (proposer view,
     /// peer text); null for a consulted person.</summary>
     public required string? Answer { get; init; }
 
-    /// <summary>True for a decider whose verdict the asker holds (asker view) or whom the asker's latest update
-    /// lists as answered (participant view); false for a consulted person.</summary>
+    /// <summary>True for a decider whose verdict the proposer holds (proposer view) or whom the proposer's latest
+    /// update lists as answered (participant view); false for a consulted person.</summary>
     public required bool HasAnswered { get; init; }
 }
 
 /// <summary>A request as the pages show it.</summary>
 internal sealed class RequestView
 {
-    /// <summary>Unique per instance: the asker's id and the request id.</summary>
+    /// <summary>Unique per instance: the proposer's id and the request id.</summary>
     public required string Key { get; init; }
 
     public required string Id { get; init; }
@@ -107,7 +107,7 @@ internal sealed class RequestView
 
     public required string AskerName { get; init; }
 
-    /// <summary>True when the asker is a peer marked Verified (never this instance).</summary>
+    /// <summary>True when the proposer is a peer marked Verified (never this instance).</summary>
     public required bool AskerVerified { get; init; }
 
     public required RequestStatus Status { get; init; }
@@ -151,19 +151,19 @@ internal sealed class RequestView
     /// <summary>The id of the option this instance chose, or null.</summary>
     public required string? OwnVerdictId { get; init; }
 
-    /// <summary>True when this instance sent its verdict, the asker's latest update does not list it as answered
-    /// and the rule allows a verdict now: it may send the same verdict again (for example after the asker dropped
+    /// <summary>True when this instance sent its verdict, the proposer's latest update does not list it as answered
+    /// and the rule allows a verdict now: it may send the same verdict again (for example after the proposer dropped
     /// it because its clock had not yet passed the deadline).</summary>
     public required bool CanResend { get; init; }
 
-    /// <summary>True when the asker escalated the open request at its deadline.</summary>
+    /// <summary>True when the proposer escalated the open request at its deadline.</summary>
     public required bool Escalated { get; init; }
 
     /// <summary>True when this instance is a decider of the open request with no verdict sent and a reminder is due:
-    /// the asker's reminder came (participant), or the reminder time has come (the asker as decider).</summary>
+    /// the proposer's reminder came (participant), or the reminder time has come (the proposer as decider).</summary>
     public required bool ReminderDue { get; init; }
 
-    /// <summary>True when this instance proposed the request, it is open and escalated: the asker decides.</summary>
+    /// <summary>True when this instance proposed the request, it is open and escalated: the proposer decides.</summary>
     public required bool CanDecideAsAsker { get; init; }
 
     /// <summary>The Context note the request was pushed from (untrusted text), or null.</summary>
@@ -178,22 +178,22 @@ internal sealed class RequestView
     /// <summary>The decided rounds before the current one, oldest first.</summary>
     public required IReadOnlyList<PastRoundView> PastRounds { get; init; }
 
-    /// <summary>True when this instance proposed the request and it is decided: the asker may reopen it.</summary>
+    /// <summary>True when this instance proposed the request and it is decided: the proposer may reopen it.</summary>
     public required bool CanReopen { get; init; }
 
     /// <summary>When the request was decided, or null while it is not.</summary>
     public required DateTimeOffset? DecidedAt { get; init; }
 
-    /// <summary>True when the asker decided it after escalation.</summary>
+    /// <summary>True when the proposer decided it after escalation.</summary>
     public required bool DecidedByAsker { get; init; }
 
-    /// <summary>Who decided, where this instance holds the verdicts (the asker): the deciders whose current verdict
-    /// names the decided option, or the asker when it decided as asker. Empty for a participant (the update does
+    /// <summary>Who decided, where this instance holds the verdicts (the proposer): the deciders whose current verdict
+    /// names the decided option, or the proposer when it decided as proposer. Empty for a participant (the update does
     /// not carry the verdicts) and while the request is not decided.</summary>
     public required IReadOnlyList<DecidedByView> DecidedBy { get; init; }
 }
 
-/// <summary>One person who decided a request, as the asker sees it. Name and reason are peer text.</summary>
+/// <summary>One person who decided a request, as the proposer sees it. Name and reason are peer text.</summary>
 internal sealed class DecidedByView
 {
     public required string Name { get; init; }
@@ -201,7 +201,7 @@ internal sealed class DecidedByView
     /// <summary>True when the person is a peer marked Verified (never this instance).</summary>
     public required bool Verified { get; init; }
 
-    /// <summary>The reason given with the verdict, or null (none given, or the asker decided).</summary>
+    /// <summary>The reason given with the verdict, or null (none given, or the proposer decided).</summary>
     public required string? Reason { get; init; }
 }
 

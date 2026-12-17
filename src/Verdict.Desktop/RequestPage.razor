@@ -1,8 +1,8 @@
-@* One request: question with its status pill, asker, rule and context; the Decided banner (time, who decided,
-   their reasons for the asker, the asker's Reopen); the options as cards, chosen by clicking a card (a native radio
-   per card in one radiogroup) by a decider or, after an escalated deadline, by the asker; the participant chips,
-   comments, the comment box and the verdict controls, disabled with their reason while the rule does not allow a
-   verdict yet; the reminder note and past rounds (docs/desktop.md). *@
+@* One request: question with its status pill, proposer, rule and context; the Decided banner (time, who decided,
+   their reasons for the proposer, the proposer's Reopen); the options as cards, chosen by clicking a card (a native
+   radio per card in one radiogroup) by a decider or, after an escalated deadline, by the proposer; the participant
+   chips, comments, the comment box and the verdict controls, disabled with their reason while the rule does not
+   allow a verdict yet; the reminder note and past rounds (docs/desktop.md). *@
 @inherits LiveComponent
 
 @if (view is null)
@@ -286,8 +286,8 @@ else
     private RequestView? view;
     private string commentText = "";
     private string? commentMessage;
-    // One choice serves both the decider's verdict and the asker's decision after escalation: a page shows at
-    // most one of the two (the asker decides only on an escalated request, where no decider verdict is open).
+    // One choice serves both the decider's verdict and the proposer's decision after escalation: a page shows at
+    // most one of the two (the proposer decides only on an escalated request, where no decider verdict is open).
     private string choice = "";
     private string reason = "";
     private string? verdictMessage;
@@ -301,12 +301,12 @@ else
     [Parameter]
     public EventCallback OnBack { get; set; }
 
-    /// <summary>True when the option cards carry radios: a decider of the open request, or the asker of an
+    /// <summary>True when the option cards carry radios: a decider of the open request, or the proposer of an
     /// escalated one.</summary>
     private bool Selectable => view is not null
         && ((view.IsDecider && view.Status == RequestStatus.Open) || view.CanDecideAsAsker);
 
-    /// <summary>True when a radio may be chosen now: the verdict is allowed, or the asker decides.</summary>
+    /// <summary>True when a radio may be chosen now: the verdict is allowed, or the proposer decides.</summary>
     private bool CanChoose => view is not null
         && ((view.IsDecider && view.Status == RequestStatus.Open && view.VerdictBlocked is null)
             || view.CanDecideAsAsker);
