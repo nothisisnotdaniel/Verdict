@@ -56,6 +56,10 @@ public sealed class WebhookChannel : IOutputChannel
 
     /// <summary>One client per configured proxy (keyed by its URL text), created on first use and never
     /// disposed.</summary>
+    /// <remarks>The set has no upper bound: it holds one entry per distinct proxy URL that channels were ever
+    /// built for in this process. The keys come only from the user's own output config (never from a peer or a
+    /// response), and building channels again for the same config adds nothing; only a config that is changed to
+    /// name a new proxy URL and loaded again in the same process adds an entry, which then stays until exit.</remarks>
     private static readonly Dictionary<string, HttpClient> ProxyClients = new(StringComparer.Ordinal);
 
     private readonly WebhookChannelConfig config;

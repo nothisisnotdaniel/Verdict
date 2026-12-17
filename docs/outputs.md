@@ -234,6 +234,11 @@ certificate callback), which is what stops a proxy from reading or steering the 
 never acted on: a redirect from the proxy is not followed, and a 407 (`Proxy-Authenticate`) is never answered, so no
 `Proxy-Authorization` header is ever sent. The proxy URL is never logged and never part of a result or exception.
 
+The per-proxy clients are kept for the life of the process, one per distinct proxy URL that channels were ever built
+for, with no upper bound. The URLs come only from the user's own config, and building the channels again for the
+same config reuses the same clients; only a config changed to name a new proxy URL and loaded again in the same
+process adds one, and the client of a proxy no channel names any more stays until the process ends.
+
 Results (each text is fixed and names the status class only; the URL, the proxy, the response body and the secret
 never appear in a result or exception; the response body is never read):
 
