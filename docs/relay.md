@@ -52,7 +52,7 @@ spikes #3/#13 (job 679): self-hosted, by default behind Tailscale.
 | `GET /mailboxes/{key}/context` (signed) | As `GET /mailboxes/{key}`: claims and lists the channel's mailbox only |
 | `DELETE /mailboxes/{key}/context/messages/{id}` (signed) | As the other `DELETE`: an id of the key's default mailbox is `404` here and stays |
 | anything else under `/mailboxes/{key}/` | `404` |
-| `POST /invites/{id}`, body `application/octet-stream` (not signed) | Stores an invite's card (1 to 512 bytes) under `id` for 60 minutes. `201` (no body); `400` `bad request` for an id that is not canonical base64url of 16 bytes, or an empty body; `415` `unsupported media type`; `413` `too large` over 512 bytes; `507` `relay full`; `429` `client full` or `too many requests`; `409` `conflict` when the id exists (the stored card stays). See "Invites". |
+| `POST /invites/{id}`, body `application/octet-stream` (not signed) | Stores an invite's card (1 to 512 bytes) under `id` for 60 minutes. `201` (no body); `400` `bad request` for an id that is not canonical base64url of 16 bytes, or an empty body; `415` `unsupported media type`; `413` `too large` over 512 bytes; `507` `relay full`; `429` `client full`, `network full` or `too many requests`; `409` `conflict` when the id exists (the stored card stays). See "Invites". |
 | `POST /invites/{id}/take` (not signed) | `200` `application/octet-stream` with the card, and the invite is deleted in the same step; `404` `not found` for an unknown, used, expired or malformed id (all the same answer); `429` `too many requests` |
 | `GET /health` | `200` `ok` (not rate limited) |
 
@@ -82,6 +82,7 @@ a web page open on the relay host cannot fill mailboxes.
 | `UnclaimedRetentionDays` | 7 | 1..3650 | Messages of an unclaimed mailbox older than this are purged. |
 | `MaxInvites` | 1000 | 1..2147483647 | Invites the relay holds at once; expired ones do not count. |
 | `ClientMaxInvites` | 20 | 1..2147483647 | Invites one client (IPv6 by /64, IPv4 by address) may have stored at once; expired and taken ones do not count. |
+| `NetworkMaxInvites` | 100 | 1..2147483647 | Invites one network (IPv6 by /48, IPv4 by /24) may have stored at once; expired and taken ones do not count. |
 | `RequestsPerMinute` | 120 | 1..2147483647 | Requests to `/mailboxes` and `/invites` together per client (IPv6 by /64, IPv4 by address) in a fixed one-minute window. |
 | `TrustForwardedFor` | false | `true` or `false` | Count the last `X-Forwarded-For` address instead of the connection's, only for connections from loopback. |
 | `BackupFolder` | empty = off | — | Folder for daily SQLite copies. |
@@ -115,9 +116,17 @@ learns the code's check.
   characters). The checks run in this order and the first that fails gives the answer: the client's rate (`429`
   `too many requests`), the id (`400`), the Content-Type (`415`, the same no-preflight rule as mailbox posts), the
   body size (`413` over 512 bytes, declared or chunked; `400` for an empty body), `MaxInvites` unexpired invites
-  stored (`507` `relay full`), `ClientMaxInvites` unexpired invites of this client (`429` `client full`), an
-  unexpired invite under this id (`409` `conflict`; the stored card stays as it was). A refused post stores nothing.
+  stored (`507` `relay full`), `ClientMaxInvites` unexpired invites of this client (`429` `client full`),
+  `NetworkMaxInvites` unexpired invites of this client's network (`429` `network full`), an unexpired invite under
+  this id (`409` `conflict`; the stored card stays as it was). A refused post stores nothing.
   The client is counted as for messages: the HMAC of its address under the in-memory key, never the address.
+- The network is wider than the client: an IPv6 address counts by its /48 prefix, an IPv4 address (also
+  IPv4-mapped IPv6) by its /24. Only invites count by network; messages (`ClientMaxBytes`) and `RequestsPerMinute`
+  keep the client (/64 or address). Each invite row keeps a second HMAC under the same in-memory key, of the
+  network prefix, never the prefix itself, so after a restart earlier invites count for no network, as they count
+  for no client. An invite stored before this column existed (a `relay.db` of an earlier version) has no network
+  value: it stays takeable, counts toward `MaxInvites` and for no network. `network full` tells a caller only that
+  its own network is at the cap.
 - `POST /invites/{id}/take` returns the card and deletes the row in one SQLite statement, so of any number of
   parallel takes exactly one gets `200` and the rest `404`. It is a `POST`, not a `GET`, so a link scanner or a
   prefetcher cannot use up an invite. An unknown, used, expired or malformed id all get the same `404` `not found`:
@@ -135,10 +144,17 @@ learns the code's check.
   card until that backup file is deleted (`BackupsKept`); see below.
 - What the relay cannot do: hand out another card. The code holds a 128-bit check over the exact card bytes, which
   the relay never sees, so a swapped card (another key, or only another name) is refused by the invitee's app.
-- What the caps do not stop: a client is one IPv4 address or one IPv6 /64, so someone with many addresses (50
-  with the defaults; one routed IPv6 /48 has 65536 /64s) can keep `MaxInvites` invites stored and hold the relay at
-  `507` `relay full`. That blocks new invites only: messages keep working, and peers can still exchange cards by
-  hand. On a public relay, a lower `ClientMaxInvites` or a higher `MaxInvites` raises the cost.
+- What the caps do not stop: `NetworkMaxInvites` narrows the hole, it does not close it. One routed IPv6 /48
+  (65536 /64s) or one IPv4 /24 now holds at most 100 invites, so filling the relay (`MaxInvites` 1000) needs 10 or
+  more /48s or /24s. A party that has them (an IPv6 /32, a botnet, many rented hosts) can still keep `MaxInvites`
+  invites stored and hold the relay at `507` `relay full`. That blocks new invites only: messages keep working, and
+  peers can still exchange cards by hand. On a public relay, a lower `NetworkMaxInvites` or a higher `MaxInvites`
+  raises the cost. A 6to4 address (`2002::/16`) is counted like any other IPv6 address, and each of its /48s
+  carries one IPv4 address, so a party with one IPv4 /24 that reaches the relay over 6to4 gets 256 networks, not
+  one. That needs a working 6to4 path to the relay, which is rare.
+- What the network cap costs: users who share a /48 or /24 (customers of one ISP block, one VPS host, one office)
+  share its 100 stored invites, each kept for 60 minutes at most, so one of them can block the others' invites with
+  `429` `network full` until invites are taken or expire. Messages are not affected.
 - The card and the id are never logged.
 
 ## Quotas, retention and backup
@@ -216,7 +232,7 @@ learns the code's check.
 - Make the data and backup folders readable by the relay's account only (`chmod 700`; the systemd unit sets
   `StateDirectoryMode=0700` and `UMask=0077`): `relay.db` holds mailbox keys, times, sealed blobs and hashed senders,
   and for each invite not yet taken or swept its id, its card (a display name and two public keys, not sealed), its expiry
-  and the hashed sender. A backup holds the same, so a backup made while an invite waits keeps that card as long as
+  and the hashed sender and network. A backup holds the same, so a backup made while an invite waits keeps that card as long as
   the backup file exists.
 - Disk encryption at rest for the data and backup folders is recommended (FileVault, LUKS, BitLocker): blobs are
   sealed, but keys and times are visible.
