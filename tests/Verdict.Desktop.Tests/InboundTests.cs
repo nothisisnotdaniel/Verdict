@@ -335,6 +335,43 @@ public sealed class InboundTests : IDisposable
         Assert.Empty(await trio.Net.ClientFor(bobKeys).FetchAsync(CancellationToken.None));
     }
 
+    // Job 746 AC-5: a peers.json deleted while the app runs is not an empty book: Receive returns false for a
+    // message from a known peer, nothing changes and the blob stays on the relay; with the file back (its old
+    // bytes) the same message is taken.
+    [Fact]
+    public async Task PeerFileGone_KeptOnRelay()
+    {
+        string folder = trio.Net.FolderOf("Bob");
+        string file = Path.Combine(folder, PeerStore.FileName);
+        byte[] valid = File.ReadAllBytes(file);
+        Assert.Null(trio.A.Send(trio.Draft()).Error);
+        await trio.A.PollOnceAsync(CancellationToken.None);
+        string[] peersBefore = trio.B.Peers.Select(peer => peer.Id).ToArray();
+        Assert.NotEmpty(peersBefore);
+        File.Delete(file);
+
+        RelayMessage waiting = Assert.Single(await trio.Net.ClientFor(bobKeys).FetchAsync(CancellationToken.None));
+        bool taken = trio.B.Receive(waiting);
+        await trio.B.PollOnceAsync(CancellationToken.None);
+
+        Assert.False(taken);
+        Assert.Empty(trio.B.Inbox);
+        Assert.Equal(0, trio.B.RefusedCount);
+        Assert.Null(trio.B.LastRefusal);
+        Assert.Equal(peersBefore, trio.B.Peers.Select(peer => peer.Id));
+        Assert.False(File.Exists(Path.Combine(folder, RequestStore.FileName)));
+        Assert.False(File.Exists(file));
+        Assert.Single(await trio.Net.ClientFor(bobKeys).FetchAsync(CancellationToken.None));
+
+        KeyStore.CreateOwnerOnly(file, valid);
+        bool takenThen = trio.B.Receive(waiting);
+
+        Assert.True(takenThen);
+        Assert.Single(trio.B.Inbox);
+        Assert.Equal(0, trio.B.RefusedCount);
+        Assert.Equal(peersBefore, trio.B.Peers.Select(peer => peer.Id));
+    }
+
     private static ProposeDraft DraftFor(VerdictApp decider, string question)
     {
         ProposeDraft draft = new() { Question = question, Rule = DecisionRule.SingleOwner };

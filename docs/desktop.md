@@ -116,7 +116,11 @@ update still goes out; after an `Escalate` deadline they are taken on the escala
 `Receive` reads `peers.json` again when its bytes changed (`PeerStore.LoadIfChanged`, job 745): a peer that Context
 added is accepted without a restart, and one it removed is refused from then on. When the file cannot be read
 safely, `Receive` returns false: nothing changes, nothing is counted as refused and the blob stays on the relay
-for the next poll; the old book is never used in its place. A blob is taken only when:
+for the next poll; the old book is never used in its place. The same holds when `peers.json` is gone although
+the app has read or written one (job 746; "The peer file is gone."): it is not an empty book, so the waiting mail
+is not refused and deleted, and `AddPeer` and `SetPeerVerified` return `SaveFailed` and write no new file. Verdict
+takes no mail and changes no peer until the file is put back or Verdict is restarted, which starts with an empty
+book as on a first start ([identity.md](identity.md), "Two apps, one folder"). A blob is taken only when:
 
 - it opens (`Envelope.Open`: addressed to this instance, signed by a peer);
 - `request`: it names this instance as decider or consulted, and its (asker, id) is new;

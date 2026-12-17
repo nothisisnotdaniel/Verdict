@@ -194,13 +194,27 @@ three names, and the `<file>.new` earlier versions used. No other file is delete
 
 - `PeerStore.Change(own, change)` is how a running program edits the book: under the lock it reads `peers.json`
   as `Load` does, applies `change` to that book, writes it and returns it. So a peer the other app added a moment
-  ago is kept. When `change` throws, nothing is written and the exception passes through. `Save(book)` still
+  ago is kept. When `change` throws, nothing is written and the exception passes through. When the file is gone
+  although this store has seen one, `Change` throws `IdentityException` "The peer file is gone." without calling
+  `change` and writes no file (a new one would hold only the changed peer). `Save(book)` still
   replaces the whole file with the book given (the last writer wins); use it only for a book that was read under
   the caller's own control, such as in a test or a first setup.
 - `PeerStore.LoadIfChanged(own)` returns null while the bytes of `peers.json` are the ones this store last loaded
-  or wrote, and the newly loaded book otherwise (an empty one when the file is gone). It compares the bytes, never
-  size or time, so two changes within one clock tick are seen. A file that cannot be read safely throws exactly as
-  `Load` does, every time, until it is valid again; a caller must never go on with its old book then.
+  or wrote, and the newly loaded book otherwise. It compares the bytes, never size or time, so two changes within
+  one clock tick are seen. A file that cannot be read safely throws exactly as `Load` does, every time, until it
+  is valid again; a caller must never go on with its old book then. A file that is gone although this store has
+  seen one throws `IdentityException` "The peer file is gone." the same way, on every call while it is missing;
+  it is never read as an empty book.
+- **A vanished `peers.json`** (job 746). "Seen a file" means: this store's last `Load`, `LoadIfChanged`, `Save` or
+  `Change` that succeeded read or wrote a `peers.json`, whatever its number of peers. Every write moves a complete
+  file into place, so no legitimate writer makes the file vanish; a file that is gone was deleted by accident or
+  by another program, and treating it as an empty book would refuse (and so delete from the relay) every waiting
+  message and let the next `Change` write a file with one peer. There are two ways out: put the file back (with
+  the bytes last seen `LoadIfChanged` returns null again, with other valid bytes it returns that book), or restart
+  Verdict, which starts with an empty book as on a first start (`Load` on a folder without `peers.json`; the mail
+  waiting then is refused as from unknown senders). A store that has seen no file is unchanged: `LoadIfChanged`
+  returns null while there is none and `Change` creates it, and `Save(book)` writes the file also when it is gone.
+  `Change` may still create the data folder (empty, 0700) before it refuses.
 - `KeyStore.LoadOrCreate` creates missing keys under the lock and looks again once it holds it: of two programs
   that start on an empty folder at the same time, the second loads the keys the first wrote. Both return the
   identity on disk.

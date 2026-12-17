@@ -9,8 +9,10 @@ namespace Verdict.Identity;
 /// with every peer Unverified; the next save keeps it as <c>peers.v1.json</c> first. Every write holds
 /// <see cref="IdentityLock"/> and goes through a temp file with a random name; loading takes no lock. Another
 /// program (Context) may write the same file: <see cref="Change"/> applies a change to the book on disk, and
-/// <see cref="LoadIfChanged"/> tells when the file differs from what this store last loaded or saved. One store is
-/// not thread-safe; its user serialises the calls.</summary>
+/// <see cref="LoadIfChanged"/> tells when the file differs from what this store last loaded or saved. A file that
+/// is gone although this store has seen one is refused by both, as an unreadable file is: every write moves a
+/// complete file into place, so no writer makes it vanish. One store is not thread-safe; its user serialises the
+/// calls.</summary>
 public sealed class PeerStore
 {
     public const string FileName = "peers.json";
@@ -19,6 +21,8 @@ public sealed class PeerStore
     public const string Version1FileName = "peers.v1.json";
 
     private const string Invalid = "The peer file is not valid.";
+
+    private const string Gone = "The peer file is gone.";
 
     /// <summary>Far above any real peer list (a card is at most 249 characters).</summary>
     private const long MaxFileBytes = 1024 * 1024;
@@ -29,7 +33,8 @@ public sealed class PeerStore
     private readonly TimeSpan lockWait;
     private int lockBusyCount;
 
-    /// <summary>The bytes of peers.json this store last loaded or saved; null when there was no file.</summary>
+    /// <summary>The bytes of peers.json this store last loaded or saved; null when there was no file. Not null
+    /// means this store has seen a file, whatever its number of peers.</summary>
     private byte[]? seen;
 
     public PeerStore(string folder)
@@ -76,13 +81,20 @@ public sealed class PeerStore
 
     /// <summary>Null when the bytes of <c>peers.json</c> equal those this store last loaded or saved (also when
     /// there was and is no file); otherwise the book of the file as it is now, as <see cref="Load"/> returns it.
-    /// Throws as <see cref="Load"/> does for a file that is not valid or not safe; the next call reads again
-    /// then.</summary>
+    /// Throws as <see cref="Load"/> does for a file that is not valid or not safe, and
+    /// <see cref="IdentityException"/> "The peer file is gone." when this store has seen a file and there is none
+    /// now (never an empty book: the caller must not go on as if every peer were removed); the next call reads
+    /// again then.</summary>
     public PeerBook? LoadIfChanged(PublicIdentity own)
     {
         ArgumentNullException.ThrowIfNull(own);
         byte[]? bytes = ReadOrNull();
-        if (bytes is null ? seen is null : seen is not null && bytes.AsSpan().SequenceEqual(seen))
+        if (bytes is null)
+        {
+            return seen is null ? null : throw new IdentityException(Gone);
+        }
+
+        if (seen is not null && bytes.AsSpan().SequenceEqual(seen))
         {
             return null;
         }
@@ -107,14 +119,23 @@ public sealed class PeerStore
     /// <summary>Reads <c>peers.json</c> from disk, applies <paramref name="change"/> to that book, saves it and
     /// returns it, all under the lock, so a peer another program added in between is kept. When
     /// <paramref name="change"/> throws, nothing is written and its exception passes through. Throws as
-    /// <see cref="Load"/> and <see cref="Save"/> do.</summary>
+    /// <see cref="Load"/> and <see cref="Save"/> do. When this store has seen a file and there is none now, it
+    /// throws <see cref="IdentityException"/> "The peer file is gone." without calling <paramref name="change"/>
+    /// and writes no file (a new one would hold only the changed peer); a store that has seen none creates
+    /// it.</summary>
     public PeerBook Change(PublicIdentity own, Action<PeerBook> change)
     {
         ArgumentNullException.ThrowIfNull(own);
         ArgumentNullException.ThrowIfNull(change);
         OwnerOnlyFile.PrepareFolder(folder, owner, platform);
         using IdentityLock held = Lock();
-        PeerBook book = Parse(own, ReadOrNull());
+        byte[]? bytes = ReadOrNull();
+        if (bytes is null && seen is not null)
+        {
+            throw new IdentityException(Gone);
+        }
+
+        PeerBook book = Parse(own, bytes);
         change(book);
         Write(held, book);
         return book;
