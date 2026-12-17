@@ -62,6 +62,10 @@ internal sealed class VerdictAppOptions
     /// it was, is dropped (<see cref="VerdictApp.AskerShareFull"/>), so one peer cannot fill the inbound budget for
     /// every other one.</summary>
     public long InboundBytesPerAsker { get; init; } = 8L * 1024 * 1024;
+
+    /// <summary>The store of <c>peers.json</c>; null: one on <see cref="Folder"/>. Tests pass one whose wait for
+    /// the identity lock is zero.</summary>
+    public PeerStore? PeerStore { get; init; }
 }
 
 /// <summary>
@@ -184,7 +188,7 @@ internal sealed partial class VerdictApp : IDisposable
         keys = new KeyStore(options.Curve, options.Random).LoadOrCreate(options.Folder);
         own = ParticipantId.FromSigningKey(keys.SigningKey);
         settingsStore = new SettingsStore(options.Folder);
-        peerStore = new PeerStore(options.Folder);
+        peerStore = options.PeerStore ?? new PeerStore(options.Folder);
         requestStore = new RequestStore(options.Folder);
         themeStore = new ThemeStore(options.Folder, ThemeTokens.BaseColours);
         settings = settingsStore.Load();
@@ -489,34 +493,29 @@ internal sealed partial class VerdictApp : IDisposable
         return null;
     }
 
-    /// <summary>Marks the peer <paramref name="id"/> Verified or Unverified and saves peers.json: null,
-    /// <see cref="PeerUnknown"/>, or <see cref="SaveFailed"/> with the book reloaded from disk.</summary>
+    /// <summary>Marks the peer <paramref name="id"/> Verified or Unverified in the peers.json on disk
+    /// (<see cref="PeerStore.Change"/>, so a peer another program added there is kept) and takes that book: null,
+    /// <see cref="PeerUnknown"/>, or <see cref="SaveFailed"/> with book and file unchanged.</summary>
     public string? SetPeerVerified(string id, bool verified)
     {
         ArgumentNullException.ThrowIfNull(id);
-        lock (gate)
+        string? refusal = ChangePeers(current =>
         {
-            PublicIdentity? peer = book.Peers.FirstOrDefault(known => string.Equals(
+            PublicIdentity? peer = current.Peers.FirstOrDefault(known => string.Equals(
                 ParticipantId.FromSigningKey(known.SigningKey).Value, id, StringComparison.Ordinal));
             if (peer is null)
             {
-                return PeerUnknown;
+                throw new IdentityException(PeerUnknown);
             }
 
-            book.SetVerified(peer.SigningKey, verified);
-            try
-            {
-                peerStore.Save(book);
-            }
-            catch (Exception error) when (IsStoreError(error))
-            {
-                book = peerStore.Load(OwnIdentity(settings.Name));
-                return SaveFailed;
-            }
+            current.SetVerified(peer.SigningKey, verified);
+        });
+        if (refusal is null)
+        {
+            RaiseChanged();
         }
 
-        RaiseChanged();
-        return null;
+        return refusal;
     }
 
     /// <summary>Saves the update settings (docs/update.md). Refuses an interval outside 1 to 168 hours
@@ -560,37 +559,63 @@ internal sealed partial class VerdictApp : IDisposable
         return null;
     }
 
-    /// <summary>Adds the peer of a pasted card; a card <see cref="PeerCard.Parse"/> or <see cref="PeerBook.Add"/>
-    /// refuses gives that fixed message and changes nothing.</summary>
+    /// <summary>Adds the peer of a pasted card to the peers.json on disk (<see cref="PeerStore.Change"/>, so a peer
+    /// another program added there is kept) and takes that book; a card <see cref="PeerCard.Parse"/> or
+    /// <see cref="PeerBook.Add"/> refuses gives that fixed message and changes nothing. <see cref="SaveFailed"/>
+    /// (book and file unchanged) when the file could not be read or written, or the data folder stays locked by
+    /// another program.</summary>
     public string? AddPeer(string card)
     {
         ArgumentNullException.ThrowIfNull(card);
+        PublicIdentity peer;
+        try
+        {
+            peer = PeerCard.Parse(card);
+        }
+        catch (IdentityException error)
+        {
+            return error.Message;
+        }
+
+        string? refusal = ChangePeers(current => current.Add(peer));
+        if (refusal is null)
+        {
+            RaiseChanged();
+        }
+
+        return refusal;
+    }
+
+    /// <summary>Applies <paramref name="change"/> to the peer book on disk and takes the saved book. An
+    /// <see cref="IdentityException"/> thrown by <paramref name="change"/> itself is the refusal returned (its
+    /// fixed text; nothing written); any other failure is <see cref="SaveFailed"/>. Neither changes the book in
+    /// memory.</summary>
+    private string? ChangePeers(Action<PeerBook> change)
+    {
         lock (gate)
         {
-            PublicIdentity peer;
+            string? refusal = null;
             try
             {
-                peer = PeerCard.Parse(card);
-                book.Add(peer);
-            }
-            catch (IdentityException error)
-            {
-                return error.Message;
-            }
-
-            try
-            {
-                peerStore.Save(book);
+                book = peerStore.Change(OwnIdentity(settings.Name), current =>
+                {
+                    try
+                    {
+                        change(current);
+                    }
+                    catch (IdentityException error)
+                    {
+                        refusal = error.Message;
+                        throw;
+                    }
+                });
+                return null;
             }
             catch (Exception error) when (IsStoreError(error))
             {
-                book = peerStore.Load(OwnIdentity(settings.Name));
-                return SaveFailed;
+                return refusal ?? SaveFailed;
             }
         }
-
-        RaiseChanged();
-        return null;
     }
 
     /// <summary>Opens a request from the Propose form, stores it and enqueues one sealed request message per
@@ -1007,12 +1032,27 @@ internal sealed partial class VerdictApp : IDisposable
     /// (<see cref="AskerShareFull"/>) and any change that would make the request file larger than the inbound byte
     /// budget (<see cref="StoreFull"/>, nothing written). The one exception is an identical repeat of a verdict already
     /// held (same decider, current round, same option, any reason): it is dropped the same way but not counted.
-    /// False only when a change could not be saved (it stays on the relay).</summary>
+    /// False only when a change could not be saved or peers.json, which is read again when its bytes changed
+    /// (<see cref="PeerStore.LoadIfChanged"/>), could not be read (the blob stays on the relay).</summary>
     public bool Receive(RelayMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
         lock (gate)
         {
+            // Another program on this data folder (Context) may have added or removed a peer: the blob is opened
+            // against the peers.json of now. A file that cannot be read never falls back to the old book.
+            try
+            {
+                if (peerStore.LoadIfChanged(OwnIdentity(settings.Name)) is { } current)
+                {
+                    book = current;
+                }
+            }
+            catch (Exception error) when (IsStoreError(error))
+            {
+                return false;
+            }
+
             string? refusal;
             try
             {

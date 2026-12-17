@@ -11,15 +11,47 @@ internal static class MailboxEndpoints
     public const int MaxListed = 100;
     public const string Unauthorized = "unauthorized";
 
+    /// <summary>The one channel: a second mailbox per key, for Context (docs/relay.md, "Channels"). Its routes are
+    /// literal, so any other text after the key matches no route and is a 404 for every method.</summary>
+    public const string ContextChannel = "context";
+
     public static void Map(WebApplication app)
     {
         app.MapGet("/health", () => Results.Text("ok"));
         app.MapPost("/mailboxes/{key}", PostAsync);
         app.MapGet("/mailboxes/{key}", List);
         app.MapDelete("/mailboxes/{key}/messages/{id}", Delete);
+        app.MapPost("/mailboxes/{key}/" + ContextChannel, PostChannelAsync);
+        app.MapGet("/mailboxes/{key}/" + ContextChannel, ListChannel);
+        app.MapDelete("/mailboxes/{key}/" + ContextChannel + "/messages/{id}", DeleteChannel);
     }
 
-    /// <summary>Counts every mailbox request against the client's per-minute limit.</summary>
+    /// <summary>The name a channel's messages, nonces and claim are stored under: <c>&lt;key&gt;/context</c>. A key is
+    /// base64url text, which has no <c>/</c>, so this never equals a key's default mailbox or another key's
+    /// channel.</summary>
+    public static string ChannelMailbox(string key)
+    {
+        return key + "/" + ContextChannel;
+    }
+
+    /// <summary>Route matching ignores case, the channel name does not: only <c>context</c> in lower case is the
+    /// channel. True for a path whose part after the key is the name in another case (<c>Context</c>), which
+    /// <see cref="LimitAsync"/> answers with 404 for every method, like any unknown text there.</summary>
+    private static bool IsMiscasedChannel(PathString path)
+    {
+        string[] parts = (path.Value ?? "").Split('/');
+        return parts.Length > 3
+            && string.Equals(parts[3], ContextChannel, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(parts[3], ContextChannel, StringComparison.Ordinal);
+    }
+
+    private static IResult NotFound()
+    {
+        return Results.Text("not found", statusCode: StatusCodes.Status404NotFound);
+    }
+
+    /// <summary>Counts every mailbox request against the client's per-minute limit, and answers a channel name in
+    /// the wrong case with 404.</summary>
     public static async Task LimitAsync(HttpContext context, RequestDelegate next)
     {
         if (context.Request.Path.StartsWithSegments("/mailboxes", StringComparison.Ordinal))
@@ -31,13 +63,46 @@ internal static class MailboxEndpoints
                     .ExecuteAsync(context);
                 return;
             }
+
+            if (IsMiscasedChannel(context.Request.Path))
+            {
+                await NotFound().ExecuteAsync(context);
+                return;
+            }
         }
 
         await next(context);
     }
 
-    private static async Task<IResult> PostAsync(
+    private static Task<IResult> PostAsync(
         string key,
+        HttpContext context,
+        IMailboxStore store,
+        TimeProvider time,
+        ClientRateLimiter limiter,
+        ClientShare share,
+        IOptions<RelayOptions> settings)
+    {
+        return PostToAsync(key, key, context, store, time, limiter, share, settings);
+    }
+
+    private static Task<IResult> PostChannelAsync(
+        string key,
+        HttpContext context,
+        IMailboxStore store,
+        TimeProvider time,
+        ClientRateLimiter limiter,
+        ClientShare share,
+        IOptions<RelayOptions> settings)
+    {
+        return PostToAsync(key, ChannelMailbox(key), context, store, time, limiter, share, settings);
+    }
+
+    /// <param name="key">The key of the request path.</param>
+    /// <param name="mailbox">The mailbox the blob is stored in: the key, or its channel.</param>
+    private static async Task<IResult> PostToAsync(
+        string key,
+        string mailbox,
         HttpContext context,
         IMailboxStore store,
         TimeProvider time,
@@ -68,7 +133,7 @@ internal static class MailboxEndpoints
         DateTimeOffset now = time.GetUtcNow();
         DateTimeOffset notBefore = now - options.Retention;
         AddRefusal early = store.Check(
-            key,
+            mailbox,
             Math.Max(1, declared ?? 1),
             sender,
             notBefore,
@@ -100,7 +165,7 @@ internal static class MailboxEndpoints
         }
 
         StoredMessage? stored = store.TryAdd(
-            key,
+            mailbox,
             blob,
             sender,
             now,
@@ -133,20 +198,46 @@ internal static class MailboxEndpoints
         TimeProvider time,
         IOptions<RelayOptions> settings)
     {
+        return ListOf(key, key, context, store, authenticator, time, settings);
+    }
+
+    private static IResult ListChannel(
+        string key,
+        HttpContext context,
+        IMailboxStore store,
+        RequestAuthenticator authenticator,
+        TimeProvider time,
+        IOptions<RelayOptions> settings)
+    {
+        return ListOf(key, ChannelMailbox(key), context, store, authenticator, time, settings);
+    }
+
+    /// <summary>The signature is by <paramref name="key"/> over the full request path, so one signed for the other
+    /// mailbox of the key does not verify here; the nonce and the claim are kept under
+    /// <paramref name="mailbox"/>.</summary>
+    private static IResult ListOf(
+        string key,
+        string mailbox,
+        HttpContext context,
+        IMailboxStore store,
+        RequestAuthenticator authenticator,
+        TimeProvider time,
+        IOptions<RelayOptions> settings)
+    {
         if (!MailboxKey.TryParse(key, out byte[] publicKey))
         {
             return Results.Text("bad request", statusCode: StatusCodes.Status400BadRequest);
         }
 
-        if (!authenticator.IsAuthorized(context.Request, key, publicKey))
+        if (!authenticator.IsAuthorized(context.Request, mailbox, publicKey))
         {
             return Results.Text(Unauthorized, statusCode: StatusCodes.Status401Unauthorized);
         }
 
         DateTimeOffset now = time.GetUtcNow();
-        store.Claim(key, now);
+        store.Claim(mailbox, now);
         DateTimeOffset notBefore = now - settings.Value.Retention;
-        List<ListedMessage> listed = store.List(key, notBefore, MaxListed)
+        List<ListedMessage> listed = store.List(mailbox, notBefore, MaxListed)
             .Select(message => new ListedMessage(message.Id, message.ReceivedAt, Convert.ToBase64String(message.Blob)))
             .ToList();
         return Results.Json(listed);
@@ -160,22 +251,46 @@ internal static class MailboxEndpoints
         RequestAuthenticator authenticator,
         TimeProvider time)
     {
+        return DeleteFrom(key, key, id, context, store, authenticator, time);
+    }
+
+    private static IResult DeleteChannel(
+        string key,
+        string id,
+        HttpContext context,
+        IMailboxStore store,
+        RequestAuthenticator authenticator,
+        TimeProvider time)
+    {
+        return DeleteFrom(key, ChannelMailbox(key), id, context, store, authenticator, time);
+    }
+
+    private static IResult DeleteFrom(
+        string key,
+        string mailbox,
+        string id,
+        HttpContext context,
+        IMailboxStore store,
+        RequestAuthenticator authenticator,
+        TimeProvider time)
+    {
         if (!MailboxKey.TryParse(key, out byte[] publicKey))
         {
             return Results.Text("bad request", statusCode: StatusCodes.Status400BadRequest);
         }
 
-        if (!authenticator.IsAuthorized(context.Request, key, publicKey))
+        if (!authenticator.IsAuthorized(context.Request, mailbox, publicKey))
         {
             return Results.Text(Unauthorized, statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        store.Claim(key, time.GetUtcNow());
+        store.Claim(mailbox, time.GetUtcNow());
 
-        // The id is not format-checked: it is only a bound SQL parameter, and an unknown one is a 404.
-        return store.Delete(key, id)
+        // The id is not format-checked: it is only a bound SQL parameter, and an unknown one is a 404; so is the id
+        // of a message in the key's other mailbox.
+        return store.Delete(mailbox, id)
             ? Results.NoContent()
-            : Results.Text("not found", statusCode: StatusCodes.Status404NotFound);
+            : NotFound();
     }
 
     /// <summary>The relay holds <c>MaxTotalBytes</c>, or the unclaimed mailboxes hold <c>UnclaimedMaxBytes</c>: 507,

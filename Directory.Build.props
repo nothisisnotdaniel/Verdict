@@ -11,5 +11,15 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- On GitHub Actions (CI=true) restore fails when a lock file doesn't match; local restores update the lock files. -->
     <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+    <!-- Strong name by public signing (docs/identity.md, "Strong name"): Verdict.snk holds only the public key (no
+         private key is kept anywhere). It gives every assembly an identity with a public key, so Context, which is
+         strong-named, can reference Verdict's libraries without CS8002, and InternalsVisibleTo names friends by
+         name and key. It is not a security boundary: .NET does not verify strong-name signatures, and anyone can
+         public-sign with this key. -->
+    <SignAssembly>true</SignAssembly>
+    <PublicSign>true</PublicSign>
+    <AssemblyOriginatorKeyFile>$(MSBuildThisFileDirectory)Verdict.snk</AssemblyOriginatorKeyFile>
+    <!-- The bytes of Verdict.snk as lower-case hex, for the Key of every InternalsVisibleTo item. -->
+    <VerdictPublicKey>0024000004800000140100000602000000240000525341310008000001000100ef41839ec9aa90660ca902f5c698916106948b0bce58423aaca42e75634a5bd3fa2907a485b55c025fb5b467a38a8514cb648369f1ae58558f01c3927d6b598d1993b97a4a162391856eab88794b0f3c8b963376d42cbe447d873afbb1e630003918c6cd73721cb5e66ff925f4dca8ebd11f4fe0374c8adb54f80476c94e12f37a32dee2471a02c8003efd7c308ca117ce9f51059bc481aab225a7e4342b22e7b54634bb69846f8015ff5bbd4d6e755f503f8815a4cc253ea13894e4f0208531dbe26a8665d215dc81acc48a83998d08597118d6494e5950bc7a46e6b824709756a5c8a3d361ca2eac1dd102ab9265273ca47739b1f3a388ed8d5007ee4e4cdf</VerdictPublicKey>
   </PropertyGroup>
 </Project>

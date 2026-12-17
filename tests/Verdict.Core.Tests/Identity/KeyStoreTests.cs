@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Verdict.Core.Identity;
 using Verdict.Identity;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Core.Tests.Identity;
 
@@ -36,7 +37,68 @@ public sealed class KeyStoreTests : IDisposable
         Assert.Equal(first.SigningKey, second.SigningKey);
         Assert.Equal(first.SealingKey, second.SealingKey);
         string[] files = Directory.GetFiles(temp.Path).Select(file => Path.GetFileName(file)).Order().ToArray();
-        Assert.Equal(new[] { "sealing.key", "signing.key" }, files);
+        Assert.Equal(new[] { "identity.lock", "sealing.key", "signing.key" }, files);
+    }
+
+    // Job 745 AC-9: eight stores that create the keys of one empty folder at the same time all return the same
+    // identity, the one on disk, and leave no temp file.
+    [Fact]
+    public async Task StoresThatCreateTheKeysAtTheSameTimeAllReturnTheIdentityOnDisk()
+    {
+        const int Starters = 8;
+        string folder = Path.Combine(temp.Path, "shared");
+        InstanceKeys?[] results = new InstanceKeys?[Starters];
+        Exception?[] errors = new Exception?[Starters];
+        using Barrier start = new(Starters);
+        Thread[] threads = new Thread[Starters];
+        for (int i = 0; i < Starters; i++)
+        {
+            int index = i;
+            threads[i] = new Thread(() =>
+            {
+                try
+                {
+                    KeyStore store = new(Instances.Curve, new FixedRandomSource((byte)(index + 1)));
+                    start.SignalAndWait(Waits.BackgroundWorkLimit);
+                    results[index] = store.LoadOrCreate(folder);
+                }
+                catch (Exception error)
+                {
+                    errors[index] = error;
+                }
+            });
+            threads[i].Start();
+        }
+
+        await Waits.Within(
+            () =>
+            {
+                foreach (Thread thread in threads)
+                {
+                    thread.Join();
+                }
+
+                return Task.FromResult(true);
+            },
+            "the eight starters");
+
+        Assert.All(errors, Assert.Null);
+        byte[] signing = File.ReadAllBytes(Path.Combine(folder, "signing.key"));
+        byte[] sealing = File.ReadAllBytes(Path.Combine(folder, "sealing.key"));
+        byte[] signingKey = Instances.Curve.SigningPublicKey(signing);
+        byte[] sealingKey = Instances.Curve.SealingPublicKey(sealing);
+        foreach (InstanceKeys? keys in results)
+        {
+            Assert.NotNull(keys);
+            Assert.Equal(signingKey, keys.SigningKey);
+            Assert.Equal(sealingKey, keys.SealingKey);
+        }
+
+        string[] files = Directory.GetFileSystemEntries(folder)
+            .Select(file => Path.GetFileName(file))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(new[] { "identity.lock", "sealing.key", "signing.key" }, files);
     }
 
     [Fact]

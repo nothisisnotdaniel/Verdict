@@ -16,8 +16,8 @@
   <!-- The tests pass another owner uid to the stores' internal constructors (an owner they cannot chown to); the
        desktop tests do so for the theme store. -->
   <ItemGroup>
-    <InternalsVisibleTo Include="Verdict.Core.Tests" />
-    <InternalsVisibleTo Include="Verdict.Desktop.Tests" />
+    <InternalsVisibleTo Include="Verdict.Core.Tests" Key="$(VerdictPublicKey)" />
+    <InternalsVisibleTo Include="Verdict.Desktop.Tests" Key="$(VerdictPublicKey)" />
   </ItemGroup>
 
   <ItemGroup>

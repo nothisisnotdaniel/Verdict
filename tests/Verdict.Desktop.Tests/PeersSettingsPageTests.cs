@@ -1,6 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using Verdict.Core.Identity;
+using Verdict.Core.Tests.Identity;
 using Verdict.Identity;
 
 namespace Verdict.Desktop.Tests;
@@ -213,28 +214,110 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.False(Assert.Single(alice.Peers).Verified);
     }
 
-    // Job 720 AC-8: a failed save gives the fixed text and the book is reloaded from disk with the old flag. The
-    // save is made to fail by a folder at peers.json.new (as PeerBookTests makes peers.json a folder).
+    // Job 720 AC-8, job 745 AC-15: a failed save gives the fixed text and the old flag stays, in the book and in
+    // the file. The save is made to fail by another holder of the identity lock (as Context writing at that
+    // moment) and a store that does not wait for it.
     [Fact]
     public void Peers_SaveFails_FixedMessageOldFlagKept()
     {
-        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp alice = net.Open("Alice", 1, peerStore: net.ImpatientPeers("Alice"));
         VerdictApp bob = net.Open("Bob", 2);
         Assert.Null(alice.AddPeer(bob.OwnCard!));
         Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
         string file = Path.Combine(net.FolderOf("Alice"), PeerStore.FileName);
         byte[] before = File.ReadAllBytes(file);
-        Directory.CreateDirectory(file + ".new");
         IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
 
-        Row(cut, bob.OwnId).QuerySelector("button.unverify")!.Click();
+        using (net.HoldLock("Alice"))
+        {
+            Row(cut, bob.OwnId).QuerySelector("button.unverify")!.Click();
 
-        cut.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.SaveFailed, cut.Find(".verify-error").TextContent), Wait.Limit);
+            cut.WaitForAssertion(
+                () => Assert.Equal(VerdictApp.SaveFailed, cut.Find(".verify-error").TextContent), Wait.Limit);
+        }
+
         Assert.Equal("The change could not be saved.", VerdictApp.SaveFailed);
         Assert.True(Assert.Single(alice.Peers).Verified);
         Assert.Equal("Verified", Row(cut, bob.OwnId).QuerySelector(".verification")!.TextContent);
         Assert.Equal(before, File.ReadAllBytes(file));
+    }
+
+    // Job 745 AC-15: while another program holds the identity lock past the wait limit, AddPeer and
+    // SetPeerVerified give SaveFailed and change neither the book nor the file; afterwards both work again.
+    [Fact]
+    public void Peers_LockHeld_SaveFailedNothingChanged()
+    {
+        VerdictApp alice = net.Open("Alice", 1, peerStore: net.ImpatientPeers("Alice"));
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        string file = Path.Combine(net.FolderOf("Alice"), PeerStore.FileName);
+        byte[] before = File.ReadAllBytes(file);
+
+        using (net.HoldLock("Alice"))
+        {
+            Assert.Equal(VerdictApp.SaveFailed, alice.AddPeer(carol.OwnCard!));
+            Assert.Equal(VerdictApp.SaveFailed, alice.SetPeerVerified(bob.OwnId, true));
+
+            PeerView only = Assert.Single(alice.Peers);
+            Assert.Equal(bob.OwnId, only.Id);
+            Assert.False(only.Verified);
+            Assert.Equal(before, File.ReadAllBytes(file));
+        }
+
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        Assert.Equal(2, alice.Peers.Count);
+        Assert.True(alice.Peers.Single(peer => peer.Id == bob.OwnId).Verified);
+    }
+
+    // Job 745 AC-14 (b): AddPeer and SetPeerVerified change the peers.json of now, so a peer another program on the
+    // data folder added since the start is kept, and Peers lists it.
+    [Fact]
+    public void Peers_AddedByAnotherProgram_KeptByAddAndVerify()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        VerdictApp dave = net.Open("Dave", 4);
+        PeerStore other = new(net.FolderOf("Alice"));
+        PublicIdentity own = OwnOf("Alice");
+        PublicIdentity bobIdentity = OwnOf("Bob");
+        PublicIdentity daveIdentity = OwnOf("Dave");
+
+        other.Change(own, book =>
+        {
+            book.Add(bobIdentity);
+            book.SetVerified(bobIdentity.SigningKey, true);
+        });
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+
+        Assert.Equal(
+            new[] { bob.OwnId, carol.OwnId }.Order(StringComparer.Ordinal),
+            alice.Peers.Select(peer => peer.Id).Order(StringComparer.Ordinal));
+        Assert.True(alice.Peers.Single(peer => peer.Id == bob.OwnId).Verified);
+        Assert.Equal(2, other.Load(own).Peers.Count);
+
+        other.Change(own, book => book.Add(daveIdentity));
+        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+
+        PeerBook onDisk = other.Load(own);
+        Assert.Equal(3, onDisk.Peers.Count);
+        Assert.True(onDisk.IsVerified(bobIdentity.SigningKey));
+        Assert.False(onDisk.IsVerified(daveIdentity.SigningKey));
+        Assert.Equal(
+            new[] { bob.OwnId, carol.OwnId, dave.OwnId }.Order(StringComparer.Ordinal),
+            alice.Peers.Select(peer => peer.Id).Order(StringComparer.Ordinal));
+        Assert.True(alice.Peers.Single(peer => peer.Id == carol.OwnId).Verified);
+
+        // A peer only the other program added can be verified here as well.
+        Assert.Null(alice.SetPeerVerified(dave.OwnId, true));
+        Assert.True(other.Load(own).IsVerified(daveIdentity.SigningKey));
+    }
+
+    private PublicIdentity OwnOf(string name)
+    {
+        return new KeyStore(Instances.Curve, new FixedRandomSource(99)).LoadOrCreate(net.FolderOf(name)).Identity(name);
     }
 
     // Job 725 AC-9: a request over the per-asker cap is dropped; Settings shows the fixed reason with the count.

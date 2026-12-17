@@ -25,6 +25,21 @@ spikes #3/#13 (job 679): self-hosted, by default behind Tailscale.
     restart.
   - A proxy in front of the relay must not rewrite paths: the client signs the path of its relay URL (a relay URL
     `https://host/base/` signs `/base/mailboxes/...`, so the relay must see `/base/...` too).
+- A key has a second mailbox, its **channel** `context` (job 745): `/mailboxes/<key>/context`. It is for the
+  messages of the other app that shares the key (Context shares Verdict's data folder and identity,
+  [identity.md](identity.md)), so that neither app fetches, refuses and deletes the other's messages. The channel
+  is a mailbox of its own, stored under the mailbox string `<key>/context` (a `/` cannot occur in a key): its own
+  listing, message ids, quotas, claim and nonces. A blob posted to one is never listed in or deleted from the
+  other. It adds no trust: the same key signs, over the full request path, so a signature for
+  `/mailboxes/<key>` is refused on `/mailboxes/<key>/context` and the other way round, and a nonce used on one may
+  be used on the other.
+  - `context` is the only channel and its name is exact (lower case). Any other path under a mailbox
+    (`/mailboxes/<key>/other`, `/mailboxes/<key>/Context`, `/mailboxes/<key>/context/extra`) is `404` for every
+    method and stores nothing.
+  - The relay operator now also learns which of the two apps a message is for (the path), besides its size, the key
+    and the time.
+  - A relay from before job 745 does not know the channel and answers `404`. **Update every relay before an app
+    uses the channel.** Until then a channel post is tried again later (see "Client"), and nothing is lost.
 
 ## Endpoints
 
@@ -33,6 +48,10 @@ spikes #3/#13 (job 679): self-hosted, by default behind Tailscale.
 | `POST /mailboxes/{key}`, body `application/octet-stream` | `201` `{"id": "..."}`; `400` malformed key or empty body; `413` over 65536 bytes; `415` `unsupported media type` when the Content-Type is not `application/octet-stream` (case-insensitive, parameters ignored; a missing header is refused too); `429` `mailbox full`, `client full` (`ClientMaxBytes`) or `too many requests` (client over its rate); `507` `relay full` (`MaxTotalBytes`, or `UnclaimedMaxBytes` for an unclaimed mailbox) |
 | `GET /mailboxes/{key}` (signed) | Claims the mailbox. `200` JSON list of `{"id", "receivedAt", "blob"}` (base64), oldest first, at most 100, only unexpired; `400` malformed key; `401` |
 | `DELETE /mailboxes/{key}/messages/{id}` (signed) | Claims the mailbox (also on `404`). `204` deleted; `404` missing or in another mailbox (which stays untouched); `400`; `401` |
+| `POST /mailboxes/{key}/context` | As `POST /mailboxes/{key}`, into the channel's mailbox |
+| `GET /mailboxes/{key}/context` (signed) | As `GET /mailboxes/{key}`: claims and lists the channel's mailbox only |
+| `DELETE /mailboxes/{key}/context/messages/{id}` (signed) | As the other `DELETE`: an id of the key's default mailbox is `404` here and stays |
+| anything else under `/mailboxes/{key}/` | `404` |
 | `GET /health` | `200` `ok` (not rate limited) |
 
 Error bodies are fixed short texts. The body limit is enforced before the blob is buffered: a declared length over the
@@ -94,6 +113,11 @@ is the setting's name) and by the error line. No rule relates two settings: a `C
   overshoot a cap together. A refused post stores nothing.
 - A mailbox at 1000 messages, or one that the next blob would take over 10 MB, refuses the post with `429` and
   stores nothing. Only unexpired messages count.
+- The channel `context` of a key counts as a mailbox of its own for the per-mailbox numbers: 1000 messages and
+  10 MB each, its own claim (a signed request on the channel claims the channel only, so an unclaimed channel is
+  purged and counted in the unclaimed pool while the key's default mailbox is claimed) and its own nonces. So one
+  key can hold two full mailboxes. Everything else is shared and unchanged: the client's rate (one limit per
+  client for all paths), `ClientMaxBytes`, `MaxTotalBytes`, `UnclaimedMaxBytes`, the body limit and retention.
 - The relay as a whole holds at most `MaxTotalBytes` of blobs. A post that would take it over (counted from the
   declared `Content-Length` before the body is read, and again when storing) is refused with `507` and stores
   nothing, whatever the mailbox. Deleted and purged messages free the room; the sum is read from `relay.db` at start.
@@ -269,6 +293,13 @@ and `Microsoft.Extensions.Hosting.WindowsServices` (10.0.3, the installed runtim
   65536 bytes without a request), `FetchAsync` (signed GET; reads at most 10 MB, checks every item against the
   schema: base64url id up to 64 characters, ISO time, base64 blob of 1 to 65536 bytes, at most 100 items) and
   `DeleteAsync` (signed DELETE). Failures are `RelayException` with fixed texts.
+- A sixth constructor argument names the **channel**: `null` (and the five-argument constructor) is the default
+  mailbox, with exactly the requests of before; `RelayClient.ContextChannel` (`"context"`) posts to
+  `mailboxes/<recipient>/context`, fetches `mailboxes/<own key>/context` and deletes
+  `mailboxes/<own key>/context/messages/<id>`, each signed over that path. Any other text is an
+  `ArgumentException` ("The channel is not known."). `Channel` reads it back. One client has one channel; an app
+  that needs both mailboxes uses two clients. A channel post answered `404` (a relay that was not updated) is
+  `RelayPostOutcome.Retry`, so the outbox keeps the item and tries again with its usual waits.
 - `RelayOutbox` with `IOutboxStore` (`InMemoryOutboxStore`, and the desktop's durable `FileOutboxStore` in
   `outbox.json`, see [desktop.md](desktop.md)): items are
   `NotYetDelivered` until a post returns 201 (`Delivered`) or 400/413 (`Failed`, never retried). After a network
