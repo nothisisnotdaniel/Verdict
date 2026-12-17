@@ -65,7 +65,11 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
     (`libc.so.6` on glibc). A link at the last part fails with `ELOOP` (the link message); a FIFO opens at once
     without a writer and `fstat` names it. `fstat` gives the kind, owner and size; its `struct stat` offsets are
     per platform, and every call checks them against .NET's `File.GetUnixFileMode(handle)` on the same handle (a
-    mismatch is "could not be checked"). `geteuid` gives the expected owner.
+    mismatch is "could not be checked"). The two reads happen at two moments, so a mismatch counts only when the
+    mode did not change during the check: on a mismatch `Describe` calls `fstat` again, and when that mode differs
+    from the first one (another store or program narrowed the data folder to `0700` in between) it makes the
+    whole check again, at most 3 times in all (`NativeFile.DescribeTries`). A mismatch with an unchanged `fstat`
+    mode, or one left after the last try, is refused as before. `geteuid` gives the expected owner.
   - Supported platforms: macOS (arm64 and x64), Linux x64 and Linux arm64 (glibc or musl), and Windows. On any
     other (Linux arm32, FreeBSD, any layout `NativeFile` does not know) it throws `PlatformNotSupportedException`
     before any native call, and `OwnerOnlyFile` maps that to the fixed `IdentityException` "… could not be
