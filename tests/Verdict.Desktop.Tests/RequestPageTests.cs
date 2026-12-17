@@ -228,6 +228,31 @@ public sealed class RequestPageTests : IDisposable
         Assert.Empty(atC.FindAll(".chip-state.comments"));
     }
 
+    // Job 758, AC-7: a peer's question that equals a fixed text shows as received under German: peer text never
+    // goes through Texts.Fixed, which would give the German text.
+    [Fact]
+    public async Task PeerQuestion_EqualToAFixedText_StaysEnglishInGerman()
+    {
+        string question = "The question is blank.";
+        Assert.Null(trio.B.SetLanguage(VerdictSettings.LanguageGerman));
+        ProposeDraft draft = trio.Draft();
+        draft.Question = question;
+        draft.Options[0].Title = "The request is not known.";
+        (string? sent, string? error) = trio.A.Send(draft);
+        Assert.Null(error);
+        Assert.NotNull(sent);
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+
+        IRenderedComponent<RequestPage> cut = pages.Render<RequestPage>(
+            trio.B, p => p.Add(x => x.Key, Trio.KeyAt(trio.B)));
+
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("article.request-detail")), Wait.Limit);
+        Assert.Equal("Zurück", cut.Find("button.back").TextContent);
+        Assert.Equal(question, cut.Find("h1.question").TextContent);
+        Assert.Equal("The request is not known.", cut.FindAll(".option h2.title")[0].TextContent);
+        Assert.Equal("Die Frage ist leer.", trio.B.Texts.Fixed(question));
+    }
+
     private static IElement Row(IRenderedComponent<ProposePage> cut, string id)
     {
         return cut.FindAll("li.person").Single(row => row.GetAttribute("data-id") == id);

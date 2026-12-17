@@ -119,14 +119,25 @@ lightness, keeping Verdict's status, pro/con, verified, connection and shadow co
 ## Contrast
 
 `ThemeTokens.Pairs`, met by every built-in theme (in both modes where it follows the OS) and Dim Cream, checked by
-`ThemeTokensTests` (WCAG 2 relative luminance); the editor lists every pair below its limit as a warning
-("Warning: Low contrast (light): Text on Window 1.0:1 (needs 4.5:1).", in `role="status"`), and Save still works:
+`ThemeTokensTests` (WCAG 2 relative luminance); the editor lists every pair below its limit as a warning in the
+app's language ("Warning: Low contrast (light): Text on Window 1.0:1 (needs 4.5:1).", German "Warnung: Geringer
+Kontrast (hell): Text auf Fenster 1,0:1 (benötigt 4,5:1).", in `role="status"`), and Save still works:
 
 - 4.5:1: `--text-primary`, `--text-secondary`, `--text-muted` on `--bg-window`, `--bg-surface`,
   `--bg-surface-subtle` and `--bg-sidebar`; `--text-sidebar` on `--bg-sidebar`; `--text-badge` on `--bg-badge`;
   each pill foreground on its background; pro and con; `--error-fg` and `--verified-fg` on `--bg-surface`;
   `--text-on-accent` on `--accent-primary`; `--accent-primary` on `--bg-surface`.
 - 3:1: `--border-focus` on `--bg-surface`; `--border-strong` on `--bg-input`.
+
+A warning is built by `ThemeTokens.Warnings(theme, maps, texts)` from resource strings only (`Strings.resx`,
+`Strings.de.resx`): the sentence `ContrastWarning`, or `ContrastWarningAt` with a place (`ContrastLight`,
+`ContrastDark` for a two-mode base, `ContrastSidebar` for a Cream base), the label of each token
+(`ThemeTokens.Label(token, texts)`: `Token-<name>`, or for a status pill `TokenStatusText` / `TokenStatusPill` with
+`TokenStatus-<key>`) and the two ratios in the culture's number format (`1,0:1` in German). A German label is the
+editor's field for the token where one exists (`Text der Seitenleiste`, `Badge-Hintergrund`). The overloads without
+`Texts` give the English texts; `--accent-primary-hover` has no English label and shows as its token name in
+English, as before, and as `Akzentfarbe (Hover)` in German. The editor keeps the maps of its last preview and builds
+the warnings on every render, so both languages list the same pairs in the same order.
 
 Changes to the mockup palette (`app.css` and the Verdict table alike) so Verdict meets them:
 
@@ -186,7 +197,8 @@ frame set reads `Sidebar: <label>` (German `Seitenleiste: `) and the card set `C
 base has a prefix. A group label never repeats its group word, so the frame set reads `Sidebar: Bar background` and
 `Sidebar: Navigation text` (`Seitenleiste: Hintergrund der Leiste`, `Seitenleiste: Navigationstext`) for `frame` and
 `sidebar-text` ("Keys and tokens", Labels); field order, `data-key` values and the group are the same on every base.
-The editor previews every change and lists contrast warnings (English, naming tokens); while it is open the theme
-buttons are disabled. Opening the form, the editor, a rename or a delete confirm moves keyboard focus to its name
+The editor previews every change and lists contrast warnings in the app's language, naming tokens by their labels
+(they follow a language change at once, "Contrast"); while it is open the theme buttons are disabled. Opening the
+form, the editor, a rename or a delete confirm moves keyboard focus to its name
 field, heading, rename field or Cancel. Save writes the file (nothing before Save) and chooses a new theme. Every
 theme name goes through `SafeText.OneLine`, is Razor-encoded and is cut by CSS with the full text in `title`.

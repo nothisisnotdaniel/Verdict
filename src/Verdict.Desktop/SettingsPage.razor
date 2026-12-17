@@ -27,7 +27,7 @@
         <span></span>
         <div class="settings-save action-row">
             <button class="save btn btn-primary" title="@Texts.Get("SaveSettingsTitle")" @onclick="Save">@Texts.Get("Save")</button>
-            @if (message is not null)
+            @if (saved || message is not null)
             {
                 <span class="@(saved ? "note helper-note" : "error")" role="@(saved ? "status" : "alert")">@(saved ? Texts.Get("Saved") : Texts.Fixed(message))</span>
             }
@@ -82,7 +82,7 @@
         <span></span>
         <div class="action-row">
             <button class="update-save btn" @onclick="SaveUpdates">@Texts.Get("Save")</button>
-            @if (updateMessage is not null)
+            @if (updateSaved || updateMessage is not null)
             {
                 <span class="update-message @(updateSaved ? "note helper-note" : "error")"
                       role="@(updateSaved ? "status" : "alert")">@(updateSaved ? Texts.Get("Saved") : Texts.Fixed(updateMessage))</span>
@@ -218,13 +218,13 @@
             : 0;
         string? error = App.SaveUpdateSettings(updateEnabled, UpdateChannels.FromSetting(updateChannel), hours);
         updateSaved = error is null;
-        updateMessage = error ?? "Saved.";
+        updateMessage = error;
     }
 
     private void Save()
     {
         string? error = App.SaveSettings(name, relayUrl);
         saved = error is null;
-        message = error ?? "Saved.";
+        message = error;
     }
 }

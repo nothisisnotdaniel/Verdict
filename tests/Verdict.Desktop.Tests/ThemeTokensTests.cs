@@ -14,6 +14,9 @@ public sealed partial class ThemeTokensTests
     [GeneratedRegex("^--[a-z0-9-]+$")]
     private static partial Regex TokenName();
 
+    [GeneratedRegex(@"\d+[.,]\d+:1|\d+:1")]
+    private static partial Regex RatioPattern();
+
     [GeneratedRegex("^#[0-9a-f]{6}([0-9a-f]{2})?$")]
     private static partial Regex TokenValue();
 
@@ -210,6 +213,126 @@ public sealed partial class ThemeTokensTests
         Assert.DoesNotContain(warnings, warning => warning.StartsWith("Low contrast (dark): Text on Window",
             StringComparison.Ordinal));
         Assert.Empty(ThemeTokens.Warnings(ThemeBase.Cream, ThemeTokens.Resolve(ThemeBase.Cream, null, null)));
+    }
+
+    // Job 758, AC-4: the warnings in German, with the ratio in German number format; the overload without Texts and
+    // the one with Texts.English give the English lines as before; both languages list the same pairs in one order.
+    [Fact]
+    public void Warnings_FollowTheLanguage()
+    {
+        Texts german = new(TestCulture.German);
+        ThemeTokenMaps low = ThemeTokens.Resolve(ThemeBase.System,
+            new Dictionary<string, string> { ["text"] = "#fefefe" }, null);
+
+        IReadOnlyList<string> inGerman = ThemeTokens.Warnings(ThemeBase.System, low, german);
+        IReadOnlyList<string> plain = ThemeTokens.Warnings(ThemeBase.System, low);
+        IReadOnlyList<string> inEnglish = ThemeTokens.Warnings(ThemeBase.System, low, Texts.English);
+
+        Assert.Contains("Geringer Kontrast (hell): Text auf Fenster 1,0:1 (benötigt 4,5:1).", inGerman);
+        Assert.Contains("Low contrast (light): Text on Window 1.0:1 (needs 4.5:1).", plain);
+        Assert.Equal(plain, inEnglish);
+        Assert.Equal(plain.Count, inGerman.Count);
+        Assert.Equal(plain.Select(Numbers), inGerman.Select(warning => Numbers(warning).Replace(',', '.')));
+        Assert.All(inGerman, warning =>
+        {
+            Assert.StartsWith("Geringer Kontrast (", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain("--", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain(" on ", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain("needs", warning, StringComparison.Ordinal);
+        });
+    }
+
+    // Job 758, AC-4: every place of a warning in both languages: light and dark for a two-mode base, none for a
+    // one-mode base, the sidebar for a Cream base.
+    [Fact]
+    public void Warnings_NameThePlaceInTheLanguage()
+    {
+        Texts german = new(TestCulture.German);
+        Dictionary<string, string> same = new() { ["text"] = "#808080", ["background"] = "#808080" };
+        ThemeTokenMaps system = ThemeTokens.Resolve(ThemeBase.System, same, null);
+        ThemeTokenMaps dark = ThemeTokens.Resolve(ThemeBase.Dark, same, null);
+        ThemeTokenMaps cream = ThemeTokens.Resolve(ThemeBase.Cream, same, null);
+
+        Assert.Contains("Geringer Kontrast (hell): Text auf Fenster 1,0:1 (benötigt 4,5:1).",
+            ThemeTokens.Warnings(ThemeBase.System, system, german));
+        Assert.Contains("Geringer Kontrast (dunkel): Text auf Fenster 1,0:1 (benötigt 4,5:1).",
+            ThemeTokens.Warnings(ThemeBase.System, system, german));
+        Assert.Contains("Low contrast (dark): Text on Window 1.0:1 (needs 4.5:1).",
+            ThemeTokens.Warnings(ThemeBase.System, system));
+        Assert.Contains("Geringer Kontrast: Text auf Fenster 1,0:1 (benötigt 4,5:1).",
+            ThemeTokens.Warnings(ThemeBase.Dark, dark, german));
+        Assert.Contains("Low contrast: Text on Window 1.0:1 (needs 4.5:1).",
+            ThemeTokens.Warnings(ThemeBase.Dark, dark));
+        Assert.Contains("Geringer Kontrast (Seitenleiste): Text auf Fenster 1,0:1 (benötigt 4,5:1).",
+            ThemeTokens.Warnings(ThemeBase.Cream, cream, german));
+        Assert.Contains("Low contrast (sidebar): Text on Window 1.0:1 (needs 4.5:1).",
+            ThemeTokens.Warnings(ThemeBase.Cream, cream));
+    }
+
+    // Job 758, AC-5: every token of a pair has a German label that is no token name; the English labels are the
+    // ones from before the job (the table ThemeTokens held, the pill forms, and the token itself where it had none).
+    [Fact]
+    public void Labels_FollowTheLanguage()
+    {
+        Texts german = new(TestCulture.German);
+        Dictionary<string, string> before = new(StringComparer.Ordinal)
+        {
+            ["--text-primary"] = "Text",
+            ["--text-secondary"] = "Secondary text",
+            ["--text-muted"] = "Muted text",
+            ["--text-sidebar"] = "Sidebar text",
+            ["--text-badge"] = "Badge text",
+            ["--text-on-accent"] = "Text on accent",
+            ["--bg-window"] = "Window",
+            ["--bg-surface"] = "Surface",
+            ["--bg-surface-subtle"] = "Subtle surface",
+            ["--bg-sidebar"] = "Sidebar",
+            ["--bg-badge"] = "Badge",
+            ["--bg-input"] = "Input",
+            ["--accent-primary"] = "Accent",
+            ["--error-fg"] = "Errors",
+            ["--verified-fg"] = "Verified mark",
+            ["--border-focus"] = "Focus ring",
+            ["--border-strong"] = "Strong border",
+            ["--pro-fg"] = "Pro",
+            ["--pro-bg"] = "Pro background",
+            ["--con-fg"] = "Con",
+            ["--con-bg"] = "Con background",
+            ["--accent-primary-hover"] = "--accent-primary-hover",
+        };
+        foreach (string key in new[] { "open", "waiting", "decided", "undecided", "escalated", "reminder" })
+        {
+            string name = char.ToUpperInvariant(key[0]) + key[1..];
+            before["--status-" + key + "-fg"] = name + " pill text";
+            before["--status-" + key + "-bg"] = name + " pill";
+        }
+
+        List<string> tokens = [.. ThemeTokens.Pairs
+            .SelectMany(pair => new[] { pair.Foreground, pair.Background })
+            .Distinct(StringComparer.Ordinal)];
+
+        Assert.Equal(before.Keys.Order(StringComparer.Ordinal), tokens.Order(StringComparer.Ordinal));
+        Assert.All(tokens, token =>
+        {
+            string label = ThemeTokens.Label(token, german);
+            Assert.False(string.IsNullOrWhiteSpace(label), token + ": blank");
+            Assert.NotEqual(token, label);
+            Assert.DoesNotContain("--", label, StringComparison.Ordinal);
+            Assert.Equal(before[token], ThemeTokens.Label(token));
+            Assert.Equal(before[token], ThemeTokens.Label(token, Texts.English));
+        });
+        Assert.Equal("Fenster", ThemeTokens.Label("--bg-window", german));
+        Assert.Equal("Statustext „Offen“", ThemeTokens.Label("--status-open-fg", german));
+        Assert.Equal("Status „Offen“", ThemeTokens.Label("--status-open-bg", german));
+        Assert.Equal("--not-a-token", ThemeTokens.Label("--not-a-token", german));
+        Assert.Equal("--not-a-token", ThemeTokens.Label("--not-a-token"));
+        Assert.Equal(tokens.Count, tokens.Select(token => ThemeTokens.Label(token, german)).Distinct().Count());
+    }
+
+    // The numbers of a warning (its ratio and its minimum), to compare the lines of two languages.
+    private static string Numbers(string warning)
+    {
+        return string.Join(' ', RatioPattern().Matches(warning).Select(match => match.Value));
     }
 
     private static Dictionary<string, string> Colours(string block)
