@@ -7,7 +7,7 @@ using Verdict.Tests.Shared;
 namespace Verdict.Core.Tests.Outputs;
 
 /// <summary>Job 730: the webhook channel owns its redirect-free client. AC-1 no public member takes or returns a
-/// client or handler; AC-2 a redirect from a real loopback server is not followed; AC-3 the server detects a client
+/// client, handler or (job 756, AC-11) <c>IWebProxy</c>; AC-2 a redirect from a real loopback server is not followed; AC-3 the server detects a client
 /// that does follow one; AC-4 a 200 is published with the signed POST; AC-5 the handler's settings.</summary>
 public sealed class WebhookRedirectTests : IDisposable
 {
@@ -35,7 +35,7 @@ public sealed class WebhookRedirectTests : IDisposable
 
     // AC-1
     [Fact]
-    public void NoPublicMemberTakesOrReturnsAClientOrHandler()
+    public void NoPublicMemberTakesOrReturnsAClientHandlerOrProxy()
     {
         MethodInfo create = Assert.Single(typeof(OutputChannels).GetMethods(BindingFlags.Public | BindingFlags.Static),
             method => method.Name == nameof(OutputChannels.Create));
@@ -153,7 +153,7 @@ public sealed class WebhookRedirectTests : IDisposable
     [Fact]
     public void TheHandlerFollowsNoRedirectsAndRenewsConnections()
     {
-        using SocketsHttpHandler handler = WebhookChannel.CreateHandler();
+        using SocketsHttpHandler handler = WebhookChannel.CreateHandler(null);
 
         Assert.False(handler.AllowAutoRedirect);
         Assert.False(handler.UseCookies);
@@ -165,7 +165,9 @@ public sealed class WebhookRedirectTests : IDisposable
     private static bool IsClientOrHandler(Type type)
     {
         Type inner = type.IsByRef || type.IsArray ? type.GetElementType()! : type;
-        return typeof(HttpMessageInvoker).IsAssignableFrom(inner) || typeof(HttpMessageHandler).IsAssignableFrom(inner);
+        return typeof(HttpMessageInvoker).IsAssignableFrom(inner)
+            || typeof(HttpMessageHandler).IsAssignableFrom(inner)
+            || typeof(IWebProxy).IsAssignableFrom(inner);
     }
 
     private OutputConfig Config(Uri url)

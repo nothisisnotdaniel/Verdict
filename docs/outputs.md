@@ -68,11 +68,13 @@ config file is larger than 1 MB."). `OutputConfig.Parse(json)`:
 | `context` | `folder` | absolute path of the drop folder Context reads |
 | `webhook` | `url` | absolute URL; `https`, or `http` only for `localhost`, `127.0.0.1` or `[::1]`; no user info |
 | `webhook` | `secretFile` | absolute path of the file that holds the shared secret |
+| `webhook` | `proxy` | optional; `http://host` or `http://host:port` only (no user info, path, query or fragment), and only with an `https` `url`; missing or `null`: no proxy (see Webhook, "Proxy") |
 
 Unknown keys are ignored. A refused file throws `OutputConfigException` with one of the fixed texts in
 `OutputConfig` (invalid JSON, no `channels` list, a channel that is not an object, a setting that is not a string,
 an unknown type, a blank or duplicate name, a non-absolute repository, a bad folder, a non-absolute Context folder,
-a webhook URL that is not absolute, not https (or loopback http) or holds user info, a non-absolute secret file).
+a webhook URL that is not absolute, not https (or loopback http) or holds user info, a non-absolute secret file,
+a webhook proxy that is not a plain http `host[:port]` URL, holds user info or is set for an http webhook URL).
 `OutputChannels.Create(config, time)` builds the channels. It takes no `HttpClient`: webhook channels post through
 their own client (see Webhook), so the app wiring cannot hand them one that follows redirects (such a client would
 re-post the signed body to a 307 or 308 target).
@@ -185,16 +187,55 @@ Before sending, on every attempt:
    `openssl rand -hex 32 > webhook.secret` and `chmod 600 webhook.secret`. The secret's bytes are cleared from
    memory after signing.
 
-The client: every webhook channel posts through one process-wide `HttpClient`, created once and never disposed, on
-`WebhookChannel.CreateHandler()` (internal): a `SocketsHttpHandler` that follows no redirects, keeps no cookies,
+The client: every webhook channel without a proxy posts through one process-wide `HttpClient`, and the channels
+that name the same proxy share one more per proxy URL; each is created once and never disposed, on
+`WebhookChannel.CreateHandler(proxy)` (internal): a `SocketsHttpHandler` that follows no redirects, keeps no cookies,
 sends no default credentials, does not pre-authenticate and renews pooled connections every 5 minutes (so the
 long-lived client picks up DNS changes). Sharing it leaks nothing between URLs. No public constructor, method or
-property of `WebhookChannel` or `OutputChannels` takes or returns an `HttpClient` or handler; the constructor that
-takes a client is internal, for tests only. A redirect is therefore never followed: the 3xx itself is the answer
-(`Failed`). The "answer from another URL" row below stays as a second guard.
+property of `WebhookChannel` or `OutputChannels` takes or returns an `HttpClient`, a handler or an `IWebProxy`; the
+constructor that takes a client is internal, for tests only. A redirect is therefore never followed: the 3xx itself
+is the answer (`Failed`). The "answer from another URL" row below stays as a second guard.
 
-Results (each text is fixed and names the status class only; the URL, the response body and the secret never appear
-in a result or exception; the response body is never read):
+### Proxy
+
+System and environment proxies are never used: the handler has `UseProxy` off unless the channel names a proxy, so
+`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, the operating system's proxy settings and
+`HttpClient.DefaultProxy` are not read. Anything that starts Verdict could set those without the user seeing it, and
+such a proxy would learn every webhook host and carry the signed POST. **If your network reaches the internet only
+through a proxy, add `proxy` to each webhook channel**; a proxy that was picked up from the environment before is no
+longer used, and those webhooks answer "The webhook could not be reached." until the key is set.
+
+```json
+{ "type": "webhook", "name": "chat bot", "url": "https://hooks.example.com/verdict",
+  "secretFile": "/Users/me/.config/verdict/webhook.secret", "proxy": "http://proxy.corp.example:3128" }
+```
+
+Rules for `proxy` (checked by `OutputConfig.Parse` and again by the `WebhookChannelConfig` constructor, which throws
+`ArgumentException` with the same text, so a config built in code cannot skip them; `WebhookChannelConfig.Proxy` is
+the `Uri`, or null):
+
+| Value | Result |
+|-------|--------|
+| missing or `null` | no proxy: a direct connection |
+| `http://host` or `http://host:port` (a trailing `/` is fine) | used for this channel only |
+| blank, not a URL, another scheme (`https://`, `socks5://`, ...), no host, a path, a query or a fragment | refused: "A webhook proxy must be an http URL with a host and an optional port only." |
+| a user name or password | refused: "A webhook proxy URL must not hold a user name or password." |
+| any proxy on an `http` (loopback) webhook URL | refused: "A webhook proxy can be set only for an https webhook URL." |
+
+The handler's proxy is Verdict's own `IWebProxy`: it names exactly the configured URL for every destination, has no
+bypass list (loopback destinations go through it too) and never holds credentials. `https://` and SOCKS proxies,
+proxy credentials, PAC files and a global proxy setting are not supported.
+
+What a configured proxy can see: because a proxy is allowed only for an `https` webhook, all it gets is one
+`CONNECT host:443` (or the URL's port) and then the TLS stream. It learns the webhook's host and port, when a
+decision is sent and roughly how large it is; it never sees the path, the `X-Verdict-*` headers, the body or the
+signature, and it cannot change them. TLS validation of the webhook host is unchanged (the handler sets no
+certificate callback), which is what stops a proxy from reading or steering the traffic. The proxy's own answers are
+never acted on: a redirect from the proxy is not followed, and a 407 (`Proxy-Authenticate`) is never answered, so no
+`Proxy-Authorization` header is ever sent. The proxy URL is never logged and never part of a result or exception.
+
+Results (each text is fixed and names the status class only; the URL, the proxy, the response body and the secret
+never appear in a result or exception; the response body is never read):
 
 | Answer | Result |
 |--------|--------|
@@ -204,8 +245,9 @@ in a result or exception; the response body is never read):
 | 3xx, or an answer from another URL (a client that followed a redirect) | `Failed` "The webhook answered with a redirect (3xx), which is not followed." |
 | other 4xx | `Failed` "The webhook refused the decision (4xx)." |
 | anything else | `Failed` "The webhook answered with an unexpected status." |
-| connection error (`HttpRequestException`) | `RetryLater` "The webhook could not be reached." |
-| no answer within 30 s on the `TimeProvider` | `RetryLater` "The webhook did not answer within 30 seconds." |
+| the proxy answers the `CONNECT` with anything but 200: a redirect, 403, 407, 5xx (`HttpRequestError.ProxyTunnelError`) | `RetryLater` "The webhook proxy did not open a connection to the webhook." |
+| connection error (any other `HttpRequestException`; also a proxy that cannot be reached) | `RetryLater` "The webhook could not be reached." |
+| no answer within 30 s on the `TimeProvider` (also a proxy that never answers the `CONNECT`) | `RetryLater` "The webhook did not answer within 30 seconds." |
 
 Retries are the queue's (30 s doubling, capped at 1 h); there is no replay window on Verdict's side (receivers can
 refuse an old `X-Verdict-Timestamp`).
