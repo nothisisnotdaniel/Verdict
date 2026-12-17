@@ -131,6 +131,8 @@ public sealed class WebhookProxyTests : IDisposable
     // AC-8, AC-12
     [Theory]
     [InlineData(HttpStatusCode.ProxyAuthenticationRequired, "Proxy-Authenticate: Basic realm=\"proxy\"")]
+    [InlineData(HttpStatusCode.ProxyAuthenticationRequired, "Proxy-Authenticate: Negotiate")]
+    [InlineData(HttpStatusCode.ProxyAuthenticationRequired, "Proxy-Authenticate: NTLM")]
     [InlineData(HttpStatusCode.Forbidden, null)]
     public async Task AProxyThatAsksForCredentialsOrRefusesIsNeverAnswered(HttpStatusCode status, string? header)
     {

@@ -339,11 +339,12 @@ public sealed class WebhookChannelConfig : OutputChannelConfig
             return OutputConfig.WebhookProxyUserInfo;
         }
 
-        // The original text is checked too: Uri drops an empty "?" or "#" from Query and Fragment.
+        // The original text is checked too: Uri drops an empty "?" or "#" from Query and Fragment, removes dot
+        // segments ("/." and "/.." end as "/") and reads "\" as "/".
         if (proxy.AbsolutePath != "/"
             || proxy.Query.Length > 0
             || proxy.Fragment.Length > 0
-            || proxy.OriginalString.AsSpan().IndexOfAny('?', '#') >= 0)
+            || !HasNoPathQueryOrFragment(proxy.OriginalString.AsSpan().Trim()))
         {
             return OutputConfig.WebhookProxyNotHttp;
         }
@@ -354,6 +355,26 @@ public sealed class WebhookChannelConfig : OutputChannelConfig
         }
 
         return null;
+    }
+
+    /// <summary>True when the text as written is <c>http://authority</c> or that plus one closing <c>/</c>:
+    /// nothing after the authority that <see cref="Uri"/> would normalise away.</summary>
+    private static bool HasNoPathQueryOrFragment(ReadOnlySpan<char> written)
+    {
+        const string Prefix = "http://";
+        if (!written.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> rest = written[Prefix.Length..];
+        if (rest.IndexOfAny('?', '#') >= 0)
+        {
+            return false;
+        }
+
+        int slash = rest.IndexOfAny('/', '\\');
+        return slash < 0 || (slash == rest.Length - 1 && rest[slash] == '/');
     }
 
     /// <summary>True for the host names plain http may use: <c>localhost</c>, <c>127.0.0.1</c> and

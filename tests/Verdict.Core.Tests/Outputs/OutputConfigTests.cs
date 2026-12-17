@@ -222,6 +222,7 @@ public sealed class OutputConfigTests : IDisposable
     [InlineData("  http://10.0.0.1:8080  ", "http://10.0.0.1:8080/")]
     [InlineData("http://[::1]:3128", "http://[::1]:3128/")]
     [InlineData("http://localhost:3128", "http://localhost:3128/")]
+    [InlineData("HTTP://Proxy.Example.Test:3128/", "http://proxy.example.test:3128/")]
     public void ParsesAWebhookProxy(string proxy, string expected)
     {
         WebhookChannelConfig hook = ParseHook("https://hooks.example.test/v", Quote(proxy));
@@ -263,6 +264,15 @@ public sealed class OutputConfigTests : IDisposable
             { Https, "http://proxy.example.test:3128/#top", OutputConfig.WebhookProxyNotHttp },
             { Https, "http://proxy.example.test:3128#", OutputConfig.WebhookProxyNotHttp },
             { Https, "file:///etc/passwd", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/.", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/..", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/./", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/a/..", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128/%2e", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128\\", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http://proxy.example.test:3128\\.", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http:\\\\proxy.example.test:3128", OutputConfig.WebhookProxyNotHttp },
+            { Https, "http:proxy.example.test:3128", OutputConfig.WebhookProxyNotHttp },
             { Https, "http://me:pw@proxy.example.test:3128", OutputConfig.WebhookProxyUserInfo },
             { Https, "http://me@proxy.example.test", OutputConfig.WebhookProxyUserInfo },
             { Https, "http://:pw@proxy.example.test", OutputConfig.WebhookProxyUserInfo },
