@@ -376,8 +376,8 @@ public sealed class PeerStoreSharingTests : IDisposable
             name => name!.StartsWith(PeerStore.FileName, StringComparison.Ordinal));
     }
 
-    // Job 746 AC-4: a store that has seen no file is as before: nothing changed for it while there is none (also
-    // after a call that threw), and its Change creates the file.
+    // Job 746 AC-4: a store that has seen no file is as before: nothing changed for it while there is none, and
+    // its Change creates the file.
     [Fact]
     public void AStoreThatHasSeenNoFileStillCreatesIt()
     {
