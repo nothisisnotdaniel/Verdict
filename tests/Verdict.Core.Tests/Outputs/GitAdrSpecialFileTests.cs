@@ -2,8 +2,8 @@ using System.Net.Sockets;
 using System.Runtime.Versioning;
 using Verdict.Core.Outputs;
 using Verdict.Core.Tests.Identity;
-using Verdict.Core.Tests.Relay;
 using Verdict.Outputs;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Core.Tests.Outputs;
 

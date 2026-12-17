@@ -28,6 +28,8 @@
   <ItemGroup>
     <!-- One shared copy of the temp folder delete with a bounded retry (relay.db may stay locked on Windows). -->
     <Compile Include="..\Shared\TempFolders.cs" Link="TempFolders.cs" />
+    <!-- One shared copy of the bounded waits for background work (Waits.Until, Waits.Within). -->
+    <Compile Include="..\Shared\Waits.cs" Link="Waits.cs" />
   </ItemGroup>
 
   <ItemGroup>

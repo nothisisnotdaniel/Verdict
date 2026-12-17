@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Core.Tests.Outputs;
 
@@ -50,7 +51,7 @@ internal sealed class LoopbackHttpServer : IAsyncDisposable
         listener.Stop();
         try
         {
-            await loop.WaitAsync(Relay.Waits.BackgroundWorkLimit);
+            await loop.WaitAsync(Waits.BackgroundWorkLimit);
         }
         catch (OperationCanceledException)
         {

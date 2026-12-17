@@ -1,5 +1,6 @@
 using System.Net;
 using Verdict.Core.Relay;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Core.Tests.Relay;
 
