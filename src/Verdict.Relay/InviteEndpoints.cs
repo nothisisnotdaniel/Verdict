@@ -24,7 +24,8 @@ internal static class InviteEndpoints
         app.MapPost("/invites/{id}/take", Take);
     }
 
-    /// <summary>True for canonical base64url (no padding) of 16 bytes.</summary>
+    /// <summary>True for canonical base64url (no padding) of 16 bytes. The same rule as Core's
+    /// <c>InviteCode.IsId</c> (the relay does not reference Core): change both together.</summary>
     public static bool IsId(string? id)
     {
         if (id is null || id.Length != IdLength || !MailboxKey.IsBase64Url(id))

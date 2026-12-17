@@ -116,6 +116,10 @@ learns the code's check.
   card until that backup file is deleted (`BackupsKept`); see below.
 - What the relay cannot do: hand out another card. The code holds a 128-bit check over the exact card bytes, which
   the relay never sees, so a swapped card (another key, or only another name) is refused by the invitee's app.
+- What the caps do not stop: a client is one IPv4 address or one IPv6 /64, so someone with many addresses (50
+  with the defaults; one routed IPv6 /48 has 65536 /64s) can keep `MaxInvites` invites stored and hold the relay at
+  `507` `relay full`. That blocks new invites only: messages keep working, and peers can still exchange cards by
+  hand. On a public relay, a lower `ClientMaxInvites` or a higher `MaxInvites` raises the cost.
 - The card and the id are never logged.
 
 ## Quotas, retention and backup
@@ -186,8 +190,8 @@ learns the code's check.
   consistent copy that opens as a normal database) at start when the newest copy is a day old or missing, then
   every 24 h, and deletes all but the newest `BackupsKept`. Without it no file is written.
 - Make the data and backup folders readable by the relay's account only (`chmod 700`; the systemd unit sets
-  `StateDirectoryMode=0700` and `UMask=0077`): `relay.db` holds mailbox keys, times, sealed blobs and hashed senders, and for
-  each invite not yet taken or swept its id, its card (a display name and two public keys, not sealed), its expiry
+  `StateDirectoryMode=0700` and `UMask=0077`): `relay.db` holds mailbox keys, times, sealed blobs and hashed senders,
+  and for each invite not yet taken or swept its id, its card (a display name and two public keys, not sealed), its expiry
   and the hashed sender. A backup holds the same, so a backup made while an invite waits keeps that card as long as
   the backup file exists.
 - Disk encryption at rest for the data and backup folders is recommended (FileVault, LUKS, BitLocker): blobs are

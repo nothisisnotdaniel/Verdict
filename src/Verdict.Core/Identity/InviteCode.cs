@@ -78,7 +78,8 @@ public sealed class InviteCode
         return new InviteCode(parts[1], check);
     }
 
-    /// <summary>True for an id as the relay takes it: canonical base64url (no padding) of 16 bytes.</summary>
+    /// <summary>True for an id as the relay takes it: canonical base64url (no padding) of 16 bytes. The same rule
+    /// as the relay's <c>InviteEndpoints.IsId</c> (the relay does not reference Core): change both together.</summary>
     public static bool IsId(string? id)
     {
         return id is not null && IsPart(id, out _);

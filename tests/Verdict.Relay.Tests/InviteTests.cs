@@ -2,7 +2,9 @@ using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Verdict.Relay.Tests.Updates;
 
 namespace Verdict.Relay.Tests;
 
@@ -413,6 +415,33 @@ public sealed class InviteTests : IDisposable
 
         Assert.Equal(1000, options.MaxInvites);
         Assert.Equal(20, options.ClientMaxInvites);
+    }
+
+    // The relay preamble of the ACs: the card and the id are never logged. Runs with the relay's own log levels.
+    [Fact]
+    public async Task Requests_LogNeitherTheIdNorTheCard()
+    {
+        using LogCapture logs = new();
+        using RelayHost host = new(
+            folder,
+            Relays.Clock(),
+            null,
+            services => services.AddSingleton<ILoggerProvider>(logs));
+
+        using HttpResponseMessage posted = await PutAsync(host.Client, Id(1), Card);
+        using HttpResponseMessage refused = await PutAsync(host.Client, Id(1), Card);
+        using HttpResponseMessage taken = await TakeAsync(host.Client, Id(1));
+        using HttpResponseMessage missing = await TakeAsync(host.Client, Id(1));
+
+        Assert.Equal(HttpStatusCode.Created, posted.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, taken.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        string card = System.Text.Encoding.ASCII.GetString(Card);
+        Assert.DoesNotContain(logs.Lines, line => line.Message.Contains(Id(1), StringComparison.Ordinal));
+        Assert.DoesNotContain(logs.Lines, line => line.Message.Contains(card, StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            logs.Lines, line => line.Message.Contains(Convert.ToBase64String(Card), StringComparison.Ordinal));
     }
 
     private static string Id(int number)
