@@ -13,8 +13,8 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
   - `IRandomSource` (`GetBytes(count)`) and `SystemRandomSource` (the system's cryptographic generator). Key
     generation and sealing take it; tests pass a fixed fake. It is separate from the relay's `INonceSource`, which
     gives fixed 32-byte nonces.
-  - `PublicIdentity`, `PeerCard`, `PeerBook`, `Fingerprint`, `Envelope`, `OpenedMessage`, `SignedVerdicts`,
-    `IdentityException`.
+  - `PublicIdentity`, `PeerCard`, `InviteCode`, `PeerBook`, `Fingerprint`, `Envelope`, `OpenedMessage`,
+    `SignedVerdicts`, `IdentityException`.
   - `ParticipantId.FromSigningKey(key)` (in `Verdict.Core`): the canonical base64url (no padding) of the 32-byte
     signing key, the same text as the peer's relay mailbox.
 - `src/Verdict.Identity/` (BouncyCastle.Cryptography 2.6.2, the relay's version): `BouncyCurve25519`,
@@ -101,6 +101,47 @@ a name that is not valid UTF-8 and a blank name.
 
 The name is untrusted peer text: stored as given (1 to 100 UTF-8 bytes) and cleaned where the desktop app shows it
 (`SafeText`, [desktop.md](desktop.md)).
+
+## Invite code
+
+A short one-time code that stands in for a peer card (job 743): the inviter's app parks its card on the relay and
+shows the code; the invitee pastes the code, the app takes the card from the relay and adds the inviter as a
+Verified peer.
+
+```
+verdict-invite-v1.<id>.<check>
+```
+
+Both parts are canonical base64url without padding, 22 characters each, 63 characters in all.
+
+- `id`: 16 bytes from `IRandomSource`. It is the name the relay keeps the card under
+  (`POST /invites/{id}`, [relay.md](relay.md), "Invites") and says nothing about the card.
+- `check`: the first 16 bytes of SHA-256 over ASCII `verdict-invite-v1\n` followed by the exact card bytes the
+  inviter uploaded (the UTF-8 text of `PeerCard.Format`). The relay never sees it.
+
+`InviteCode.Create(random, card)` makes a code, `InviteCode.Parse(text)` reads one (outer white space is ignored)
+and `Matches(card)` compares the check in fixed time. `Parse` refuses with "The invite code is not valid." a text
+over 80 characters, a part count other than three, another prefix, and a part that is not canonical base64url of
+16 bytes.
+
+Why the check covers the whole card: the relay is not trusted, and it holds the card unsealed. A check over the
+signing key alone would let the relay keep that key and swap the sealing key (to read what the invitee later seals
+to the inviter) or the name (to pass one peer off as another). With every byte of the card under the check, any
+other card fails `Matches`, and forging one that passes needs a second preimage of 128 bits. The peer card's own
+4-byte check only catches typing errors and is no protection here.
+
+What the code gives and does not give:
+
+- Whoever has the code can take the card once, within 60 minutes. Someone who sees the code first can take the
+  card before the invitee does: that uses the invite up and shows a public card, nothing more; the invitee then
+  gets "The invite was not found: it is used up or has expired." and the inviter makes a new code. Taking a card
+  first can only deny an invite this way; it cannot swap the card, which the check refuses.
+- The invitee's app marks the inviter Verified without a fingerprint compare: the code is the out-of-band check,
+  so it is worth as much as the channel it travelled over, just as the manual compare is worth as much as the
+  channel used to compare.
+- It works one way: the inviter does not learn who took the card and gets no peer. The invitee sends their own
+  card or their own invite code back.
+- While the relay holds the card it can read the display name and the public keys in it ([relay.md](relay.md)).
 
 ## Peer book and peers.json
 

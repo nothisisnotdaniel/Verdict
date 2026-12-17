@@ -33,6 +33,11 @@ Decided with the user on 2026-12-14. Change a point here only through a backlog 
 - Every request, comment and verdict is signed; a verdict counts only if it is signed by a named decider's key.
 - The relay sees only sealed blobs addressed by recipient key: **end-to-end encrypted**; the relay can't read
   questions, options, comments or verdicts.
+- One exception to "only sealed blobs": an **invite code** ([identity.md](identity.md)). The inviter parks its
+  peer card (display name and public keys, not sealed) on the relay for at most 60 minutes, and the invitee takes
+  it once with a short code. The relay can read that card while it holds it, but cannot replace it: the code
+  carries a check over the whole card that the relay never sees. Accepting an invite marks the inviter Verified,
+  which rests on the channel the code travelled over.
 - Text from peers is untrusted: clean it before showing it (as Context's `SafeText.Clean`) and never execute it.
 
 ## Decision rules (set per request by the asker)

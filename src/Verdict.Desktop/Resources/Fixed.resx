@@ -252,4 +252,28 @@
   <data name="The proposer has no room left here for more requests." xml:space="preserve">
     <value>The proposer has no room left here for more requests.</value>
   </data>
+  <data name="Set your name before you make an invite." xml:space="preserve">
+    <value>Set your name before you make an invite.</value>
+  </data>
+  <data name="Set a relay before you use invites." xml:space="preserve">
+    <value>Set a relay before you use invites.</value>
+  </data>
+  <data name="The relay takes no more invites right now." xml:space="preserve">
+    <value>The relay takes no more invites right now.</value>
+  </data>
+  <data name="The relay does not offer invites." xml:space="preserve">
+    <value>The relay does not offer invites.</value>
+  </data>
+  <data name="The invite was not found: it is used up or has expired." xml:space="preserve">
+    <value>The invite was not found: it is used up or has expired.</value>
+  </data>
+  <data name="The invite does not match its code." xml:space="preserve">
+    <value>The invite does not match its code.</value>
+  </data>
+  <data name="The invite code is not valid." xml:space="preserve">
+    <value>The invite code is not valid.</value>
+  </data>
+  <data name="The relay refused the invite." xml:space="preserve">
+    <value>The relay refused the invite.</value>
+  </data>
 </root>

@@ -30,6 +30,12 @@ internal sealed class RelayOptions
     /// <summary>Days the messages of an unclaimed mailbox are kept before the purge deletes them.</summary>
     public int UnclaimedRetentionDays { get; set; } = 7;
 
+    /// <summary>Invites the relay holds at once (expired ones do not count).</summary>
+    public int MaxInvites { get; set; } = 1000;
+
+    /// <summary>Invites one client (an IPv4 address or an IPv6 /64) may have stored at once.</summary>
+    public int ClientMaxInvites { get; set; } = 20;
+
     public int RequestsPerMinute { get; set; } = 120;
 
     /// <summary>Use the last <c>X-Forwarded-For</c> address, and only for connections from loopback.</summary>
@@ -60,6 +66,8 @@ internal sealed class RelayOptions
         new(nameof(MailboxMaxMessages), 1, int.MaxValue, options => options.MailboxMaxMessages),
         new(nameof(RequestsPerMinute), 1, int.MaxValue, options => options.RequestsPerMinute),
         new(nameof(BackupsKept), 1, int.MaxValue, options => options.BackupsKept),
+        new(nameof(MaxInvites), 1, int.MaxValue, options => options.MaxInvites),
+        new(nameof(ClientMaxInvites), 1, int.MaxValue, options => options.ClientMaxInvites),
         new(nameof(MailboxMaxBytes), 1, long.MaxValue, options => options.MailboxMaxBytes),
         new(nameof(MaxTotalBytes), 1, long.MaxValue, options => options.MaxTotalBytes),
         new(nameof(ClientMaxBytes), 1, long.MaxValue, options => options.ClientMaxBytes),

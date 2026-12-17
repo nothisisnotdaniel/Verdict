@@ -17,6 +17,16 @@ internal sealed class PeerView
     public required bool Verified { get; init; }
 }
 
+/// <summary>The invite made last, as the Peers page shows it (memory only).</summary>
+internal sealed class InviteView
+{
+    /// <summary>The code the user shares: <c>verdict-invite-v1.&lt;id&gt;.&lt;check&gt;</c>.</summary>
+    public required string Code { get; init; }
+
+    /// <summary>When the invite stops working, on the app's clock.</summary>
+    public required DateTimeOffset ExpiresAt { get; init; }
+}
+
 /// <summary>One option of a shown request. Title, pros and cons are peer text.</summary>
 internal sealed class OptionView
 {

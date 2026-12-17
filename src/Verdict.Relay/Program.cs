@@ -131,6 +131,7 @@ public partial class Program
         builder.Services.AddSingleton<ClientRateLimiter>();
         builder.Services.AddSingleton<ClientShare>();
         builder.Services.AddHostedService<PurgeService>();
+        builder.Services.AddHostedService<InviteSweepService>();
         builder.Services.AddHostedService<BackupService>();
         builder.Services.AddSingleton<IRelayInstall, RelayInstall>();
         builder.Services.AddSingleton(services => new RelayRestarter(
@@ -150,6 +151,7 @@ public partial class Program
         WebApplication app = builder.Build();
         app.Use(MailboxEndpoints.LimitAsync);
         MailboxEndpoints.Map(app);
+        InviteEndpoints.Map(app);
         return app;
     }
 }
