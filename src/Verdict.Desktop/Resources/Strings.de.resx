@@ -711,4 +711,109 @@
   <data name="InviteAccepted" xml:space="preserve">
     <value>{0} hat Ihre Einladung angenommen und ist jetzt in Ihren Kontakten.</value>
   </data>
+  <data name="ContrastWarning" xml:space="preserve">
+    <value>Geringer Kontrast: {0} auf {1} {2}:1 (benötigt {3}:1).</value>
+  </data>
+  <data name="ContrastWarningAt" xml:space="preserve">
+    <value>Geringer Kontrast ({0}): {1} auf {2} {3}:1 (benötigt {4}:1).</value>
+  </data>
+  <data name="ContrastLight" xml:space="preserve">
+    <value>hell</value>
+  </data>
+  <data name="ContrastDark" xml:space="preserve">
+    <value>dunkel</value>
+  </data>
+  <data name="ContrastSidebar" xml:space="preserve">
+    <value>Seitenleiste</value>
+  </data>
+  <data name="Token-text-primary" xml:space="preserve">
+    <value>Text</value>
+  </data>
+  <data name="Token-text-secondary" xml:space="preserve">
+    <value>Nebentext</value>
+  </data>
+  <data name="Token-text-muted" xml:space="preserve">
+    <value>Gedämpfter Text</value>
+  </data>
+  <data name="Token-text-sidebar" xml:space="preserve">
+    <value>Text der Seitenleiste</value>
+  </data>
+  <data name="Token-text-badge" xml:space="preserve">
+    <value>Badge-Text</value>
+  </data>
+  <data name="Token-text-on-accent" xml:space="preserve">
+    <value>Text auf Schaltflächen</value>
+  </data>
+  <data name="Token-bg-window" xml:space="preserve">
+    <value>Fenster</value>
+  </data>
+  <data name="Token-bg-surface" xml:space="preserve">
+    <value>Fläche</value>
+  </data>
+  <data name="Token-bg-surface-subtle" xml:space="preserve">
+    <value>Dezente Fläche</value>
+  </data>
+  <data name="Token-bg-sidebar" xml:space="preserve">
+    <value>Hintergrund der Seitenleiste</value>
+  </data>
+  <data name="Token-bg-badge" xml:space="preserve">
+    <value>Badge-Hintergrund</value>
+  </data>
+  <data name="Token-bg-input" xml:space="preserve">
+    <value>Eingabefeld</value>
+  </data>
+  <data name="Token-accent-primary" xml:space="preserve">
+    <value>Akzentfarbe</value>
+  </data>
+  <data name="Token-accent-primary-hover" xml:space="preserve">
+    <value>Akzentfarbe (Hover)</value>
+  </data>
+  <data name="Token-error-fg" xml:space="preserve">
+    <value>Fehler</value>
+  </data>
+  <data name="Token-verified-fg" xml:space="preserve">
+    <value>Bestätigungszeichen</value>
+  </data>
+  <data name="Token-border-focus" xml:space="preserve">
+    <value>Fokusrahmen</value>
+  </data>
+  <data name="Token-border-strong" xml:space="preserve">
+    <value>Kräftiger Rahmen</value>
+  </data>
+  <data name="Token-pro-fg" xml:space="preserve">
+    <value>Pro-Argumente</value>
+  </data>
+  <data name="Token-pro-bg" xml:space="preserve">
+    <value>Pro-Hintergrund</value>
+  </data>
+  <data name="Token-con-fg" xml:space="preserve">
+    <value>Contra-Argumente</value>
+  </data>
+  <data name="Token-con-bg" xml:space="preserve">
+    <value>Contra-Hintergrund</value>
+  </data>
+  <data name="TokenStatusText" xml:space="preserve">
+    <value>Statustext „{0}“</value>
+  </data>
+  <data name="TokenStatusPill" xml:space="preserve">
+    <value>Status „{0}“</value>
+  </data>
+  <data name="TokenStatus-open" xml:space="preserve">
+    <value>Offen</value>
+  </data>
+  <data name="TokenStatus-waiting" xml:space="preserve">
+    <value>Wartet</value>
+  </data>
+  <data name="TokenStatus-decided" xml:space="preserve">
+    <value>Entschieden</value>
+  </data>
+  <data name="TokenStatus-undecided" xml:space="preserve">
+    <value>Unentschieden</value>
+  </data>
+  <data name="TokenStatus-escalated" xml:space="preserve">
+    <value>Eskaliert</value>
+  </data>
+  <data name="TokenStatus-reminder" xml:space="preserve">
+    <value>Erinnerung</value>
+  </data>
 </root>

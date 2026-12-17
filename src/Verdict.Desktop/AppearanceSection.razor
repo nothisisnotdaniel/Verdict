@@ -126,7 +126,7 @@
                 }
             </div>
             <div class="theme-warnings" role="status">
-                @foreach (string warning in warnings)
+                @foreach (string warning in Warnings())
                 {
                     <p class="theme-contrast helper-note">@Texts.Format("Warning", warning)</p>
                 }
@@ -160,7 +160,9 @@
     private string? editSlug;
     private Dictionary<string, string> colours = new(StringComparer.Ordinal);
     private Dictionary<string, string> cardColours = new(StringComparer.Ordinal);
-    private IReadOnlyList<string> warnings = [];
+    // The maps of the last preview of the open editor: its warnings are built from them on every render, so they
+    // follow a language change at once.
+    private ThemeTokenMaps? previewed;
 
     // What gets keyboard focus after the next render: the name field of the form, the editor heading, the rename
     // field or the Cancel of a delete confirm, since the button that opened it is gone.
@@ -241,6 +243,12 @@
         }
 
         return texts.Format("SidebarColour", texts.Find("SidebarColour-" + key) ?? label);
+    }
+
+    /// <summary>The contrast warnings of the open editor's last preview, in the current language.</summary>
+    private IReadOnlyList<string> Warnings()
+    {
+        return editor is null || previewed is null ? [] : ThemeTokens.Warnings(editor.Base, previewed, Texts);
     }
 
     /// <summary>A theme button's name: a base in the current language, else the stored name, cleaned.</summary>
@@ -416,7 +424,7 @@
     {
         (IReadOnlyDictionary<string, string> changed, IReadOnlyDictionary<string, string> cards) = Overrides();
         ThemeTokenMaps maps = ThemeTokens.Resolve(editor!.Base, changed, cards);
-        warnings = ThemeTokens.Warnings(editor.Base, maps);
+        previewed = maps;
         await ThemeScript.Apply(Js, maps);
     }
 

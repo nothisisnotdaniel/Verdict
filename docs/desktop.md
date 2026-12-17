@@ -425,10 +425,21 @@ restart; a value other than `system`, `en` or `de` is refused with `VerdictApp.L
   `Letzter Kontakt vor 5 Min.`).
 - **Adding a string**: add the key with its English text to `Strings.resx` and the German text to `Strings.de.resx`
   (same `{n}` placeholders), then use `Texts.Get("Key")` or `Texts.Format("Key", ...)` in the page; a component that
-  inherits `LiveComponent` has `Texts`, others inject `VerdictApp`. A new fixed refusal text (a public `VerdictApp`
-  constant or a literal in `new ...Exception("...")`) needs its German line in `Fixed.de.resx` and the name in
-  `Fixed.resx`. `LocalisationTests` checks both tables and that no `.razor` file has English text outside `@`.
-- **Not translated**: the contrast warnings of a custom theme (from `ThemeTokens`), `update.log` and other logs.
+  inherits `LiveComponent` has `Texts`, others inject `VerdictApp`. A new fixed text needs its German line in
+  `Fixed.de.resx` and the name in `Fixed.resx`. `LocalisationTests` checks both tables and that no `.razor` file has
+  English text outside `@`.
+- **Which texts are fixed texts** (`LocalisationTests.FixedResource_NamesExactlyTheFixedTexts`, over the `.cs` files
+  of Core without `Outputs/`, Identity and Desktop): a public `VerdictApp` constant that ends in `.`; a single
+  literal thrown as the whole message of a fixed exception type (`new ...Exception("...")`); and every whole-sentence
+  literal (upper-case first letter, a space, a final `.`, no `{`) that is the value of a `const string` or stands
+  alone after `return`, `=`, `?`, `:` or `??`: the draft checks of `DecisionRequest.FindOpenFailure` ("The question
+  is blank." shows as `Die Frage ist leer.` on Propose), the payload and record `Error` constants, the intake
+  refusals, and the texts `VerdictApp` returns for an action or an inbound message. Literals in comments, in a `+`
+  concatenation, in a comparison and in the arguments of another exception type do not count; any other exclusion is
+  one entry with its reason in the test's `NotFixed` list (empty today). `Fixed.resx` may have no other name.
+- **Not translated**: texts built by concatenation with a file name in Identity (`<file> is a link.`,
+  `... is not valid.`), Core's `Outputs/` texts, `update.log` and other logs. The contrast warnings of a custom theme
+  are translated ([themes.md](themes.md), "Contrast").
 
 ## Peer text
 
