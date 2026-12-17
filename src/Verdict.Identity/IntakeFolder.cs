@@ -115,12 +115,15 @@ public sealed class IntakeFolder
     }
 
     /// <summary>Test-only (job 753): called with the file name before <see cref="Scan"/> reads a file, so a test
-    /// can hold a scan there. Null in production; it never gets a path or any file content.</summary>
+    /// can hold a scan there. Null in production; it never gets a path or any file content. Production code cannot
+    /// set it: this assembly grants <c>InternalsVisibleTo</c> to the two test assemblies only
+    /// (<c>Verdict.Identity.csproj</c>), not to <c>Verdict.Desktop</c>. Granting it to a production assembly would
+    /// widen the reach of both hooks.</summary>
     internal Action<string>? BeforeRead { get; set; }
 
     /// <summary>Test-only (job 753): called with the file name before <see cref="Delete"/> deletes a file (also
-    /// the delete of a file whose content a scan refuses). Null in production; it never gets a path or any file
-    /// content.</summary>
+    /// the delete of a file whose content a scan refuses). Null in production, and out of production code's reach
+    /// as <see cref="BeforeRead"/> is; it never gets a path or any file content.</summary>
     internal Action<string>? BeforeDelete { get; set; }
 
     /// <summary>One scan; see the class summary.</summary>
