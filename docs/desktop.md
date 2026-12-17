@@ -292,7 +292,12 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   clock's time zone) and what happens at it, "Supersedes" (none, or a decided request this instance asked, shown as
   "<question> (round N: <decided option>)"), with the note "Deciders who have not answered get one reminder a day
   before the deadline (or halfway there, if sooner)." Beside the form a "Decider preview" shows the question,
-  "Proposed by <own name, or "me"> · <rule>" and the options with "+" pros, "−" cons and the Recommended badge; it
+  "Proposed by <own name, or "me"> · <rule>" and the options with the Recommended badge, each with its pros on one line ("+ small, no
+  server") and its cons on one line ("− one writer"): the entries are trimmed, blank lines are left out, each
+  entry passes `SafeText.OneLine` and they are joined with ", " (an option without a pro or con has no such
+  line; a long line wraps). Under the preview surface, inside the `aside`, the note `DeciderPreviewNote` is always
+  shown (`p.helper-note.preview-note`, 11px): "Deciders get this request end-to-end encrypted and can comment
+  before recording a verdict." (job 760). The preview
   follows every field on each keystroke (text fields update on input; below the form in a window narrower than 900px). Send is disabled while the page's check returns a text, shown next to it (`role="status"`):
   "The deadline is not a time." for a deadline field that does not parse, else `CheckDraft`. A refusal from `Send`
   itself (too large) shows with `role="alert"` and the form stays filled in.
@@ -486,8 +491,9 @@ What the app's screens show differently from the mockup's (behaviour and texts s
   Sent is current; Reopen has its "New deadline" field; each reason names its author; a decider's chip says
   "Answered"; no "Published as ADR" line.
 - Sent: the card's head also shows the rule and "N of M deciders answered".
-- Propose: the preview puts each pro and con on its own line and has no helper note; an empty field has no sample
-  placeholder.
+- Propose: the helper note under the preview says "Deciders get this request end-to-end encrypted and can comment
+  before recording a verdict." instead of the mockup's "Deciders see encrypted options ...", because deciders see
+  the options in plain text and only the delivery is encrypted; an empty field has no sample placeholder.
 - Peers: "Copy" instead of "Copy my card", the card text is shown at once, the list is headed "Your peers", and a
   verified peer has the "Remove verification" button instead of a menu. "Your card" also has the "Create invite
   code" button and, after a click, the invite code field with its Copy button and the "Valid until" note; the

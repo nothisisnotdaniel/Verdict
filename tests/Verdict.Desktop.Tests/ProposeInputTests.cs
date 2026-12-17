@@ -41,6 +41,12 @@ public sealed class ProposeInputTests : IDisposable
         Assert.Contains("Vim", preview.QuerySelector("span.preview-title")!.TextContent, StringComparison.Ordinal);
         Assert.Equal("+ Fast", preview.QuerySelector("div.preview-pro")!.TextContent);
         Assert.Equal("\u2212 Steep", preview.QuerySelector("div.preview-con")!.TextContent);
+
+        // Job 760, AC-5: the joined line follows an input event alone, with no change event.
+        cut.FindAll("textarea.option-pros")[0].Input("a\nb");
+
+        preview = cut.FindAll("div.preview-option")[0];
+        Assert.Equal("+ a, b", Assert.Single(preview.QuerySelectorAll("div.preview-pro")).TextContent);
     }
 
     // AC-2: context is not in the preview; its value survives a re-render caused by another input.

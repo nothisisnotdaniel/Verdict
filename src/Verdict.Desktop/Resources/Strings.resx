@@ -543,6 +543,9 @@
   <data name="DeciderPreview" xml:space="preserve">
     <value>Decider preview</value>
   </data>
+  <data name="DeciderPreviewNote" xml:space="preserve">
+    <value>Deciders get this request end-to-end encrypted and can comment before recording a verdict.</value>
+  </data>
   <data name="SupersedesItem" xml:space="preserve">
     <value>{0} (round {1}: {2})</value>
   </data>

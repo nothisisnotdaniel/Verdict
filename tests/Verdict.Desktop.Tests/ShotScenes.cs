@@ -262,6 +262,18 @@ public sealed class ShotScenes
             ["SQLite", "Postgres"],
             previewed.Select(item => item.QuerySelector(".preview-option-name")!.TextContent));
         Assert.Contains("preview-option-item-rec", previewed[1].ClassList);
+        // Job 760: pros and cons on one line each, and the helper note under the surface, as the mockup's view E.
+        Assert.Equal(
+            ["+ small, no server", "\u2212 one writer"],
+            previewed[0].QuerySelectorAll(".preview-pro-con").Select(line => line.TextContent));
+        Assert.Equal(
+            ["+ many writers", "\u2212 a server to run"],
+            previewed[1].QuerySelectorAll(".preview-pro-con").Select(line => line.TextContent));
+        IElement note = Assert.Single(layout.QuerySelectorAll("aside.ask-preview-aside > p.helper-note.preview-note"));
+        Assert.Equal(
+            "Deciders get this request end-to-end encrypted and can comment before recording a verdict.",
+            note.TextContent);
+        Assert.Contains("preview-surface", note.PreviousElementSibling!.ClassList);
         Save("propose", cut);
     }
 

@@ -96,6 +96,22 @@ public sealed partial class LocalisedPagesTests : IDisposable
         Assert.Equal("Vorgeschlagen von Alice", atA.Find("span.asker").TextContent);
     }
 
+    // Job 760, AC-7: the Propose preview's helper note is the German resx entry.
+    [Fact]
+    public void ProposePreviewNote_InGerman()
+    {
+        IRenderedComponent<ProposePage> cut = pages.Render<ProposePage>(trio.A);
+
+        string shown = Assert.Single(cut.FindAll("aside.decider-preview p.helper-note.preview-note")).TextContent;
+
+        Assert.Equal(Resx("Strings.de.resx")["DeciderPreviewNote"], shown);
+        Assert.Equal(
+            "Entscheider erhalten diese Anfrage Ende-zu-Ende-verschlüsselt und können kommentieren, "
+            + "bevor sie ihr Votum abgeben.",
+            shown);
+        Assert.NotEqual(Resx("Strings.resx")["DeciderPreviewNote"], shown);
+    }
+
     // AC-7: peer text that equals an English UI or fixed text renders unchanged in German.
     [Fact]
     public async Task PeerText_IsNeverTranslated()
