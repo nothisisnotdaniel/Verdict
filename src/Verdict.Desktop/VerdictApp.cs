@@ -1719,8 +1719,8 @@ internal sealed partial class VerdictApp : IDisposable
     /// <summary>Saves <paramref name="next"/> as the request list, then adds <paramref name="items"/> to the outbox;
     /// when either fails nothing changes (the request file is written back) and it returns
     /// <see cref="SaveFailed"/>, or <see cref="CopyFailed"/> when the save stopped because the copy of an older
-    /// request file could not be written. With <paramref name="maxBytes"/> (a received change) a request file that would be
-    /// larger throws <see cref="RequestFileFullException"/> before anything is written.</summary>
+    /// request file could not be written. With <paramref name="maxBytes"/> (a received change) a request file that
+    /// would be larger throws <see cref="RequestFileFullException"/> before anything is written.</summary>
     private string? Commit(List<StoredRequest> next, IReadOnlyList<OutboxItem> items, long? maxBytes = null)
     {
         try
