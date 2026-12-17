@@ -12,7 +12,8 @@ namespace Verdict.Core.Tests.Outputs;
 /// ADR) refuses a symbolic link at the path; without it the link is followed, as the webhook secret needs. Job 727:
 /// a FIFO or a socket is refused with <see cref="IOException"/>, with and without <c>noFollow</c>, and never
 /// blocks. Job 752: on Windows <c>noFollow</c> opens the entry itself and checks the opened handle, never the
-/// path.</summary>
+/// path. Job 754: the relative-path test runs on every OS in a <see cref="CurrentFolderScratch"/>
+/// folder.</summary>
 public sealed class RegularFileTests : IDisposable
 {
     private readonly DirectoryInfo temp = Directory.CreateTempSubdirectory("verdict-regular-file-");
@@ -90,28 +91,20 @@ public sealed class RegularFileTests : IDisposable
         Assert.Equal("decision", ReadAll(second));
     }
 
-    // Job 752 AC-1
-    [WindowsFact]
-    public void Windows_NoFollow_RelativePath_Opens()
+    // Job 752 AC-1, job 754 AC-1
+    [Fact]
+    public void NoFollow_RelativePath_Opens()
     {
         // Relative to the current folder, which no test of this assembly changes; the temp folder may be on
-        // another drive, so this test's folder is made in the current one.
-        string name = "verdict-regular-file-" + Guid.NewGuid().ToString("N");
-        string folder = Path.Combine(Directory.GetCurrentDirectory(), name);
-        Directory.CreateDirectory(folder);
-        try
+        // another drive, so this test's folder is made in the current one and removed by the scratch itself.
+        using CurrentFolderScratch scratch = new();
+        File.WriteAllText(Path.Combine(scratch.FullPath, "0001-file.md"), "relative");
+        string relative = Path.Combine(scratch.Name, "0001-file.md");
+        Assert.False(Path.IsPathRooted(relative));
+
+        using (SafeFileHandle handle = RegularFile.OpenRead(relative, noFollow: true))
         {
-            File.WriteAllText(Path.Combine(folder, "0001-file.md"), "relative");
-            string relative = Path.Combine(name, "0001-file.md");
-            Assert.False(Path.IsPathRooted(relative));
-
-            using SafeFileHandle handle = RegularFile.OpenRead(relative, noFollow: true);
-
             Assert.Equal("relative", ReadAll(handle));
-        }
-        finally
-        {
-            TempFolders.Delete(folder);
         }
     }
 
