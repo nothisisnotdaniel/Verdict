@@ -1,7 +1,10 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Verdict.Tests.Shared;
 
@@ -9,7 +12,8 @@ namespace Verdict.Core.Tests.Outputs;
 
 /// <summary>A minimal HTTP/1.1 server on <c>127.0.0.1</c>, port 0: it accepts connections one at a time, reads one
 /// request (headers and a <c>Content-Length</c> body), records it and answers with a fixed status, an optional
-/// <c>Location</c> and <c>Connection: close</c>. It counts every accepted connection.</summary>
+/// <c>Location</c> and <c>Connection: close</c>. It counts every accepted connection. With a certificate it speaks TLS
+/// on every connection (a client that fails the handshake leaves no request).</summary>
 internal sealed class LoopbackHttpServer : IAsyncDisposable
 {
     private const int MaxHeaderBytes = 64 * 1024;
@@ -18,15 +22,24 @@ internal sealed class LoopbackHttpServer : IAsyncDisposable
     private readonly TcpListener listener;
     private readonly HttpStatusCode status;
     private readonly Uri? location;
+    private readonly X509Certificate2? certificate;
     private readonly ConcurrentQueue<LoopbackRequest> requests = new();
     private readonly CancellationTokenSource stop = new();
     private readonly Task loop;
     private int connections;
 
     public LoopbackHttpServer(HttpStatusCode status, Uri? location = null)
+        : this(status, location, null)
+    {
+    }
+
+    /// <summary>A server that speaks TLS with <paramref name="certificate"/> when it is not null (the caller keeps
+    /// and disposes it).</summary>
+    public LoopbackHttpServer(HttpStatusCode status, Uri? location, X509Certificate2? certificate)
     {
         this.status = status;
         this.location = location;
+        this.certificate = certificate;
         listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         Port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -90,17 +103,31 @@ internal sealed class LoopbackHttpServer : IAsyncDisposable
                 // purpose: it ends the loop, and DisposeAsync swallows it.
                 try
                 {
-                    await ServeAsync(client.GetStream());
+                    if (certificate is null)
+                    {
+                        await ServeAsync(client.GetStream());
+                    }
+                    else
+                    {
+                        await using SslStream tls = new(client.GetStream(), leaveInnerStreamOpen: false);
+                        await tls.AuthenticateAsServerAsync(
+                            new SslServerAuthenticationOptions { ServerCertificate = certificate }, stop.Token);
+                        await ServeAsync(tls);
+                    }
                 }
                 catch (IOException)
                 {
                     // The client went away; nothing to record.
                 }
+                catch (AuthenticationException)
+                {
+                    // The TLS handshake failed; nothing to record.
+                }
             }
         }
     }
 
-    private async Task ServeAsync(NetworkStream stream)
+    private async Task ServeAsync(Stream stream)
     {
         byte[] buffer = new byte[8192];
         List<byte> received = [];
