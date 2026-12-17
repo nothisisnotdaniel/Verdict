@@ -158,8 +158,11 @@ book as on a first start ([identity.md](identity.md), "Two apps, one folder"). A
   `InviteCode.ProvesReply` for an invite that is open, not expired and not used ("The invite reply matches no
   open invite."; a known peer's reply needs that proof as well). Then, in one change of `peers.json`: an unknown
   sender is added and marked Verified; a peer known with the same keys is marked Verified and keeps its stored
-  name; a signing key known with another sealing key gets the `PeerBook.Add` text; a card whose name a known peer
-  with other keys has is added Unverified (the lookalike rule). A reply that is taken uses its invite up (one
+  name; a signing key known with another sealing key gets the `PeerBook.Add` text; a card whose name reads as
+  the own name or as the name of a known peer with other keys is added Unverified (the lookalike rule, here on
+  the names as shown, `SafeText.OneLine` of both, so a name that differs only in what the pages fold, a line
+  break, a tab or one hidden character for another, gives no Verified lookalike; with the exact same name
+  `PeerBook.Add` also clears the known peer's flag). A reply that is taken uses its invite up (one
   reply per invite; `Invite` reads null when it was the shown one), sets `InviteAcceptedBy` and fires `Changed`.
   A refused reply is counted and deleted like every refused blob, uses up no invite, changes no peer and is
   never answered. When `peers.json` cannot be saved, `Receive` returns false: the blob stays on the relay and the

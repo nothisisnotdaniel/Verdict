@@ -285,8 +285,10 @@ internal sealed partial class VerdictApp
     /// sender's while an invite is open): the card must parse and carry that signing key
     /// (<see cref="InviteReplyInvalid"/>), and the proof must be the one an open, unexpired invite gives for the
     /// card (<see cref="InviteReplyNoMatch"/>). Then the sender is added as a Verified peer; one already known with
-    /// the same keys is marked Verified and keeps its stored name; a card whose name equals (ordinal) a known
-    /// peer's name with other keys is added Unverified (the lookalike rule of <see cref="PeerBook.Add"/>). The
+    /// the same keys is marked Verified and keeps its stored name; a card whose name reads as a known peer's name
+    /// with other keys, or as the own name, is added Unverified (the lookalike rule of <see cref="PeerBook.Add"/>,
+    /// here on the names as shown, <see cref="SafeText.OneLine"/>, so a name that differs only in what the pages
+    /// fold (a line break, a tab, one hidden character for another) is no way to a Verified lookalike). The
     /// invite is used up only when the peer was saved: a refused reply (also a <see cref="PeerBook.Add"/> refusal)
     /// leaves it open. Throws <see cref="StoreException"/> when <c>peers.json</c> could not be saved (the blob
     /// stays on the relay and the invite open). Called under the state lock.</summary>
@@ -328,7 +330,11 @@ internal sealed partial class VerdictApp
                 return;
             }
 
-            bool lookalike = current.Peers.Any(other => string.Equals(other.Name, peer.Name, StringComparison.Ordinal));
+            // Decided on the names as the pages show them, and before Add puts the sender into the book.
+            string shown = SafeText.OneLine(peer.Name);
+            bool lookalike = string.Equals(SafeText.OneLine(settings.Name), shown, StringComparison.Ordinal)
+                || current.Peers.Any(
+                    other => string.Equals(SafeText.OneLine(other.Name), shown, StringComparison.Ordinal));
             // Refuses the own keys and a known signing or sealing key with another partner key.
             current.Add(peer);
             if (!lookalike)

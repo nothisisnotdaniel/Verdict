@@ -425,6 +425,41 @@ public sealed class InviteReplyTests : IDisposable
         Assert.All(alice.Peers, peer => Assert.False(peer.Verified));
     }
 
+    // Security review nit 1: the auto-Verified decision compares the names as the pages show them. A name that
+    // differs from a Verified peer's name, or from the own name, only in what SafeText.OneLine folds (a line break
+    // or a tab to spaces, every hidden character to the same mark) is added Unverified; the known peer keeps its
+    // flag (PeerBook.Add sees another name).
+    [Theory]
+    [InlineData("Bob\nDoe", "Bob Doe")]
+    [InlineData("Bob\r\nDoe", "Bob Doe")]
+    [InlineData("Bob\tDoe", "Bob    Doe")]
+    [InlineData("Bob\u202EDoe", "Bob\u200BDoe")]
+    [InlineData("Alice\nDoe", "Alice Doe")]
+    public async Task Reply_UnderANameThatReadsAsAKnownOrTheOwnName_IsAddedUnverified(string name, string taken)
+    {
+        Assert.NotEqual(taken, name);
+        Assert.Equal(SafeText.OneLine(taken), SafeText.OneLine(name));
+        bool own = taken.StartsWith("Alice", StringComparison.Ordinal);
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Mallory", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null((own ? alice : carol).SaveSettings(taken, net.RelayUrl.AbsoluteUri));
+        Assert.Null(bob.SaveSettings(name, net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
+        Assert.True(alice.Peers[0].Verified);
+        Assert.Equal(name, alice.Peers[1].Name);
+        Assert.False(alice.Peers[1].Verified);
+        Assert.Equal(0, alice.RefusedCount);
+        Assert.Null(alice.Invite);
+    }
+
     // AC-11: peers.json cannot be saved while A takes the reply (another program holds the identity lock and the
     // store does not wait): the blob stays on the relay, the invite stays open, and the next poll takes it.
     [Fact]

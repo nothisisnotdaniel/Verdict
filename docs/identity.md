@@ -121,7 +121,8 @@ Both parts are canonical base64url without padding, 22 characters each, 63 chara
   The id is not in the code text, and the secret cannot be computed from it.
 - reply key: SHA-256 over ASCII `verdict-invite-reply-v2\n` followed by the secret bytes (32 bytes, never sent).
 - `check`: the first 16 bytes of SHA-256 over ASCII `verdict-invite-v2\n` followed by the exact card bytes the
-  inviter uploaded (the UTF-8 text of `PeerCard.Format`). The relay never sees it.
+  inviter uploaded (the UTF-8 text of `PeerCard.Format`). The relay holds the card and could compute a check, but
+  cannot change this one: it is in the code, which the relay never sees.
 
 `InviteCode.Create(random, card)` makes a code, `InviteCode.Parse(text)` reads one (outer white space is ignored)
 and `Matches(card)` compares the check in fixed time. `Parse` refuses with "The invite code is not valid." a text
@@ -154,6 +155,10 @@ What the code gives and does not give:
   become a Verified peer of the inviter under a name of its choice. The inviter sees that name in the note
   "<name> accepted your invite and is now in your peers." and in the peer list, and can remove the verification
   there. A code is therefore worth as much as the channel it travelled over, in both directions.
+- A reply under a name that reads as the inviter's own name or as a known peer's name (compared as shown, after
+  `SafeText.OneLine`) is added Unverified. With the exact name of a known peer, `PeerBook.Add` also clears that
+  peer's Verified flag, as a pasted card of that name does: whoever holds a code can so make the inviter compare
+  one fingerprint again, and nothing more. The note does not say this; the peer list shows both as Unverified.
 - Both apps mark the other side Verified without a fingerprint compare: the code is the out-of-band check, just
   as the manual compare is worth as much as the channel used to compare.
 - The inviter's app keeps its open codes in memory only: after a restart of the inviter's app a reply to an

@@ -1109,6 +1109,8 @@ internal sealed partial class VerdictApp : IDisposable
         }
         catch (IdentityException)
         {
+            // Tried after any refusal of Open, so a known sender's refused blob is decrypted and checked twice;
+            // that is harmless, because UnknownInviteReply gives nothing for a sender that is in the book.
             if (UnknownInviteReply(blob) is { } reply)
             {
                 return ReceiveInviteReply(reply.SenderKey, reply.Payload);
