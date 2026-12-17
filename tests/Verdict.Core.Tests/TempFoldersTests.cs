@@ -106,6 +106,31 @@ public sealed class TempFoldersTests : IDisposable
         Assert.Equal(0, calls);
     }
 
+    // Job 754 AC-5
+    [Fact]
+    public void ExistingFolderInTheCurrentFolderIsRefusedAndLeft()
+    {
+        // The delete only counts, so a weakened guard fails here (at the 200 ms limit) without deleting anything.
+        int calls = 0;
+        string inCurrent = Path.Combine(Directory.GetCurrentDirectory(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(inCurrent);
+        try
+        {
+            ArgumentException refused = Assert.Throws<ArgumentException>(
+                () => TempFolders.Delete(inCurrent, _ => calls++, TimeSpan.FromMilliseconds(200)));
+
+            Assert.Equal("path", refused.ParamName);
+            Assert.Equal(0, calls);
+            Assert.True(Directory.Exists(inCurrent));
+        }
+        finally
+        {
+            Directory.Delete(inCurrent);
+        }
+
+        Assert.False(Directory.Exists(inCurrent));
+    }
+
     [Fact]
     public void BothTestProjectsLinkTheOneSharedCopy()
     {
@@ -138,7 +163,7 @@ public sealed class TempFoldersTests : IDisposable
         Assert.Contains("TempFolders.Delete(", text, StringComparison.Ordinal);
     }
 
-    private static bool IsBuildOutput(string file)
+    internal static bool IsBuildOutput(string file)
     {
         string[] parts = file.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return parts.Contains("bin", StringComparer.Ordinal) || parts.Contains("obj", StringComparer.Ordinal);
