@@ -110,7 +110,8 @@ public sealed class RequestStore
     }
 
     /// <summary>Writes every request; throws <see cref="IdentityException"/> when the file cannot be written or is
-    /// over the 64 MiB file cap.</summary>
+    /// over the 64 MiB file cap, and <see cref="RequestCopyException"/> when the copy of an older file cannot be
+    /// written (the file is then not touched).</summary>
     public void Save(IReadOnlyList<StoredRequest> requests)
     {
         Save(requests, null);
@@ -209,20 +210,46 @@ public sealed class RequestStore
     }
 
     /// <summary>Copies the file as it is to <see cref="CopyFileName"/> of <paramref name="version"/>, unless that copy
-    /// exists already (it is never overwritten) or the file is gone.</summary>
+    /// exists already (it is never overwritten) or the file is gone. Throws <see cref="RequestCopyException"/> when
+    /// the copy cannot be looked for or written; a failure to read <c>requests.json</c> itself keeps its own
+    /// exception, so the copy is not named as the cause.</summary>
     private void KeepCopy(int version)
     {
         string name = CopyFileName(version);
-        if (OwnerOnlyFile.Exists(Path.Combine(folder, name)))
+        bool kept;
+        try
+        {
+            kept = OwnerOnlyFile.Exists(Path.Combine(folder, name));
+        }
+        catch (Exception error) when (IsCopyError(error))
+        {
+            throw new RequestCopyException();
+        }
+
+        if (kept)
         {
             return;
         }
 
         byte[]? current = file.ReadOrNull();
-        if (current is not null)
+        if (current is null)
+        {
+            return;
+        }
+
+        try
         {
             new JsonFile(folder, name, "The request file copy", MaxFileBytes, owner, platform).Write(current);
         }
+        catch (Exception error) when (IsCopyError(error))
+        {
+            throw new RequestCopyException();
+        }
+    }
+
+    private static bool IsCopyError(Exception error)
+    {
+        return error is IdentityException or IOException or UnauthorizedAccessException;
     }
 
     private static StoredRequest Read(JsonElement element, string error, int version)
