@@ -279,38 +279,74 @@ internal sealed partial class VerdictApp
     }
 
     /// <summary>True when <paramref name="peer"/>'s name reads (<see cref="NameKey"/>) as the own name or as the
-    /// name of a peer of <paramref name="current"/> with another signing key.</summary>
+    /// name of a peer of <paramref name="current"/> with another signing key. Also true, the safe way, when one
+    /// of these names has no key (<see cref="NameKey"/> gave null), so such a reply is never marked Verified by
+    /// itself.</summary>
     private bool ReadsAsAnother(PeerBook current, PublicIdentity peer)
     {
-        string key = NameKey(peer.Name);
-        return string.Equals(NameKey(settings.Name), key, StringComparison.Ordinal)
-            || current.Peers.Any(
-                other => !other.HasSigningKey(peer.SigningKey)
-                    && string.Equals(NameKey(other.Name), key, StringComparison.Ordinal));
+        string? key = NameKey(peer.Name);
+        string? own = NameKey(settings.Name);
+        if (key is null || own is null || string.Equals(own, key, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (PublicIdentity other in current.Peers)
+        {
+            if (other.HasSigningKey(peer.SigningKey))
+            {
+                continue;
+            }
+
+            string? otherKey = NameKey(other.Name);
+            if (otherKey is null || string.Equals(otherKey, key, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The key two names are compared by for the decision to mark an invite reply's sender Verified, and
     /// for nothing else: <see cref="SafeText.OneLine"/>, then without every invisible code point
-    /// (<see cref="IsInvisible"/>), normalised to NFKC (so a composed and a decomposed letter, and a letter and its
-    /// compatibility forms, are one), every Unicode white space a space, runs of spaces one space, and trimmed.
+    /// (<see cref="IsInvisible"/>), every Unicode noncharacter (U+FFFE, U+FFFF and the others, which
+    /// <see cref="string.Normalize()"/> may refuse) as U+FFFD, normalised to NFKC (so a composed and a decomposed
+    /// letter, and a letter and its compatibility forms, are one), every Unicode white space a space, runs of
+    /// spaces one space, and trimmed.
     /// Names the pages show alike so get the same key; letters of other scripts that look alike (homoglyphs) do
-    /// not, they stay with the fingerprint compare.</summary>
-    private static string NameKey(string name)
+    /// not, they stay with the fingerprint compare. Null when the name still cannot be normalised: the caller
+    /// then takes the safe side. The name is a peer's text, so this never throws.</summary>
+    private static string? NameKey(string name)
     {
         // Invisible code points go first, so a letter and its combining mark with one of them in between still
         // compose; EnumerateRunes reads a lone surrogate as U+FFFD, so Normalize never sees one.
         StringBuilder visible = new();
         foreach (Rune rune in SafeText.OneLine(name).EnumerateRunes())
         {
-            if (!IsInvisible(rune))
+            if (IsNoncharacter(rune))
+            {
+                visible.Append('\uFFFD');
+            }
+            else if (!IsInvisible(rune))
             {
                 visible.Append(rune.ToString());
             }
         }
 
+        string normalised;
+        try
+        {
+            normalised = visible.ToString().Normalize(NormalizationForm.FormKC);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+
         StringBuilder builder = new();
         bool space = false;
-        foreach (Rune rune in visible.ToString().Normalize(NormalizationForm.FormKC).EnumerateRunes())
+        foreach (Rune rune in normalised.EnumerateRunes())
         {
             if (IsInvisible(rune))
             {
@@ -340,6 +376,14 @@ internal sealed partial class VerdictApp
     /// grapheme joiner (U+034F), the Khmer inherent vowels (U+17B4, U+17B5), the Hangul fillers (U+115F, U+1160,
     /// U+3164, U+FFA0), the variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) and the whole tag block
     /// (U+E0000 to U+E007F).</summary>
+    /// <summary>True for the 66 Unicode noncharacters: U+FDD0 to U+FDEF and the last two code points of every
+    /// plane (U+FFFE, U+FFFF, U+1FFFE and so on).</summary>
+    private static bool IsNoncharacter(Rune rune)
+    {
+        int value = rune.Value;
+        return (value >= 0xFDD0 && value <= 0xFDEF) || (value & 0xFFFE) == 0xFFFE;
+    }
+
     private static bool IsInvisible(Rune rune)
     {
         int value = rune.Value;

@@ -160,11 +160,15 @@ What the code gives and does not give:
   by a key made for this decision only (`NameKey`): `SafeText.OneLine`; then without every invisible code point,
   which is the Unicode category Format (Cf: the soft hyphen, the zero-width joiners, U+061C, U+180E, U+2061 to
   U+2064 and more), U+034F, U+17B4, U+17B5, the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0), the variation
-  selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) and the tag characters (U+E0000 to U+E007F); then normalised
+  selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) and the tag characters (U+E0000 to U+E007F); every Unicode
+  noncharacter (U+FDD0 to U+FDEF, U+FFFE, U+FFFF and the last two code points of each further plane) as U+FFFD,
+  because the runtime refuses to normalise U+FFFE; then normalised
   to NFKC, so a composed and a decomposed letter ("ë" as one code point or as "e" with a combining mark) and a
   letter and its compatibility forms (a fullwidth "Ｂ") are one; then every Unicode white space as one space,
   runs collapsed, trimmed. NFKC and not NFC because the key only decides whether a sender is marked Verified
-  without a compare, so folding more is the safe side; the key is never stored or shown. Not covered: letters of
+  without a compare, so folding more is the safe side; the key is never stored or shown. A name that still
+  cannot be normalised has no key, and the reply is then not marked Verified: taking a reply never throws on a
+  name. Not covered: letters of
   another script that look the same (homoglyphs, a Cyrillic "о" for a Latin "o"). A sender with such a name is
   still marked Verified, so these stay with the fingerprint compare, as for a pasted card. With the exact name
   of a known peer, `PeerBook.Add` also clears that peer's Verified flag, as a pasted card of that name does:

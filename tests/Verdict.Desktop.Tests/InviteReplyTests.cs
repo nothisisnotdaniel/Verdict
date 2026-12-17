@@ -538,6 +538,10 @@ public sealed class InviteReplyTests : IDisposable
     [InlineData("Zoe\u2063\u0308 Doe", "Zo\u00EB Doe")]
     [InlineData("\uFF22ob Doe", "Bob Doe")]
     [InlineData("Al\u2063ice Doe", "Alice Doe")]
+    // Round 5: a noncharacter counts as U+FFFD, so two names that differ only in which one they hold are one.
+    [InlineData("Bo\uFFFEb Doe", "Bo\uFFFFb Doe")]
+    [InlineData("Bo\uFFFEb Doe", "Bo\uFFFDb Doe")]
+    [InlineData("Al\uFDD0ice Doe", "Al\uFFFEice Doe")]
     [InlineData("Alice\U000E0020 Do\uFE00e", "Alice Doe")]
     public async Task Reply_UnderANameThatReadsAsAKnownOrTheOwnName_IsAddedUnverified(string name, string taken)
     {
@@ -566,6 +570,40 @@ public sealed class InviteReplyTests : IDisposable
             "This peer is not verified, because its name reads like your own or like a peer you know. "
             + "Compare fingerprints before you trust it.",
             alice.InviteAcceptedWarning);
+    }
+
+    // Round 5 (round 4 security finding 1): string.Normalize refuses U+FFFE, and a name may hold it. Whether it is
+    // in the reply's card, in a stored peer or in the own name, the reply is handled and Receive does not throw;
+    // no name reads as another here, so the sender is marked Verified as usual.
+    [Theory]
+    [InlineData("reply", "Bo\uFFFEb")]
+    [InlineData("peer", "Ca\uFFFErol")]
+    [InlineData("own", "Al\uFFFEice")]
+    [InlineData("reply", "\uFFFE")]
+    [InlineData("reply", "Bo\uFFFFb")]
+    [InlineData("peer", "Ca\uFDD0rol")]
+    [InlineData("own", "Al\U0001FFFEice")]
+    [InlineData("reply", "Bo\U0010FFFFb")]
+    public async Task Reply_WithANoncharacterInAName_IsHandled(string where, string name)
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        VerdictApp renamed = where == "reply" ? bob : where == "peer" ? carol : alice;
+        Assert.Null(renamed.SaveSettings(name, net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
+        Assert.Equal(where == "peer" ? name : "Carol", alice.Peers[0].Name);
+        Assert.Equal(where == "reply" ? name : "Bob", alice.Peers[1].Name);
+        Assert.True(alice.Peers[1].Verified);
+        Assert.Equal(0, alice.RefusedCount);
+        Assert.Null(alice.Invite);
+        Assert.Null(alice.InviteAcceptedWarning);
     }
 
     // Round 2 (feedback 1): the exact name of a known peer that was not verified clears nothing, so the line is the
