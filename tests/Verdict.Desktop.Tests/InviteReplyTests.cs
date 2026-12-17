@@ -5,6 +5,7 @@ using Verdict.Core.Messages;
 using Verdict.Core.Relay;
 using Verdict.Core.Tests.Identity;
 using Verdict.Identity;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Desktop.Tests;
 
@@ -364,6 +365,70 @@ public sealed class InviteReplyTests : IDisposable
         Assert.Equal(0, alice.RefusedCount);
     }
 
+    // AC-14 (round 3): the sender is already a peer, kept Unverified, and its stored name reads as another peer's
+    // name or as the own one: the reply does not mark it Verified, the line says so, and the invite is used.
+    [Theory]
+    [InlineData("Bob\nDoe", "Bob Doe", false)]
+    [InlineData("Bob  Doe", "Bob Doe", false)]
+    [InlineData("Bob Doe", "Bob Doe", false)]
+    [InlineData("Alice\u00A0Doe", "Alice Doe", true)]
+    public async Task Reply_FromAKnownPeerWhoseNameReadsAsAnother_StaysUnverified(string name, string taken, bool own)
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Mallory", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null((own ? alice : carol).SaveSettings(taken, net.RelayUrl.AbsoluteUri));
+        Assert.Null(bob.SaveSettings(name, net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        bool carolVerified = alice.Peers[0].Verified;
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
+        Assert.False(alice.Peers[1].Verified);
+        Assert.Equal(carolVerified, alice.Peers[0].Verified);
+        Assert.Equal(name, alice.InviteAcceptedBy);
+        Assert.Equal(VerdictApp.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
+        Assert.Equal(0, alice.RefusedCount);
+        Assert.Null(alice.Invite);
+        // The stored flag, too: a new instance on the folder reads the same (the harness finds the folder by the
+        // name the instance was opened with, so not after the own name changed).
+        if (!own)
+        {
+            VerdictApp reopened = net.Reopen(alice, 1, null);
+            Waits.Until(() => reopened.Peers.Count == 2, "Peers has two entries");
+            Assert.False(reopened.Peers[1].Verified);
+        }
+    }
+
+    // AC-14 (round 3): a known peer the user verified by hand keeps its flag, and no line claims otherwise.
+    [Fact]
+    public async Task Reply_FromAVerifiedPeerWhoseNameReadsAsAnother_KeepsItsFlagWithoutALine()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Mallory", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(carol.SaveSettings("Bob Doe", net.RelayUrl.AbsoluteUri));
+        Assert.Null(bob.SaveSettings("Bob  Doe", net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        Assert.True(alice.Peers[1].Verified);
+        Assert.False(alice.Peers[0].Verified);
+        Assert.Equal("Bob  Doe", alice.InviteAcceptedBy);
+        Assert.Null(alice.InviteAcceptedWarning);
+        Assert.Null(alice.Invite);
+    }
+
     // AC-10 (and the spec review's nit 2): a known peer's reply needs the proof of an open invite as well; without
     // one it changes nothing.
     [Fact]
@@ -442,10 +507,22 @@ public sealed class InviteReplyTests : IDisposable
     [InlineData("Bob\tDoe", "Bob    Doe")]
     [InlineData("Bob\u202EDoe", "Bob\u200BDoe")]
     [InlineData("Alice\nDoe", "Alice Doe")]
+    // Round 3: what OneLine keeps and the pages still show alike: runs of spaces, outer spaces, other white space,
+    // the soft hyphen and the zero-width joiners; a tab (four spaces after OneLine) reads as one space too.
+    [InlineData("Bob  Doe", "Bob Doe")]
+    [InlineData("Bob Doe ", "Bob Doe")]
+    [InlineData(" Bob Doe", "Bob Doe")]
+    [InlineData("Bob\u00A0Doe", "Bob Doe")]
+    [InlineData("Bob\u2003Doe", "Bob Doe")]
+    [InlineData("Bob\tDoe", "Bob Doe")]
+    [InlineData("Bo\u00ADb Doe", "Bob Doe")]
+    [InlineData("Bo\u200Cb Doe", "Bob Doe")]
+    [InlineData("Bo\u200Db Doe", "Bob Doe")]
+    [InlineData("Alice \u00A0Doe", "Alice Doe")]
+    [InlineData("Al\u00ADice Doe", "Alice Doe")]
     public async Task Reply_UnderANameThatReadsAsAKnownOrTheOwnName_IsAddedUnverified(string name, string taken)
     {
         Assert.NotEqual(taken, name);
-        Assert.Equal(SafeText.OneLine(taken), SafeText.OneLine(name));
         bool own = taken.StartsWith("Alice", StringComparison.Ordinal);
         VerdictApp alice = net.Open("Alice", 1);
         VerdictApp bob = net.Open("Mallory", 2);

@@ -278,6 +278,51 @@ internal sealed partial class VerdictApp
         return openInvites.Count > 0;
     }
 
+    /// <summary>True when <paramref name="peer"/>'s name reads (<see cref="NameKey"/>) as the own name or as the
+    /// name of a peer of <paramref name="current"/> with another signing key.</summary>
+    private bool ReadsAsAnother(PeerBook current, PublicIdentity peer)
+    {
+        string key = NameKey(peer.Name);
+        return string.Equals(NameKey(settings.Name), key, StringComparison.Ordinal)
+            || current.Peers.Any(
+                other => !other.HasSigningKey(peer.SigningKey)
+                    && string.Equals(NameKey(other.Name), key, StringComparison.Ordinal));
+    }
+
+    /// <summary>The key two names are compared by for the decision to mark an invite reply's sender Verified, and
+    /// for nothing else: <see cref="SafeText.OneLine"/>, then without the soft hyphen (U+00AD) and the zero-width
+    /// joiners (U+200C, U+200D), every Unicode white space a space, runs of spaces one space, and trimmed. Names
+    /// the pages show alike so get the same key; letters of other scripts that look alike (homoglyphs) do not, they
+    /// stay with the fingerprint compare.</summary>
+    private static string NameKey(string name)
+    {
+        StringBuilder builder = new();
+        bool space = false;
+        foreach (char c in SafeText.OneLine(name))
+        {
+            if (c == '\u00AD' || c == '\u200C' || c == '\u200D')
+            {
+                continue;
+            }
+
+            if (char.IsWhiteSpace(c))
+            {
+                space = builder.Length > 0;
+                continue;
+            }
+
+            if (space)
+            {
+                builder.Append(' ');
+                space = false;
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString();
+    }
+
     private void DropExpiredInvites()
     {
         DateTimeOffset now = time.GetUtcNow();
@@ -313,10 +358,10 @@ internal sealed partial class VerdictApp
     /// sender's while an invite is open): the card must parse and carry that signing key
     /// (<see cref="InviteReplyInvalid"/>), and the proof must be the one an open, unexpired invite gives for the
     /// card (<see cref="InviteReplyNoMatch"/>). Then the sender is added as a Verified peer; one already known with
-    /// the same keys is marked Verified and keeps its stored name; a card whose name reads as a known peer's name
-    /// with other keys, or as the own name, is added Unverified (the lookalike rule of <see cref="PeerBook.Add"/>,
-    /// here on the names as shown, <see cref="SafeText.OneLine"/>, so a name that differs only in what the pages
-    /// fold (a line break, a tab, one hidden character for another) is no way to a Verified lookalike). The
+    /// the same keys is marked Verified and keeps its stored name; a sender whose name reads as another peer's
+    /// name, or as the own name, is not marked Verified: a new one is added Unverified, a known one keeps the flag
+    /// it has (the lookalike rule of <see cref="PeerBook.Add"/>, here on <see cref="NameKey"/>, so a name that
+    /// differs only in what the pages show alike is no way to a Verified lookalike). The
     /// invite is used up only when the peer was saved: a refused reply (also a <see cref="PeerBook.Add"/> refusal)
     /// leaves it open. Throws <see cref="StoreException"/> when <c>peers.json</c> could not be saved (the blob
     /// stays on the relay and the invite open). Called under the state lock.</summary>
@@ -356,15 +401,22 @@ internal sealed partial class VerdictApp
             if (known is not null && known.HasSealingKey(peer.SealingKey))
             {
                 name = known.Name;
-                current.SetVerified(peer.SigningKey, true);
+                // The stored name is the one the pages show. When it reads as the own name or another peer's, the
+                // reply verifies nothing: the flag stays as it is, set or not.
+                if (!ReadsAsAnother(current, known))
+                {
+                    current.SetVerified(peer.SigningKey, true);
+                }
+                else if (!current.IsVerified(peer.SigningKey))
+                {
+                    warning = InviteAcceptedUnverified;
+                }
+
                 return;
             }
 
-            // Decided on the names as the pages show them, and before Add puts the sender into the book.
-            string shown = SafeText.OneLine(peer.Name);
-            bool lookalike = string.Equals(SafeText.OneLine(settings.Name), shown, StringComparison.Ordinal)
-                || current.Peers.Any(
-                    other => string.Equals(SafeText.OneLine(other.Name), shown, StringComparison.Ordinal));
+            // Decided before Add puts the sender into the book.
+            bool lookalike = ReadsAsAnother(current, peer);
             // Mirrors the lookalike rule of PeerBook.Add (exact name, ordinal), which clears the Verified flag of
             // such a peer: when that rule changes, this check changes with it.
             bool clears = current.Peers.Any(

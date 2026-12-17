@@ -155,8 +155,13 @@ What the code gives and does not give:
   become a Verified peer of the inviter under a name of its choice. The inviter sees that name in the note
   "<name> accepted your invite and is now in your peers." and in the peer list, and can remove the verification
   there. A code is therefore worth as much as the channel it travelled over, in both directions.
-- A reply under a name that reads as the inviter's own name or as a known peer's name (compared as shown, after
-  `SafeText.OneLine`) is added Unverified. With the exact name of a known peer, `PeerBook.Add` also clears that
+- A reply under a name that reads as the inviter's own name or as another peer's name is not marked Verified: a
+  new sender is added Unverified, and a sender already in the book keeps the flag it has. The names are compared
+  by a key made for this decision only: `SafeText.OneLine`, then without the soft hyphen (U+00AD) and the
+  zero-width joiners (U+200C, U+200D), every Unicode white space as one space, runs collapsed, trimmed. Not
+  covered: letters of another script that look the same (homoglyphs, a Cyrillic "о" for a Latin "o"); those stay
+  with the fingerprint compare, as for a pasted card. With the exact name of a known peer, `PeerBook.Add` also clears
+  that
   peer's Verified flag, as a pasted card of that name does: whoever holds a code can so make the inviter compare
   one fingerprint again, and nothing more. The Peers page says so in a fixed line under the note
   ([desktop.md](desktop.md), "Pages"), and the peer list shows both as Unverified.

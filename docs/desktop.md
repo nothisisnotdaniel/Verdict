@@ -159,10 +159,14 @@ book as on a first start ([identity.md](identity.md), "Two apps, one folder"). A
   `InviteCode.ProvesReply` for an invite that is open, not expired and not used ("The invite reply matches no
   open invite."; a known peer's reply needs that proof as well). Then, in one change of `peers.json`: an unknown
   sender is added and marked Verified; a peer known with the same keys is marked Verified and keeps its stored
-  name; a signing key known with another sealing key gets the `PeerBook.Add` text; a card whose name reads as
+  name, unless that stored name reads as the own name or another peer's: then its flag stays as it is, and
+  `InviteAcceptedWarning` is `InviteAcceptedUnverified` when it is not Verified; a signing key known with another
+  sealing key gets the `PeerBook.Add` text; a card whose name reads as
   the own name or as the name of a known peer with other keys is added Unverified (the lookalike rule, here on
-  the names as shown, `SafeText.OneLine` of both, so a name that differs only in what the pages fold, a line
-  break, a tab or one hidden character for another, gives no Verified lookalike; with the exact same name
+  a compare key for this decision only: `SafeText.OneLine`, then without U+00AD, U+200C and U+200D, every
+  Unicode white space as one space, runs collapsed, trimmed; so a name that differs only in a line break, a tab,
+  spaces, a soft hyphen or a hidden character gives no Verified lookalike. Letters of another script that look
+  the same, homoglyphs, are not covered and stay with the fingerprint compare. With the exact same name
   `PeerBook.Add` also clears the known peer's flag). A reply that is taken uses its invite up (one
   reply per invite; `Invite` reads null when it was the shown one), sets `InviteAcceptedBy` (and
   `InviteAcceptedWarning` for a peer added Unverified for its name) and fires `Changed`.
