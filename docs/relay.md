@@ -33,6 +33,8 @@ spikes #3/#13 (job 679): self-hosted, by default behind Tailscale.
 | `POST /mailboxes/{key}`, body `application/octet-stream` | `201` `{"id": "..."}`; `400` malformed key or empty body; `413` over 65536 bytes; `415` `unsupported media type` when the Content-Type is not `application/octet-stream` (case-insensitive, parameters ignored; a missing header is refused too); `429` `mailbox full`, `client full` (`ClientMaxBytes`) or `too many requests` (client over its rate); `507` `relay full` (`MaxTotalBytes`, or `UnclaimedMaxBytes` for an unclaimed mailbox) |
 | `GET /mailboxes/{key}` (signed) | Claims the mailbox. `200` JSON list of `{"id", "receivedAt", "blob"}` (base64), oldest first, at most 100, only unexpired; `400` malformed key; `401` |
 | `DELETE /mailboxes/{key}/messages/{id}` (signed) | Claims the mailbox (also on `404`). `204` deleted; `404` missing or in another mailbox (which stays untouched); `400`; `401` |
+| `POST /invites/{id}`, body `application/octet-stream` (not signed) | Stores an invite's card (1 to 512 bytes) under `id` for 60 minutes. `201` (no body); `400` `bad request` for an id that is not canonical base64url of 16 bytes, or an empty body; `415` `unsupported media type`; `413` `too large` over 512 bytes; `507` `relay full`; `429` `client full` or `too many requests`; `409` `conflict` when the id exists (the stored card stays). See "Invites". |
+| `POST /invites/{id}/take` (not signed) | `200` `application/octet-stream` with the card, and the invite is deleted in the same step; `404` `not found` for an unknown, used, expired or malformed id (all the same answer); `429` `too many requests` |
 | `GET /health` | `200` `ok` (not rate limited) |
 
 Error bodies are fixed short texts. The body limit is enforced before the blob is buffered: a declared length over the
@@ -59,7 +61,9 @@ a web page open on the relay host cannot fill mailboxes.
 | `ClientMaxBytes` | 67108864 (64 MB) | 1..9223372036854775807 | Blob bytes the messages of one client (an IPv4 address or an IPv6 /64) may hold, expired messages included until the purge. |
 | `UnclaimedMaxBytes` | 268435456 (256 MB) | 1..9223372036854775807 | Blob bytes all unclaimed mailboxes together may hold, expired messages included until the purge. |
 | `UnclaimedRetentionDays` | 7 | 1..3650 | Messages of an unclaimed mailbox older than this are purged. |
-| `RequestsPerMinute` | 120 | 1..2147483647 | Requests to `/mailboxes` per client (IPv6 by /64, IPv4 by address) in a fixed one-minute window. |
+| `MaxInvites` | 1000 | 1..2147483647 | Invites the relay holds at once; expired ones do not count. |
+| `ClientMaxInvites` | 20 | 1..2147483647 | Invites one client (IPv6 by /64, IPv4 by address) may have stored at once; expired and taken ones do not count. |
+| `RequestsPerMinute` | 120 | 1..2147483647 | Requests to `/mailboxes` and `/invites` together per client (IPv6 by /64, IPv4 by address) in a fixed one-minute window. |
 | `TrustForwardedFor` | false | `true` or `false` | Count the last `X-Forwarded-For` address instead of the connection's, only for connections from loopback. |
 | `BackupFolder` | empty = off | — | Folder for daily SQLite copies. |
 | `BackupsKept` | 7 | 1..2147483647 | Newest copies kept. |
@@ -81,6 +85,38 @@ key came from a file or an environment variable and may not be spelled like a se
 in one go; the ranges are one table, `RelayOptions.Ranges`, read by validation (`ValidateOnStart`, each failure text
 is the setting's name) and by the error line. No rule relates two settings: a `ClientMaxBytes` or
 `UnclaimedMaxBytes` above `MaxTotalBytes` is allowed; it then never binds before `MaxTotalBytes` does.
+
+## Invites
+
+An invite lets a Verdict user hand their peer card to someone with a short one-time code instead of the whole card
+([identity.md](identity.md), "Invite code"). The relay only parks the card: it never parses it, and it never
+learns the code's check.
+
+- `POST /invites/{id}` stores the body under `id` (16 random bytes from the inviter, canonical base64url, 22
+  characters). The checks run in this order and the first that fails gives the answer: the client's rate (`429`
+  `too many requests`), the id (`400`), the Content-Type (`415`, the same no-preflight rule as mailbox posts), the
+  body size (`413` over 512 bytes, declared or chunked; `400` for an empty body), `MaxInvites` unexpired invites
+  stored (`507` `relay full`), `ClientMaxInvites` unexpired invites of this client (`429` `client full`), an
+  unexpired invite under this id (`409` `conflict`; the stored card stays as it was). A refused post stores nothing.
+  The client is counted as for messages: the HMAC of its address under the in-memory key, never the address.
+- `POST /invites/{id}/take` returns the card and deletes the row in one SQLite statement, so of any number of
+  parallel takes exactly one gets `200` and the rest `404`. It is a `POST`, not a `GET`, so a link scanner or a
+  prefetcher cannot use up an invite. An unknown, used, expired or malformed id all get the same `404` `not found`:
+  the endpoint tells nothing about which ids exist or existed. Nothing lists invites, and no other method or path
+  under `/invites` is offered (`404` or `405`).
+- Lifetime: 60 minutes after the post on the relay's clock (fixed, no setting). A take one second before answers
+  `200`; at 60 minutes it answers `404`. A sweep at start and every minute deletes expired rows, so a card nobody
+  took is gone from `relay.db` at most 60 minutes plus one sweep minute after its post. An expired invite counts
+  toward no limit and frees its id even before the sweep.
+- Every request to `/invites`, takes included, counts toward `RequestsPerMinute` together with `/mailboxes`.
+  Invites do not count toward `MaxTotalBytes` or any other byte quota (at most `MaxInvites` × 512 bytes).
+- What the relay can read: an invite's card is **not** sealed. While the relay holds it, the relay (and anyone
+  who reads `relay.db`) can read the inviter's display name and both public keys, and nothing else: no message,
+  no peer list. This is the one place the relay sees a display name. A daily backup made in that window keeps the
+  card until that backup file is deleted (`BackupsKept`); see below.
+- What the relay cannot do: hand out another card. The code holds a 128-bit check over the exact card bytes, which
+  the relay never sees, so a swapped card (another key, or only another name) is refused by the invitee's app.
+- The card and the id are never logged.
 
 ## Quotas, retention and backup
 
@@ -150,7 +186,10 @@ is the setting's name) and by the error line. No rule relates two settings: a `C
   consistent copy that opens as a normal database) at start when the newest copy is a day old or missing, then
   every 24 h, and deletes all but the newest `BackupsKept`. Without it no file is written.
 - Make the data and backup folders readable by the relay's account only (`chmod 700`; the systemd unit sets
-  `StateDirectoryMode=0700` and `UMask=0077`): `relay.db` holds mailbox keys, times, sealed blobs and hashed senders.
+  `StateDirectoryMode=0700` and `UMask=0077`): `relay.db` holds mailbox keys, times, sealed blobs and hashed senders, and for
+  each invite not yet taken or swept its id, its card (a display name and two public keys, not sealed), its expiry
+  and the hashed sender. A backup holds the same, so a backup made while an invite waits keeps that card as long as
+  the backup file exists.
 - Disk encryption at rest for the data and backup folders is recommended (FileVault, LUKS, BitLocker): blobs are
   sealed, but keys and times are visible.
 
@@ -269,6 +308,13 @@ and `Microsoft.Extensions.Hosting.WindowsServices` (10.0.3, the installed runtim
   65536 bytes without a request), `FetchAsync` (signed GET; reads at most 10 MB, checks every item against the
   schema: base64url id up to 64 characters, ISO time, base64 blob of 1 to 65536 bytes, at most 100 items) and
   `DeleteAsync` (signed DELETE). Failures are `RelayException` with fixed texts.
+- Invites (job 743, neither call is signed): `PutInviteAsync(id, card)` never throws for an answer or a transport
+  fault and returns a `RelayInviteOutcome`: `Stored` (`201`), `Full` (`429`, `507`), `NotOffered` (`404`, `405`:
+  a relay from before invites) or `Failed` (every other status, for example `400`, `409`, `413`, `415`, `500`; a
+  network error; a timeout). `TakeInviteAsync(id)` returns the bytes of a `200` with at most 512 bytes and null for
+  `404`; it throws `RelayException` for a longer `200` body ("The relay answer is too large."), any other status
+  ("The relay refused the invite."), a network error ("The relay could not be reached.") and a timeout ("The relay
+  did not answer in time."). Both let a cancellation through as `OperationCanceledException`.
 - `RelayOutbox` with `IOutboxStore` (`InMemoryOutboxStore`, and the desktop's durable `FileOutboxStore` in
   `outbox.json`, see [desktop.md](desktop.md)): items are
   `NotYetDelivered` until a post returns 201 (`Delivered`) or 400/413 (`Failed`, never retried). After a network

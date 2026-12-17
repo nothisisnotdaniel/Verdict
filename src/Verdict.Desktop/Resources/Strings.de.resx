@@ -235,7 +235,7 @@
     <value>Kontakt hinzufügen</value>
   </data>
   <data name="PastePeerCard" xml:space="preserve">
-    <value>Karte eines Kontakts einfügen</value>
+    <value>Karte oder Einladungscode eines Kontakts einfügen</value>
   </data>
   <data name="Add" xml:space="preserve">
     <value>Hinzufügen</value>
@@ -614,5 +614,17 @@
   </data>
   <data name="CompareFingerprints" xml:space="preserve">
     <value>Fingerabdrücke vergleichen</value>
+  </data>
+  <data name="CreateInviteCode" xml:space="preserve">
+    <value>Einladungscode erstellen</value>
+  </data>
+  <data name="InviteCode" xml:space="preserve">
+    <value>Einladungscode</value>
+  </data>
+  <data name="CopyInviteCode" xml:space="preserve">
+    <value>Einladungscode kopieren</value>
+  </data>
+  <data name="InviteValidUntil" xml:space="preserve">
+    <value>Gültig bis {0}. Funktioniert einmal.</value>
   </data>
 </root>

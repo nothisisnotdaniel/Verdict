@@ -5,8 +5,8 @@ using Microsoft.Extensions.Options;
 
 namespace Verdict.Relay;
 
-/// <summary>The SQLite store: one file (<c>relay.db</c>) with messages, nonces and claimed mailboxes, one connection
-/// behind a lock.</summary>
+/// <summary>The SQLite store: one file (<c>relay.db</c>) with messages, nonces, claimed mailboxes and invites, one
+/// connection behind a lock.</summary>
 internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
 {
     public const string FileName = "relay.db";
@@ -53,6 +53,13 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
             CREATE TABLE IF NOT EXISTS claimed (
                 mailbox TEXT PRIMARY KEY,
                 claimed_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS invites (
+                id TEXT PRIMARY KEY,
+                card BLOB NOT NULL,
+                expires_at INTEGER NOT NULL,
+                sender TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS invites_sender ON invites (sender);
+            CREATE INDEX IF NOT EXISTS invites_expiry ON invites (expires_at);
             """);
         if (!HasSenderColumn())
         {
@@ -292,6 +299,87 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         }
     }
 
+    public int InviteCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.CommandText = "SELECT COUNT(*) FROM invites;";
+                return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+    }
+
+    public InviteRefusal TryAddInvite(
+        string id,
+        byte[] card,
+        string sender,
+        DateTimeOffset now,
+        DateTimeOffset expiresAt,
+        int maxInvites,
+        int maxClientInvites)
+    {
+        long nowMs = now.ToUnixTimeMilliseconds();
+        lock (gate)
+        {
+            if (InvitesLocked("SELECT COUNT(*) FROM invites WHERE expires_at > $now;", nowMs, null) >= maxInvites)
+            {
+                return InviteRefusal.StoreFull;
+            }
+
+            const string OfSender = "SELECT COUNT(*) FROM invites WHERE expires_at > $now AND sender = $value;";
+            if (InvitesLocked(OfSender, nowMs, sender) >= maxClientInvites)
+            {
+                return InviteRefusal.ClientFull;
+            }
+
+            const string WithId = "SELECT COUNT(*) FROM invites WHERE expires_at > $now AND id = $value;";
+            if (InvitesLocked(WithId, nowMs, id) > 0)
+            {
+                return InviteRefusal.Exists;
+            }
+
+            // OR REPLACE only ever replaces an expired row the sweep has not deleted yet.
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText =
+                """
+                INSERT OR REPLACE INTO invites (id, card, expires_at, sender)
+                VALUES ($id, $card, $expires, $sender);
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$card", card);
+            command.Parameters.AddWithValue("$expires", expiresAt.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$sender", sender);
+            command.ExecuteNonQuery();
+            return InviteRefusal.None;
+        }
+    }
+
+    public byte[]? TakeInvite(string id, DateTimeOffset now)
+    {
+        lock (gate)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM invites WHERE id = $id AND expires_at > $now RETURNING card;";
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+            return command.ExecuteScalar() as byte[];
+        }
+    }
+
+    public int SweepInvites(DateTimeOffset now)
+    {
+        lock (gate)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM invites WHERE expires_at <= $now;";
+            command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery();
+        }
+    }
+
     public PurgeResult Purge(DateTimeOffset messagesBefore, DateTimeOffset unclaimedBefore, DateTimeOffset now)
     {
         lock (gate)
@@ -455,6 +543,19 @@ internal sealed class SqliteMailboxStore : IMailboxStore, IDisposable
         using SqliteDataReader reader = command.ExecuteReader();
         reader.Read();
         return new MailboxUsage(reader.GetInt32(0), reader.GetInt64(1));
+    }
+
+    private int InvitesLocked(string sql, long now, string? value)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.Parameters.AddWithValue("$now", now);
+        if (value is not null)
+        {
+            command.Parameters.AddWithValue("$value", value);
+        }
+
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private void Execute(string sql)

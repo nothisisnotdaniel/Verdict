@@ -174,6 +174,14 @@ internal sealed class Network : IDisposable
         return new RelayClient(http, RelayUrl, keys, Clock, testNonces);
     }
 
+    /// <summary>A plain HTTP client to the relay (job 743: to plant or take an invite's card directly).</summary>
+    public HttpClient RelayHttp()
+    {
+        HttpClient http = relay.CreateClient();
+        clients.Add(http);
+        return http;
+    }
+
     /// <summary>Every instance knows every other one.</summary>
     public static void Introduce(params VerdictApp[] instances)
     {
@@ -297,6 +305,7 @@ internal sealed class RelaySwitch : DelegatingHandler
 {
     private volatile bool down;
     private volatile bool getsOnly;
+    private int calls;
 
     /// <summary>On: the relay cannot be reached.</summary>
     public bool Down
@@ -312,14 +321,36 @@ internal sealed class RelaySwitch : DelegatingHandler
         set => getsOnly = value;
     }
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    /// <summary>Job 743: when set, every request is answered with this status and never reaches the relay.</summary>
+    public System.Net.HttpStatusCode? Answers { get; set; }
+
+    /// <summary>Job 743: when set, every request waits for this task before it goes on (a test holds a request
+    /// open and releases it; never a delay).</summary>
+    public Task? Hold { get; set; }
+
+    /// <summary>The requests seen, failed and answered ones included.</summary>
+    public int Calls => Volatile.Read(ref calls);
+
+    protected override async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request, CancellationToken cancel)
     {
+        Interlocked.Increment(ref calls);
+        if (Hold is { } hold)
+        {
+            await hold.WaitAsync(cancel);
+        }
+
         if (Fails(request))
         {
             throw new HttpRequestException("Connection refused (fake network).");
         }
 
-        return base.SendAsync(request, cancel);
+        if (Answers is { } status)
+        {
+            return new HttpResponseMessage(status);
+        }
+
+        return await base.SendAsync(request, cancel);
     }
 
     private bool Fails(HttpRequestMessage request)

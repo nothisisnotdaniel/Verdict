@@ -1,4 +1,5 @@
-@* Three card sections: the own peer card and fingerprint with a copy button, a box to paste a peer's card, and the
+@* Three card sections: the own peer card and fingerprint with a copy button and the invite code, a box to paste a
+   peer's card or an invite code, and the
    peer list with each peer's fingerprint, its Verified status and the compare step (docs/desktop.md). *@
 @inherits LiveComponent
 @inject IJSRuntime JS
@@ -40,6 +41,34 @@
             <textarea class="own-card-text textarea textarea-mono" rows="2" readonly
                       aria-label="@Texts.Get("YourCard")">@card</textarea>
         </div>
+        InviteView? invite = App.Invite;
+        <div class="invite own-card-box">
+            <button class="create-invite btn" disabled="@creating" aria-busy="@(creating ? "true" : null)"
+                    @onclick="CreateInviteAsync">@Texts.Get("CreateInviteCode")</button>
+            @if (invite is not null)
+            {
+                <div class="invite-shown own-card-box">
+                    <label class="form-label" for="invite-code">@Texts.Get("InviteCode")</label>
+                    <div class="peer-action-row">
+                        <input id="invite-code" class="invite-code input textarea-mono" type="text" readonly
+                               value="@invite.Code" />
+                        <button class="copy-invite btn" aria-label="@Texts.Get("CopyInviteCode")"
+                                @onclick="() => CopyInviteAsync(invite.Code)">
+                            <Icon Name="copy" Size="13" Stroke="1.8" /><span>@Texts.Get("Copy")</span>
+                        </button>
+                        @if (inviteCopied is not null)
+                        {
+                            <span class="invite-copied note helper-note" role="status">@Texts.Get(inviteCopied)</span>
+                        }
+                    </div>
+                    <p class="invite-note helper-note">@Texts.Format("InviteValidUntil", Texts.Date(invite.ExpiresAt, App.Time))</p>
+                </div>
+            }
+            @if (inviteMessage is not null)
+            {
+                <p class="error invite-error" role="alert">@Texts.Fixed(inviteMessage)</p>
+            }
+        </div>
     }
 </section>
 <section class="add-peer card-section card peer-section">
@@ -47,7 +76,8 @@
     <textarea id="add-peer-card" class="paste textarea textarea-mono" rows="2" placeholder="@Texts.Get("PastePeerCard")"
               @bind="pasted"></textarea>
     <div class="peer-action-row">
-        <button class="add btn btn-primary" @onclick="Add">@Texts.Get("Add")</button>
+        <button class="add btn btn-primary" disabled="@adding" aria-busy="@(adding ? "true" : null)"
+                @onclick="AddAsync">@Texts.Get("Add")</button>
     </div>
     @if (message is not null)
     {
@@ -124,7 +154,13 @@
         ? Texts.Get("Me")
         : SafeText.OneLine(App.OwnName);
 
+    private const string InvitePrefix = global::Verdict.Core.Identity.InviteCode.Prefix + ".";
+
     private string? card;
+    private bool creating;
+    private string? inviteMessage;
+    private string? inviteCopied;
+    private bool adding;
     private List<PeerView> peers = [];
     private string pasted = "";
     private string? message;
@@ -212,9 +248,65 @@
         }
     }
 
-    private void Add()
+    private async Task CopyInviteAsync(string code)
     {
-        message = App.AddPeer(pasted);
+        try
+        {
+            await JS.InvokeVoidAsync("verdictCopy", code);
+            inviteCopied = "Copied";
+        }
+        catch (JSException)
+        {
+            inviteCopied = "CopyFailed";
+        }
+    }
+
+    // The button is disabled while the upload runs, so two clicks make one invite.
+    private async Task CreateInviteAsync()
+    {
+        if (creating)
+        {
+            return;
+        }
+
+        creating = true;
+        inviteCopied = null;
+        try
+        {
+            inviteMessage = await App.CreateInviteAsync();
+        }
+        finally
+        {
+            creating = false;
+        }
+    }
+
+    // One box for both: an invite code is fetched from the relay, anything else is read as a card.
+    private async Task AddAsync()
+    {
+        if (adding)
+        {
+            return;
+        }
+
+        string text = pasted.Trim();
+        if (text.StartsWith(InvitePrefix, StringComparison.Ordinal))
+        {
+            adding = true;
+            try
+            {
+                message = await App.AcceptInviteAsync(text);
+            }
+            finally
+            {
+                adding = false;
+            }
+        }
+        else
+        {
+            message = App.AddPeer(pasted);
+        }
+
         if (message is null)
         {
             pasted = "";

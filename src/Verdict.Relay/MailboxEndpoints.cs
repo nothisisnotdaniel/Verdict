@@ -19,10 +19,12 @@ internal static class MailboxEndpoints
         app.MapDelete("/mailboxes/{key}/messages/{id}", Delete);
     }
 
-    /// <summary>Counts every mailbox request against the client's per-minute limit.</summary>
+    /// <summary>Counts every mailbox and invite request against the client's per-minute limit.</summary>
     public static async Task LimitAsync(HttpContext context, RequestDelegate next)
     {
-        if (context.Request.Path.StartsWithSegments("/mailboxes", StringComparison.Ordinal))
+        PathString path = context.Request.Path;
+        if (path.StartsWithSegments("/mailboxes", StringComparison.Ordinal)
+            || path.StartsWithSegments("/invites", StringComparison.Ordinal))
         {
             ClientRateLimiter limiter = context.RequestServices.GetRequiredService<ClientRateLimiter>();
             if (!limiter.TryAcquire(limiter.ClientOf(context)))
@@ -119,7 +121,7 @@ internal static class MailboxEndpoints
     /// <summary>Only <c>application/octet-stream</c> (any case, any parameters) is taken: a browser sends that type
     /// only after a CORS preflight, which the relay never answers, so a web page cannot post with a simple
     /// request.</summary>
-    private static bool IsOctetStream(string? contentType)
+    internal static bool IsOctetStream(string? contentType)
     {
         return MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? parsed)
             && string.Equals(parsed.MediaType, "application/octet-stream", StringComparison.OrdinalIgnoreCase);
@@ -209,7 +211,7 @@ internal static class MailboxEndpoints
     }
 
     /// <summary>Reads the body up to <paramref name="max"/> bytes; null when it is longer.</summary>
-    private static async Task<byte[]?> ReadAtMostAsync(Stream body, int max, CancellationToken cancel)
+    internal static async Task<byte[]?> ReadAtMostAsync(Stream body, int max, CancellationToken cancel)
     {
         byte[] buffer = new byte[max + 1];
         int total = 0;

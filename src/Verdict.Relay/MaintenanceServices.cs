@@ -167,3 +167,38 @@ internal sealed class BackupService : BackgroundService
         return copies;
     }
 }
+
+/// <summary>Deletes expired invites at start and every minute, so a card nobody took is gone at most a minute after
+/// its 60 minutes.</summary>
+internal sealed class InviteSweepService : BackgroundService
+{
+    private static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
+
+    private readonly IMailboxStore store;
+    private readonly TimeProvider time;
+    private readonly ILogger<InviteSweepService> log;
+
+    public InviteSweepService(IMailboxStore store, TimeProvider time, ILogger<InviteSweepService> log)
+    {
+        this.store = store;
+        this.time = time;
+        this.log = log;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using PeriodicTimer timer = new(Every, time);
+        do
+        {
+            try
+            {
+                store.SweepInvites(time.GetUtcNow());
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                log.LogError("Invite sweep failed: {Error}", error.GetType().Name);
+            }
+        }
+        while (await PurgeService.Tick(timer, stoppingToken));
+    }
+}

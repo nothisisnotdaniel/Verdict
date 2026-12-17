@@ -21,6 +21,9 @@ public sealed class RelayClient
     /// <summary>The largest answer read: a full list of base64 blobs plus room for ids and times.</summary>
     public const int MaxResponseBytes = 10 * 1024 * 1024;
 
+    /// <summary>The largest invite card the relay stores and the client reads back.</summary>
+    public const int MaxInviteBytes = 512;
+
     private const int MaxIdLength = 64;
 
     private readonly HttpClient http;
@@ -117,6 +120,63 @@ public sealed class RelayClient
         }
     }
 
+    /// <summary>Stores <paramref name="card"/> on the relay under the invite id (anonymous, not signed). It never
+    /// throws for an answer or a transport fault: the outcome says what happened.</summary>
+    public async Task<RelayInviteOutcome> PutInviteAsync(string id, byte[] card, CancellationToken cancel)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(card);
+        using HttpRequestMessage request = new(HttpMethod.Post, InviteUrl(id, string.Empty));
+        request.Content = new ByteArrayContent(card);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel);
+        }
+        catch (HttpRequestException)
+        {
+            return RelayInviteOutcome.Failed;
+        }
+        catch (TaskCanceledException) when (!cancel.IsCancellationRequested)
+        {
+            return RelayInviteOutcome.Failed;
+        }
+
+        using (response)
+        {
+            return response.StatusCode switch
+            {
+                HttpStatusCode.Created => RelayInviteOutcome.Stored,
+                HttpStatusCode.TooManyRequests or HttpStatusCode.InsufficientStorage => RelayInviteOutcome.Full,
+                HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed => RelayInviteOutcome.NotOffered,
+                _ => RelayInviteOutcome.Failed,
+            };
+        }
+    }
+
+    /// <summary>Takes the card stored under the invite id (anonymous, not signed); the relay deletes it with the
+    /// answer. Null when the relay holds none (404: unknown, used up or expired). Throws
+    /// <see cref="RelayException"/> for an answer over 512 bytes, any other status, a network error or a
+    /// timeout.</summary>
+    public async Task<byte[]?> TakeInviteAsync(string id, CancellationToken cancel)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        using HttpRequestMessage request = new(HttpMethod.Post, InviteUrl(id, "/take"));
+        using HttpResponseMessage response = await SendAsync(request, cancel);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            throw new RelayException("The relay refused the invite.");
+        }
+
+        return await ReadInviteAsync(response, cancel);
+    }
+
     /// <summary>Fetches the oldest messages (at most 100) of the own mailbox with a signed GET.</summary>
     public async Task<IReadOnlyList<RelayMessage>> FetchAsync(CancellationToken cancel)
     {
@@ -206,6 +266,50 @@ public sealed class RelayClient
         }
 
         return null;
+    }
+
+    private Uri InviteUrl(string id, string suffix)
+    {
+        return new Uri(relayUrl, "invites/" + Uri.EscapeDataString(id) + suffix);
+    }
+
+    private static async Task<byte[]> ReadInviteAsync(HttpResponseMessage response, CancellationToken cancel)
+    {
+        if (response.Content.Headers.ContentLength > MaxInviteBytes)
+        {
+            throw new RelayException("The relay answer is too large.");
+        }
+
+        try
+        {
+            await using Stream stream = await response.Content.ReadAsStreamAsync(cancel);
+            byte[] buffer = new byte[MaxInviteBytes + 1];
+            int filled = 0;
+            while (filled < buffer.Length)
+            {
+                int read = await stream.ReadAsync(buffer.AsMemory(filled), cancel);
+                if (read == 0)
+                {
+                    return buffer[..filled];
+                }
+
+                filled += read;
+            }
+        }
+        catch (HttpRequestException error)
+        {
+            throw new RelayException("The relay could not be reached.", error);
+        }
+        catch (IOException error)
+        {
+            throw new RelayException("The relay could not be reached.", error);
+        }
+        catch (TaskCanceledException error) when (!cancel.IsCancellationRequested)
+        {
+            throw new RelayException("The relay did not answer in time.", error);
+        }
+
+        throw new RelayException("The relay answer is too large.");
     }
 
     private static async Task<byte[]> ReadCappedAsync(HttpResponseMessage response, CancellationToken cancel)
