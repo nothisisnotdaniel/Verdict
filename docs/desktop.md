@@ -270,7 +270,15 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   most 136 px wide), and the field is 150 px wide, so the row is as tall as its 32 px button and about 390 px wide
   (about 435 px in German). A banner without a reason is as tall as the mockup's (78.6 px); with a reason it is
   taller, because each reason starts with its author on a line of its own and the quote has less room beside the
-  field. A refusal shows under that row (`role="alert"`). Earlier rounds show as "Round N: <option title>, <date>".
+  field. Limits of job 761: with the mockup's reason the banner is still 143 px tall against the mockup's 105 px,
+  as it was before the job, so the mockup's height holds only without a reason. These figures, and that
+  `text-wrap: balance` gives the label text two lines within 136 px, were measured only in WKWebView (macOS) at
+  the default 1100 px window; Windows (WebView2) and Linux (WebKitGTK) are not measured. The row does not wrap and
+  does not shrink, and only the banner's left column gives way in a narrower window: its text still wraps, but
+  with the mockup's reason the banner is about 198 px tall at a 900 px window and 350 px at 800 px (162 px there
+  before the job), and the left column has no width left below about 720 px (about 760 px in German; about 540 px
+  before the job). There is no narrow-window layout yet.
+  A refusal shows under that row (`role="alert"`). Earlier rounds show as "Round N: <option title>, <date>".
   Options are cards:
   title, then one list (`ProConList`) with each pro as "+" and each con as "−" (the marker has `aria-label`
   "Pro"/"Con"), "Recommended" on the recommended one. On a Decided request the decided option's card has the class
