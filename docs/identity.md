@@ -133,7 +133,8 @@ What the code gives and does not give:
 
 - Whoever has the code can take the card once, within 60 minutes. Someone who sees the code first can take the
   card before the invitee does: that uses the invite up and shows a public card, nothing more; the invitee then
-  gets "The invite was not found: it is used up or has expired." and asks for a new code.
+  gets "The invite was not found: it is used up or has expired." and the inviter makes a new code. Taking a card
+  first can only deny an invite this way; it cannot swap the card, which the check refuses.
 - The invitee's app marks the inviter Verified without a fingerprint compare: the code is the out-of-band check,
   so it is worth as much as the channel it travelled over, just as the manual compare is worth as much as the
   channel used to compare.
