@@ -6,12 +6,16 @@ using Verdict.Identity;
 namespace Verdict.Core.Tests.Identity;
 
 /// <summary>Job 720 AC-4, AC-5: peers.json version 2 keeps each peer's Verified flag bound to its fingerprint;
-/// a version 1 file loads Unverified and is kept as peers.v1.json on the next save.</summary>
+/// a version 1 file loads Unverified and is kept as peers.v1.json on the next save. Job 748 AC-5 to AC-7: that
+/// fingerprint covers the card's signing key and sealing key.</summary>
 public sealed class PeerStoreVersionTests : IDisposable
 {
     private static readonly PublicIdentity Own = new("own", Instances.Bytes(1), Instances.Bytes(2));
     private static readonly PublicIdentity Ann = new("Ann", Instances.Bytes(11), Instances.Bytes(12));
     private static readonly PublicIdentity Bob = new("Bob", Instances.Bytes(21), Instances.Bytes(22));
+
+    // Bob's verdict-fingerprint-v1 text (signing key only), as a build before job 748 stored it.
+    private const string BobVersion1Fingerprint = "QxLs·M19q·AfDi";
 
     private readonly TempFolder temp = new();
 
@@ -44,8 +48,68 @@ public sealed class PeerStoreVersionTests : IDisposable
         Assert.Equal(PeerCard.Format(Ann), peers[0].GetProperty("card").GetString());
         Assert.Equal(JsonValueKind.Null, peers[0].GetProperty("verified").ValueKind);
         Assert.Equal(PeerCard.Format(Bob), peers[1].GetProperty("card").GetString());
-        Assert.Equal(Fingerprint.Of(Bob.SigningKey), peers[1].GetProperty("verified").GetString());
+        Assert.Equal(
+            Fingerprint.Of(Bob.SigningKey, Bob.SealingKey), peers[1].GetProperty("verified").GetString());
+        Assert.Equal("7fpw·Rkxw·O4FE", peers[1].GetProperty("verified").GetString());
         Assert.False(File.Exists(CopyPath));
+        Assert.True(new PeerStore(temp.Path).Load(Own).IsVerified(Bob.SigningKey));
+    }
+
+    // Job 748 AC-6: the stored fingerprint is right for the card, then only the card's sealing key is replaced (a
+    // valid card with the same signing key and name, as a swap on the way or in the file would give).
+    [Fact]
+    public void ACardWhoseSealingKeyWasReplacedLoadsUnverified()
+    {
+        PublicIdentity cara = Instances.Keys(31).Identity("Cara");
+        PublicIdentity swapped = new(cara.Name, cara.SigningKey, Instances.Keys(32).SealingKey);
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        book.Add(cara);
+        book.SetVerified(Ann.SigningKey, true);
+        book.SetVerified(cara.SigningKey, true);
+        PeerStore store = new(temp.Path);
+        store.Save(book);
+        Assert.True(store.Load(Own).IsVerified(cara.SigningKey));
+        string saved = File.ReadAllText(PeersPath);
+        string oldCard = JsonSerializer.Serialize(PeerCard.Format(cara));
+        string newCard = JsonSerializer.Serialize(PeerCard.Format(swapped));
+        Assert.NotEqual(oldCard, newCard);
+        Assert.Contains(oldCard, saved, StringComparison.Ordinal);
+
+        WriteOwnerOnly(PeersPath, saved.Replace(oldCard, newCard, StringComparison.Ordinal));
+        PeerBook loaded = new PeerStore(temp.Path).Load(Own);
+
+        Assert.Equal(new[] { Ann, swapped }, loaded.Peers);
+        Assert.Equal(swapped.SealingKey, loaded.Find(cara.SigningKey)!.SealingKey);
+        Assert.False(loaded.IsVerified(cara.SigningKey));
+        Assert.True(loaded.IsVerified(Ann.SigningKey));
+    }
+
+    // Job 748 AC-7: a flag from a build before job 748 proved the signing key only, so it does not count.
+    [Fact]
+    public void AFileOfAnOlderBuildLoadsUnverifiedAndTheNextSaveWritesNull()
+    {
+        WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":["
+            + Entry(Ann, "null") + ","
+            + Entry(Bob, JsonSerializer.Serialize(BobVersion1Fingerprint)) + "]}");
+        PeerStore store = new(temp.Path);
+
+        PeerBook loaded = store.Load(Own);
+
+        Assert.Equal(new[] { Ann, Bob }, loaded.Peers);
+        Assert.False(loaded.IsVerified(Ann.SigningKey));
+        Assert.False(loaded.IsVerified(Bob.SigningKey));
+
+        store.Save(loaded);
+
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(PeersPath));
+        Assert.Equal(2, document.RootElement.GetProperty("version").GetInt32());
+        JsonElement[] peers = document.RootElement.GetProperty("peers").EnumerateArray().ToArray();
+        Assert.Equal(2, peers.Length);
+        Assert.Equal(PeerCard.Format(Bob), peers[1].GetProperty("card").GetString());
+        Assert.Equal(JsonValueKind.Null, peers[1].GetProperty("verified").ValueKind);
+        Assert.False(File.Exists(CopyPath));
+        Assert.False(new PeerStore(temp.Path).Load(Own).IsVerified(Bob.SigningKey));
     }
 
     [Fact]
@@ -73,9 +137,10 @@ public sealed class PeerStoreVersionTests : IDisposable
     [InlineData("other")]
     [InlineData("")]
     [InlineData("m3Vv·Ectq·HZ3O")]
+    [InlineData("Vl0s·KaYU·GacC")]
     public void AStoredFingerprintThatIsNotTheCardsLoadsUnverified(string stored)
     {
-        string bobFingerprint = Fingerprint.Of(Bob.SigningKey);
+        string bobFingerprint = Fingerprint.Of(Bob);
         WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":["
             + Entry(Ann, JsonSerializer.Serialize(stored)) + ","
             + Entry(Bob, JsonSerializer.Serialize(bobFingerprint)) + "]}");
@@ -91,7 +156,7 @@ public sealed class PeerStoreVersionTests : IDisposable
     public void AnotherPeersFingerprintLoadsUnverified()
     {
         WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":["
-            + Entry(Ann, JsonSerializer.Serialize(Fingerprint.Of(Bob.SigningKey))) + "]}");
+            + Entry(Ann, JsonSerializer.Serialize(Fingerprint.Of(Bob))) + "]}");
 
         Assert.False(new PeerStore(temp.Path).Load(Own).IsVerified(Ann.SigningKey));
     }

@@ -93,7 +93,8 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.Equal(["Bob"], alice.Peers.Select(peer => peer.Name));
     }
 
-    // Job 720 AC-6: the own fingerprint and each peer's fingerprint and status.
+    // Job 720 AC-6: the own fingerprint and each peer's fingerprint and status. Job 748 AC-8: each is the
+    // fingerprint of both keys of the card.
     [Fact]
     public void Peers_ShowsOwnAndPeerFingerprintsAndStatus()
     {
@@ -103,7 +104,12 @@ public sealed class PeersSettingsPageTests : IDisposable
 
         IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
 
-        Assert.Equal(Fingerprint.Of(Convert(alice.OwnId)), alice.OwnFingerprint);
+        PublicIdentity aliceCard = PeerCard.Parse(alice.OwnCard!);
+        PublicIdentity bobCard = PeerCard.Parse(bob.OwnCard!);
+        Assert.Equal(Convert(alice.OwnId), aliceCard.SigningKey);
+        Assert.Equal(Fingerprint.Of(aliceCard.SigningKey, aliceCard.SealingKey), alice.OwnFingerprint);
+        Assert.Equal(Fingerprint.Of(bobCard.SigningKey, bobCard.SealingKey), bob.OwnFingerprint);
+        Assert.NotEqual(alice.OwnFingerprint, bob.OwnFingerprint);
         Assert.Equal("Your fingerprint", cut.Find("code.own-fingerprint").GetAttribute("aria-label"));
         Assert.Equal(alice.OwnFingerprint, cut.Find("code.own-fingerprint").TextContent);
         IElement row = Row(cut, bob.OwnId);
@@ -113,7 +119,77 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.Null(row.QuerySelector(".verified"));
     }
 
-    // Job 720 AC-6: the own fingerprint shows before a name is set (no card yet).
+    // Job 748 AC-8: two instances that added each other show the same text for the same instance.
+    [Fact]
+    public void Peers_TwoInstancesShowTheSameFingerprintForTheSameInstance()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        Assert.Null(bob.AddPeer(alice.OwnCard!));
+        using Pages bobPages = new();
+
+        IRenderedComponent<PeersPage> atAlice = pages.Render<PeersPage>(alice);
+        IRenderedComponent<PeersPage> atBob = bobPages.Render<PeersPage>(bob);
+        atAlice.WaitForAssertion(
+            () => Assert.NotNull(Row(atAlice, bob.OwnId).QuerySelector("code.fingerprint")), Wait.Limit);
+        atBob.WaitForAssertion(
+            () => Assert.NotNull(Row(atBob, alice.OwnId).QuerySelector("code.fingerprint")), Wait.Limit);
+
+        string aliceOwn = atAlice.Find("code.own-fingerprint").TextContent;
+        string bobOwn = atBob.Find("code.own-fingerprint").TextContent;
+        Assert.Equal(alice.OwnFingerprint, aliceOwn);
+        Assert.Equal(bob.OwnFingerprint, bobOwn);
+        Assert.Equal(aliceOwn, Row(atBob, alice.OwnId).QuerySelector("code.fingerprint")!.TextContent);
+        Assert.Equal(bobOwn, Row(atAlice, bob.OwnId).QuerySelector("code.fingerprint")!.TextContent);
+        Assert.Equal(alice.OwnFingerprint, Assert.Single(bob.Peers).Fingerprint);
+        Assert.Equal(bob.OwnFingerprint, Assert.Single(alice.Peers).Fingerprint);
+    }
+
+    // Job 748 AC-8: a card with the same signing key and name but another sealing key shows another fingerprint.
+    [Fact]
+    public void Peers_ACardWithAnotherSealingKeyShowsAnotherFingerprint()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        PublicIdentity bobCard = PeerCard.Parse(bob.OwnCard!);
+        PublicIdentity swapped = new(bobCard.Name, bobCard.SigningKey, Instances.Keys(99).SealingKey);
+        Assert.Null(alice.AddPeer(PeerCard.Format(swapped)));
+
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        cut.WaitForAssertion(
+            () => Assert.NotNull(Row(cut, bob.OwnId).QuerySelector("code.fingerprint")), Wait.Limit);
+
+        string shown = Row(cut, bob.OwnId).QuerySelector("code.fingerprint")!.TextContent;
+        Assert.Equal(Fingerprint.Of(swapped.SigningKey, swapped.SealingKey), shown);
+        Assert.NotEqual(bob.OwnFingerprint, shown);
+    }
+
+    // Job 748 AC-9: the stored value is the fingerprint of both keys, and a new instance on the folder shows the
+    // peer Verified.
+    [Fact]
+    public void SetPeerVerified_StoresTheTwoKeyFingerprint_AndANewInstanceShowsVerified()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        PublicIdentity bobCard = PeerCard.Parse(bob.OwnCard!);
+
+        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+
+        string file = Path.Combine(net.FolderOf("Alice"), PeerStore.FileName);
+        using System.Text.Json.JsonDocument saved = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file));
+        System.Text.Json.JsonElement stored = Assert.Single(saved.RootElement.GetProperty("peers").EnumerateArray());
+        Assert.Equal(bob.OwnCard, stored.GetProperty("card").GetString());
+        Assert.Equal(
+            Fingerprint.Of(bobCard.SigningKey, bobCard.SealingKey), stored.GetProperty("verified").GetString());
+        PeerView reopened = Assert.Single(Reopened("Alice"));
+        Assert.True(reopened.Verified);
+        Assert.Equal(bob.OwnFingerprint, reopened.Fingerprint);
+    }
+
+    // Job 720 AC-6: the own fingerprint shows before a name is set (no card yet). Job 748 AC-8: it is the
+    // fingerprint of both own keys (read from the key files; both exist, so nothing is written).
     [Fact]
     public void Peers_OwnFingerprintWithoutAName()
     {
@@ -123,6 +199,9 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.Equal("Set your name in Settings to get your card.", cut.Find(".own-card .hint").TextContent);
         Assert.Equal(solo.App.OwnFingerprint, cut.Find("code.own-fingerprint").TextContent);
         Assert.Equal(14, solo.App.OwnFingerprint.Length);
+        Assert.Null(solo.App.OwnCard);
+        InstanceKeys own = new KeyStore(Instances.Curve, new FixedRandomSource(200)).LoadOrCreate(solo.Folder);
+        Assert.Equal(Fingerprint.Of(own.SigningKey, own.SealingKey), solo.App.OwnFingerprint);
     }
 
     // Job 720 AC-7: Verify opens one compare step at a time with both fingerprints; Cancel changes and saves nothing.
@@ -150,7 +229,7 @@ public sealed class PeersSettingsPageTests : IDisposable
             ["Your fingerprint", "<b>Eve</b>\uFFFD's fingerprint"],
             compare.QuerySelectorAll("h3").Select(heading => heading.TextContent));
         Assert.Equal(
-            [alice.OwnFingerprint, Fingerprint.Of(eve.SigningKey)],
+            [alice.OwnFingerprint, Fingerprint.Of(eve.SigningKey, eve.SealingKey)],
             compare.QuerySelectorAll("code.fingerprint").Select(code => code.TextContent));
         Assert.Equal(
             ["Cancel", "They match: mark verified"],

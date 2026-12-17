@@ -325,9 +325,9 @@ internal sealed partial class VerdictApp : IDisposable
         }
     }
 
-    /// <summary>The fingerprint of the own signing key (<see cref="Fingerprint.Of"/>), also before a name is
-    /// set.</summary>
-    public string OwnFingerprint => Fingerprint.Of(keys.SigningKey);
+    /// <summary>The fingerprint of the own signing and sealing key
+    /// (<see cref="Fingerprint.Of(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>), also before a name is set.</summary>
+    public string OwnFingerprint => Fingerprint.Of(keys.SigningKey, keys.SealingKey);
 
     public IReadOnlyList<PeerView> Peers
     {
@@ -340,7 +340,7 @@ internal sealed partial class VerdictApp : IDisposable
                     {
                         Id = ParticipantId.FromSigningKey(peer.SigningKey).Value,
                         Name = peer.Name,
-                        Fingerprint = Fingerprint.Of(peer.SigningKey),
+                        Fingerprint = Fingerprint.Of(peer),
                         Verified = book.IsVerified(peer.SigningKey),
                     })
                     .ToList();

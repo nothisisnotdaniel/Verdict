@@ -5,6 +5,7 @@ using System.Text.Json;
 using Verdict.Core.Identity;
 using Verdict.Core.Tests.Identity;
 using Verdict.Identity;
+using Verdict.Tests.Shared;
 
 namespace Verdict.Desktop.Tests;
 
@@ -146,7 +147,15 @@ public sealed class InviteTests : IDisposable
         using JsonDocument saved = JsonDocument.Parse(File.ReadAllBytes(PeersFile("Bob")));
         JsonElement stored = Assert.Single(saved.RootElement.GetProperty("peers").EnumerateArray());
         Assert.Equal(alice.OwnCard, stored.GetProperty("card").GetString());
+        // Job 748 AC-9: the stored value is the fingerprint of both keys of the inviter's card, and a new instance on
+        // the folder shows the inviter Verified.
+        PublicIdentity card = PeerCard.Parse(alice.OwnCard!);
+        Assert.Equal(Fingerprint.Of(card.SigningKey, card.SealingKey), stored.GetProperty("verified").GetString());
         Assert.Equal(alice.OwnFingerprint, stored.GetProperty("verified").GetString());
+        VerdictApp reopened = net.Reopen(bob, 2, null);
+        Waits.Until(() => reopened.Peers.Count == 1, "Peers has one entry");
+        Assert.True(reopened.Peers[0].Verified);
+        Assert.Equal(alice.OwnFingerprint, reopened.Peers[0].Fingerprint);
         Assert.Null(await TakeAsync(InviteCode.Parse(code).Id));
         // The inviter does not get the invitee.
         Assert.Empty(alice.Peers);

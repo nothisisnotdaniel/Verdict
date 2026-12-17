@@ -71,8 +71,9 @@ Actions return null or a fixed text (never peer text):
   "The change could not be saved." with book and file unchanged. A card that was taken and then refused is gone
   from the relay: the inviter makes a new code. Neither action holds the state lock during its HTTP call.
 - `SetPeerVerified(id, verified)`: sets or clears the peer's Verified flag and saves `peers.json`: "The peer is not
-  known." for an id that is no peer (also the own one); `Changed` fires on success. `OwnFingerprint` is the own
-  signing key's `Fingerprint.Of` ([identity.md](identity.md)), also before a name is set.
+  known." for an id that is no peer (also the own one); `Changed` fires on success. `OwnFingerprint` is the
+  `Fingerprint.Of` of the own signing key and sealing key ([identity.md](identity.md)), also before a name is set;
+  each peer's `PeerView.Fingerprint` is that of both keys of its card.
 - Both go through `PeerStore.Change` (job 745): the change is applied to the `peers.json` of that moment, under the
   identity lock, and the saved book becomes the one in memory. So a peer Context added since the start is kept,
   listed by `Peers` afterwards, and can be verified here. When the file cannot be read or written, or the lock is
