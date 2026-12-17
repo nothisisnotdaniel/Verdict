@@ -371,11 +371,6 @@ internal sealed partial class VerdictApp
         return builder.ToString();
     }
 
-    /// <summary>True for a code point a page shows as nothing: the Unicode category Format (Cf: the soft hyphen,
-    /// the zero-width joiners, U+061C, U+180E, U+2061 to U+2064, the tag characters and more), the combining
-    /// grapheme joiner (U+034F), the Khmer inherent vowels (U+17B4, U+17B5), the Hangul fillers (U+115F, U+1160,
-    /// U+3164, U+FFA0), the variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) and the whole tag block
-    /// (U+E0000 to U+E007F).</summary>
     /// <summary>True for the 66 Unicode noncharacters: U+FDD0 to U+FDEF and the last two code points of every
     /// plane (U+FFFE, U+FFFF, U+1FFFE and so on).</summary>
     private static bool IsNoncharacter(Rune rune)
@@ -384,6 +379,11 @@ internal sealed partial class VerdictApp
         return (value >= 0xFDD0 && value <= 0xFDEF) || (value & 0xFFFE) == 0xFFFE;
     }
 
+    /// <summary>True for a code point a page shows as nothing: the Unicode category Format (Cf: the soft hyphen,
+    /// the zero-width joiners, U+061C, U+180E, U+2061 to U+2064, the tag characters and more), the combining
+    /// grapheme joiner (U+034F), the Khmer inherent vowels (U+17B4, U+17B5), the Hangul fillers (U+115F, U+1160,
+    /// U+3164, U+FFA0), the variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) and the whole tag block
+    /// (U+E0000 to U+E007F).</summary>
     private static bool IsInvisible(Rune rune)
     {
         int value = rune.Value;
