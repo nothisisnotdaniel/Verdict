@@ -205,6 +205,11 @@ three names, and the `<file>.new` earlier versions used. No other file is delete
   that start on an empty folder at the same time, the second loads the keys the first wrote. Both return the
   identity on disk.
 
+**Every program on the folder must be from job 745 or later.** A Verdict from before it takes no lock, writes
+`<file>.new` (which a newer program deletes as a leftover, so the older one's save fails) and replaces the whole
+`peers.json` with the book it loaded at its start, which drops a peer the other app added since. Update Verdict
+before Context shares its data folder.
+
 The desktop app uses `Change` for `AddPeer` and `SetPeerVerified` and `LoadIfChanged` before each received message
 ([desktop.md](desktop.md)).
 
