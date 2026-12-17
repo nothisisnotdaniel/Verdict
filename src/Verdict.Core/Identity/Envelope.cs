@@ -122,6 +122,32 @@ public sealed class Envelope
         ArgumentNullException.ThrowIfNull(recipient);
         ArgumentNullException.ThrowIfNull(peers);
         ArgumentNullException.ThrowIfNull(blob);
+        SignedMessage message = Read(recipient, Decrypt(recipient, blob));
+        PublicIdentity? sender = peers.Find(message.SenderKey);
+        if (sender is null)
+        {
+            throw new IdentityException("The message is signed by an unknown key.");
+        }
+
+        CheckSignature(sender.SigningKey, message);
+        return new OpenedMessage(sender, message.Kind, message.Payload);
+    }
+
+    /// <summary>Opens a blob sealed to <paramref name="recipient"/> with every check of <see cref="Open"/> except
+    /// the peer book: the signature is verified under the sender key the message itself carries. So the result
+    /// says only that whoever holds that key wrote the message to this instance, never that the sender is a peer;
+    /// it is not an <see cref="OpenedMessage"/>. For the reply to an invite code (docs/identity.md).</summary>
+    public UnknownSenderMessage OpenUnknown(IIdentityKeys recipient, byte[] blob)
+    {
+        ArgumentNullException.ThrowIfNull(recipient);
+        ArgumentNullException.ThrowIfNull(blob);
+        SignedMessage message = Read(recipient, Decrypt(recipient, blob));
+        CheckSignature(message.SenderKey, message);
+        return new UnknownSenderMessage(message.SenderKey, message.Kind, message.Payload);
+    }
+
+    private static byte[] Decrypt(IIdentityKeys recipient, byte[] blob)
+    {
         if (blob.Length < HeaderBytes + TagBytes)
         {
             throw new IdentityException("The message is shorter than its header.");
@@ -161,10 +187,12 @@ public sealed class Envelope
             CryptographicOperations.ZeroMemory(key);
         }
 
-        return Verify(recipient, peers, plain);
+        return plain;
     }
 
-    private OpenedMessage Verify(IIdentityKeys recipient, PeerBook peers, byte[] plain)
+    /// <summary>The parts of a decrypted signed message that is well formed and addressed to
+    /// <paramref name="recipient"/>; its signature is not checked yet.</summary>
+    private static SignedMessage Read(IIdentityKeys recipient, byte[] plain)
     {
         const int KindAt = 1 + KeyBytes + KeyBytes;
         if (plain.Length < KindAt + 1 + 1 + 4 + SignatureBytes || plain[0] != Version)
@@ -197,19 +225,20 @@ public sealed class Envelope
             throw new IdentityException("The message is addressed to another instance.");
         }
 
-        PublicIdentity? sender = peers.Find(plain.AsSpan(1, KeyBytes));
-        if (sender is null)
-        {
-            throw new IdentityException("The message is signed by an unknown key.");
-        }
+        return new SignedMessage(
+            plain[1..(1 + KeyBytes)],
+            kind,
+            plain[(lengthAt + 4)..bodyLength],
+            SignedBytes(plain.AsSpan(0, bodyLength)),
+            plain[bodyLength..]);
+    }
 
-        byte[] signature = plain[bodyLength..];
-        if (!curve.Verify(sender.SigningKey, SignedBytes(plain.AsSpan(0, bodyLength)), signature))
+    private void CheckSignature(byte[] signingKey, SignedMessage message)
+    {
+        if (!curve.Verify(signingKey, message.Signed, message.Signature))
         {
             throw new IdentityException("The message signature does not match the sender's key.");
         }
-
-        return new OpenedMessage(sender, kind, plain[(lengthAt + 4)..bodyLength]);
     }
 
     private static byte[] SignedBytes(ReadOnlySpan<byte> body)
@@ -255,4 +284,52 @@ public sealed class Envelope
 
         return true;
     }
+
+    /// <summary>A decrypted message before its signature is checked.</summary>
+    private sealed class SignedMessage
+    {
+        public SignedMessage(byte[] senderKey, string kind, byte[] payload, byte[] signed, byte[] signature)
+        {
+            SenderKey = senderKey;
+            Kind = kind;
+            Payload = payload;
+            Signed = signed;
+            Signature = signature;
+        }
+
+        public byte[] SenderKey { get; }
+
+        public string Kind { get; }
+
+        public byte[] Payload { get; }
+
+        public byte[] Signed { get; }
+
+        public byte[] Signature { get; }
+    }
+}
+
+/// <summary>A message that <see cref="Envelope.OpenUnknown"/> decrypted and verified under the signing key it
+/// carries: that key, the kind and the payload. The sender is not checked against any peer book, so this is never
+/// proof that a peer sent it. Only <see cref="Envelope"/> creates it.</summary>
+public sealed class UnknownSenderMessage
+{
+    private readonly byte[] senderKey;
+    private readonly byte[] payload;
+
+    internal UnknownSenderMessage(byte[] senderKey, string kind, byte[] payload)
+    {
+        this.senderKey = senderKey;
+        Kind = kind;
+        this.payload = payload;
+    }
+
+    /// <summary>A copy of the 32-byte Ed25519 public key the message names as its sender and is signed
+    /// with.</summary>
+    public byte[] SenderKey => senderKey.ToArray();
+
+    public string Kind { get; }
+
+    /// <summary>A copy of the payload bytes (untrusted content from an unknown sender).</summary>
+    public byte[] Payload => payload.ToArray();
 }

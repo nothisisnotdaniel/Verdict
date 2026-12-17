@@ -120,6 +120,33 @@ internal sealed class Network : IDisposable
         InboundCaps? caps = null,
         PeerStore? peerStore = null)
     {
+        VerdictApp app = Create(name, seed, random, time, relaySwitch, caps, peerStore);
+        Assert.Null(app.SaveSettings(name, RelayUrl.AbsoluteUri));
+        return app;
+    }
+
+    /// <summary>A new instance on the data folder <paramref name="name"/> with the relay URL set and no name yet
+    /// (job 749): the app cannot save that itself, so the settings file is written before the instance
+    /// starts.</summary>
+    public VerdictApp OpenUnnamed(string name, byte seed, RelaySwitch? relaySwitch = null)
+    {
+        // The first instance creates the data folder and the keys, as a first start does.
+        VerdictApp first = Create(name, seed, null, null, relaySwitch, null, null);
+        apps.Remove(first);
+        first.Dispose();
+        new SettingsStore(FolderOf(name)).Save(new VerdictSettings("", RelayUrl.AbsoluteUri));
+        return Create(name, seed, null, null, relaySwitch, null, null);
+    }
+
+    private VerdictApp Create(
+        string name,
+        byte seed,
+        IRandomSource? random,
+        TimeProvider? time,
+        RelaySwitch? relaySwitch,
+        InboundCaps? caps,
+        PeerStore? peerStore)
+    {
         HttpClient http = relaySwitch is null ? relay.CreateClient() : relay.CreateDefaultClient(relaySwitch);
         clients.Add(http);
         // One nonce source per data folder, so an instance reopened on it (Reopen) never repeats a nonce.
@@ -154,7 +181,6 @@ internal sealed class Network : IDisposable
             PeerStore = peerStore,
         });
         apps.Add(app);
-        Assert.Null(app.SaveSettings(name, RelayUrl.AbsoluteUri));
         return app;
     }
 
@@ -318,7 +344,7 @@ internal sealed class Trio : IDisposable
 /// <summary>A fake network between an instance and the relay (job 721): while <see cref="Down"/> is on, every
 /// request it lets through <see cref="Fails"/> ends in a connection failure (<see cref="HttpRequestException"/>),
 /// as an unreachable relay does; otherwise the request reaches the relay.</summary>
-internal sealed class RelaySwitch : DelegatingHandler
+internal class RelaySwitch : DelegatingHandler
 {
     private volatile bool down;
     private volatile bool getsOnly;

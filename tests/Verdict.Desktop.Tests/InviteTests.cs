@@ -9,7 +9,9 @@ using Verdict.Identity;
 namespace Verdict.Desktop.Tests;
 
 /// <summary>Job 743 AC-7 to AC-9: <see cref="VerdictApp.CreateInviteAsync"/> and
-/// <see cref="VerdictApp.AcceptInviteAsync"/> against the real relay.</summary>
+/// <see cref="VerdictApp.AcceptInviteAsync"/> against the real relay. Job 749 AC-2 and AC-6: the <c>v2</c> code, the
+/// name the invitee needs and the reply that could not be queued (the inviter's side is in
+/// <see cref="InviteReplyTests"/>).</summary>
 public sealed class InviteTests : IDisposable
 {
     private readonly Network net = new();
@@ -103,6 +105,7 @@ public sealed class InviteTests : IDisposable
         {
             string text = Encoding.Latin1.GetString(File.ReadAllBytes(file));
             Assert.DoesNotContain(code.Id, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(code.Text.Split('.')[1], text, StringComparison.Ordinal);
             Assert.DoesNotContain(code.Text.Split('.')[2], text, StringComparison.Ordinal);
             Assert.DoesNotContain(InviteCode.Prefix, text, StringComparison.Ordinal);
         }
@@ -146,10 +149,84 @@ public sealed class InviteTests : IDisposable
         using JsonDocument saved = JsonDocument.Parse(File.ReadAllBytes(PeersFile("Bob")));
         JsonElement stored = Assert.Single(saved.RootElement.GetProperty("peers").EnumerateArray());
         Assert.Equal(alice.OwnCard, stored.GetProperty("card").GetString());
-        Assert.Equal(alice.OwnFingerprint, stored.GetProperty("verified").GetString());
         Assert.Null(await TakeAsync(InviteCode.Parse(code).Id));
-        // The inviter does not get the invitee.
+        // Job 749: the reply to the inviter waits in the outbox; the inviter gains the invitee when it arrives.
+        Assert.Equal(1, bob.Undelivered);
         Assert.Empty(alice.Peers);
+    }
+
+    // Job 749 AC-2: the relay is asked for the derived id, never for the secret part of the code.
+    [Fact]
+    public async Task CreateAndAccept_PostTheDerivedId_NeverTheSecret()
+    {
+        using RequestLog aliceLog = new();
+        using RequestLog bobLog = new();
+        VerdictApp alice = net.Open("Alice", 1, relaySwitch: aliceLog);
+        VerdictApp bob = net.Open("Bob", 2, relaySwitch: bobLog);
+
+        Assert.Null(await alice.CreateInviteAsync());
+        string code = alice.Invite!.Code;
+        Assert.Null(await bob.AcceptInviteAsync(code));
+
+        string secret = code.Split('.')[1];
+        string id = InviteCode.Parse(code).Id;
+        Assert.NotEqual(secret, id);
+        Assert.Equal("/invites/" + id, Assert.Single(aliceLog.Paths, path => path.StartsWith("/invites/")));
+        Assert.Equal("/invites/" + id + "/take", Assert.Single(bobLog.Paths, path => path.StartsWith("/invites/")));
+        Assert.All(aliceLog.Seen.Concat(bobLog.Seen), seen =>
+        {
+            Assert.DoesNotContain(secret, seen, StringComparison.Ordinal);
+            Assert.DoesNotContain(code.Split('.')[2], seen, StringComparison.Ordinal);
+        });
+    }
+
+    // Job 749 AC-6: without a name there is no card to send back, so nothing is asked of the relay and the invite
+    // stays takeable.
+    [Fact]
+    public async Task Accept_WithoutAName_RefusesWithoutARequest_AndTheInviteStays()
+    {
+        using RelaySwitch relay = new();
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.OpenUnnamed("Bob", 2, relay);
+        Assert.Null(await alice.CreateInviteAsync());
+        string code = alice.Invite!.Code;
+        int before = relay.Calls;
+
+        string? refusal = await bob.AcceptInviteAsync(code);
+
+        Assert.Equal("Set your name before you accept an invite.", refusal);
+        Assert.Equal(before, relay.Calls);
+        Assert.Empty(bob.Peers);
+        Assert.False(File.Exists(PeersFile("Bob")));
+        Assert.Null(bob.SaveSettings("Bob", net.RelayUrl.AbsoluteUri));
+        Assert.Null(await bob.AcceptInviteAsync(code));
+        Assert.True(Assert.Single(bob.Peers).Verified);
+    }
+
+    // Job 749 AC-6: the inviter is saved, but the outbox cannot be written (its file is a folder that is not
+    // empty): the result says so and the inviter stays a Verified peer, also after a reopen.
+    [Fact]
+    public async Task Accept_TheReplyCannotBeQueued_SaysSo_AndTheInviterStaysVerified()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(await alice.CreateInviteAsync());
+        string outboxFile = Path.Combine(net.FolderOf("Bob"), FileOutboxStore.FileName);
+        File.Delete(outboxFile);
+        Directory.CreateDirectory(outboxFile);
+        File.WriteAllText(Path.Combine(outboxFile, "in-the-way"), "x");
+
+        string? result = await bob.AcceptInviteAsync(alice.Invite!.Code);
+
+        Assert.Equal("The inviter was added, but your card could not be sent back.", result);
+        Assert.Equal(VerdictApp.InviteReplyNotSent, result);
+        PeerView peer = Assert.Single(bob.Peers);
+        Assert.Equal(alice.OwnId, peer.Id);
+        Assert.True(peer.Verified);
+        Assert.Equal(0, bob.Undelivered);
+        Directory.Delete(outboxFile, recursive: true);
+        VerdictApp reopened = net.Reopen(bob, 2, null);
+        Assert.True(Assert.Single(reopened.Peers).Verified);
     }
 
     // AC-8: a peer known with the same keys is marked Verified and keeps its stored name.
@@ -172,9 +249,11 @@ public sealed class InviteTests : IDisposable
 
     // AC-9: a bad code sends no request.
     [Theory]
-    [InlineData("verdict-invite-v1.short.short")]
-    [InlineData("verdict-invite-v1.AAAAAAAAAAAAAAAAAAAAAA")]
-    [InlineData("verdict-invite-v2.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("verdict-invite-v2.short.short")]
+    [InlineData("verdict-invite-v2.AAAAAAAAAAAAAAAAAAAAAA")]
+    // Job 749 AC-2: a v1 code is no longer read.
+    [InlineData("verdict-invite-v1.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("verdict-invite-v3.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA")]
     public async Task Accept_ABadCode_RefusesWithoutARequest(string code)
     {
         using RelaySwitch relay = new();
@@ -417,5 +496,46 @@ public sealed class InviteTests : IDisposable
         using HttpRequestMessage request = new(HttpMethod.Post, "/invites/" + id + "/take");
         using HttpResponseMessage response = await net.RelayHttp().SendAsync(request);
         return response.StatusCode == HttpStatusCode.OK ? await response.Content.ReadAsByteArrayAsync() : null;
+    }
+
+    /// <summary>Records the path and the whole URL of every request an instance sends, then lets it through.</summary>
+    private sealed class RequestLog : RelaySwitch
+    {
+        private readonly List<string> paths = [];
+        private readonly List<string> seen = [];
+        private readonly Lock gate = new();
+
+        public IReadOnlyList<string> Paths
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return paths.ToList();
+                }
+            }
+        }
+
+        public IReadOnlyList<string> Seen
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return seen.ToList();
+                }
+            }
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            lock (gate)
+            {
+                paths.Add(request.RequestUri!.AbsolutePath);
+                seen.Add(request.RequestUri.AbsoluteUri + "\n" + request.Headers);
+            }
+
+            return base.SendAsync(request, cancel);
+        }
     }
 }

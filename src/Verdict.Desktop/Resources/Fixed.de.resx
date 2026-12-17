@@ -276,4 +276,16 @@
   <data name="The relay refused the invite." xml:space="preserve">
     <value>Das Relay hat die Einladung abgelehnt.</value>
   </data>
+  <data name="Set your name before you accept an invite." xml:space="preserve">
+    <value>Legen Sie Ihren Namen fest, bevor Sie eine Einladung annehmen.</value>
+  </data>
+  <data name="The inviter was added, but your card could not be sent back." xml:space="preserve">
+    <value>Der Einladende wurde hinzugefügt, aber Ihre Karte konnte nicht zurückgesendet werden.</value>
+  </data>
+  <data name="The invite reply matches no open invite." xml:space="preserve">
+    <value>Die Einladungsantwort passt zu keiner offenen Einladung.</value>
+  </data>
+  <data name="The invite reply payload is not valid." xml:space="preserve">
+    <value>Der Inhalt der Einladungsantwort ist ungültig.</value>
+  </data>
 </root>

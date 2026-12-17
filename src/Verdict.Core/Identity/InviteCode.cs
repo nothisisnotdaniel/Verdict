@@ -5,56 +5,69 @@ using System.Text;
 namespace Verdict.Core.Identity;
 
 /// <summary>A one-time invite code (docs/identity.md, "Invite code"):
-/// <c>verdict-invite-v1.&lt;id&gt;.&lt;check&gt;</c>, both parts canonical base64url without padding (22 characters
-/// each, 63 in all). <c>id</c> is 16 random bytes, the name the relay keeps the inviter's card under;
-/// <c>check</c> is the first 16 bytes of SHA-256 over ASCII <c>verdict-invite-v1\n</c> followed by the exact card
-/// bytes uploaded. The relay never sees the check, so it cannot hand out another card that passes
-/// <see cref="Matches"/>.</summary>
+/// <c>verdict-invite-v2.&lt;secret&gt;.&lt;check&gt;</c>, both parts canonical base64url without padding (22
+/// characters each, 63 in all). <c>secret</c> is 16 random bytes that only the two users hold. The relay keeps the
+/// inviter's card under <see cref="Id"/>, the first 16 bytes of SHA-256 over ASCII <c>verdict-invite-id-v2\n</c>
+/// and the secret, so it never sees the secret. <c>check</c> is the first 16 bytes of SHA-256 over ASCII
+/// <c>verdict-invite-v2\n</c> followed by the exact card bytes uploaded. The invitee proves it holds the code with
+/// <see cref="ReplyProof"/>: HMAC-SHA256 over its own card under the reply key, SHA-256 over ASCII
+/// <c>verdict-invite-reply-v2\n</c> and the secret. <c>v1</c> codes are not read.</summary>
 public sealed class InviteCode
 {
-    public const string Prefix = "verdict-invite-v1";
+    public const string Prefix = "verdict-invite-v2";
 
-    /// <summary>The bytes of the id and of the check.</summary>
+    /// <summary>The bytes of the secret, of the id and of the check.</summary>
     public const int PartBytes = 16;
+
+    /// <summary>The bytes of a reply proof (HMAC-SHA256).</summary>
+    public const int ProofBytes = 32;
 
     /// <summary>Longer than any valid code (63 characters).</summary>
     private const int MaxLength = 80;
 
     private const string Domain = Prefix + "\n";
 
+    private const string IdDomain = "verdict-invite-id-v2\n";
+
+    private const string ReplyDomain = "verdict-invite-reply-v2\n";
+
     private readonly byte[] check;
 
-    private InviteCode(string id, byte[] check)
+    private readonly byte[] replyKey;
+
+    private InviteCode(byte[] secret, byte[] check)
     {
-        Id = id;
         this.check = check;
-        Text = Prefix + "." + id + "." + Base64Url.EncodeToString(check);
+        Id = Base64Url.EncodeToString(Hash(IdDomain, secret).AsSpan(0, PartBytes));
+        replyKey = Hash(ReplyDomain, secret);
+        Text = Prefix + "." + Base64Url.EncodeToString(secret) + "." + Base64Url.EncodeToString(check);
     }
 
-    /// <summary>The id as the relay takes it: canonical base64url of 16 bytes (22 characters).</summary>
+    /// <summary>The id as the relay takes it: canonical base64url of 16 bytes (22 characters), derived from the
+    /// secret; never the secret itself.</summary>
     public string Id { get; }
 
     /// <summary>The whole code, as the user shares it.</summary>
     public string Text { get; }
 
-    /// <summary>A new code for <paramref name="card"/> (the exact bytes uploaded) with an id of 16 bytes drawn from
-    /// <paramref name="random"/>.</summary>
+    /// <summary>A new code for <paramref name="card"/> (the exact bytes uploaded) with a secret of 16 bytes drawn
+    /// from <paramref name="random"/>.</summary>
     public static InviteCode Create(IRandomSource random, byte[] card)
     {
         ArgumentNullException.ThrowIfNull(random);
         ArgumentNullException.ThrowIfNull(card);
-        byte[] id = random.GetBytes(PartBytes);
-        if (id.Length != PartBytes)
+        byte[] secret = random.GetBytes(PartBytes);
+        if (secret.Length != PartBytes)
         {
             throw new ArgumentException("The random source did not give 16 bytes.", nameof(random));
         }
 
-        return new InviteCode(Base64Url.EncodeToString(id), CheckOf(card));
+        return new InviteCode(secret, Hash(Domain, card)[..PartBytes]);
     }
 
     /// <summary>Reads a code (outer white space is ignored); throws <see cref="IdentityException"/> "The invite code
-    /// is not valid." for a text over 80 characters, a part count other than three, another prefix, or a part that
-    /// is not canonical base64url of 16 bytes.</summary>
+    /// is not valid." for a text over 80 characters, a part count other than three, another prefix (a <c>v1</c> code
+    /// too), or a part that is not canonical base64url of 16 bytes.</summary>
     public static InviteCode Parse(string code)
     {
         ArgumentNullException.ThrowIfNull(code);
@@ -70,12 +83,12 @@ public sealed class InviteCode
             throw Invalid();
         }
 
-        if (!IsPart(parts[1], out _) || !IsPart(parts[2], out byte[] check))
+        if (!IsPart(parts[1], out byte[] secret) || !IsPart(parts[2], out byte[] check))
         {
             throw Invalid();
         }
 
-        return new InviteCode(parts[1], check);
+        return new InviteCode(secret, check);
     }
 
     /// <summary>True for an id as the relay takes it: canonical base64url (no padding) of 16 bytes. The same rule
@@ -90,16 +103,34 @@ public sealed class InviteCode
     public bool Matches(byte[] card)
     {
         ArgumentNullException.ThrowIfNull(card);
-        return CryptographicOperations.FixedTimeEquals(check, CheckOf(card));
+        return CryptographicOperations.FixedTimeEquals(check, Hash(Domain, card).AsSpan(0, PartBytes));
     }
 
-    private static byte[] CheckOf(byte[] card)
+    /// <summary>The invitee's proof that it holds this code, for the reply that carries <paramref name="card"/>
+    /// (the invitee's own card bytes): HMAC-SHA256 over the card under the reply key, 32 bytes. The relay cannot
+    /// make one: it never sees the secret.</summary>
+    public byte[] ReplyProof(byte[] card)
     {
-        byte[] domain = Encoding.ASCII.GetBytes(Domain);
-        byte[] input = new byte[domain.Length + card.Length];
-        domain.CopyTo(input, 0);
-        card.CopyTo(input, domain.Length);
-        return SHA256.HashData(input)[..PartBytes];
+        ArgumentNullException.ThrowIfNull(card);
+        return HMACSHA256.HashData(replyKey, card);
+    }
+
+    /// <summary>True only when <paramref name="proof"/> is <see cref="ReplyProof"/> of exactly
+    /// <paramref name="card"/> under this code (compared in fixed time).</summary>
+    public bool ProvesReply(byte[] card, byte[] proof)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+        ArgumentNullException.ThrowIfNull(proof);
+        return CryptographicOperations.FixedTimeEquals(ReplyProof(card), proof);
+    }
+
+    private static byte[] Hash(string domain, byte[] bytes)
+    {
+        byte[] prefix = Encoding.ASCII.GetBytes(domain);
+        byte[] input = new byte[prefix.Length + bytes.Length];
+        prefix.CopyTo(input, 0);
+        bytes.CopyTo(input, prefix.Length);
+        return SHA256.HashData(input);
     }
 
     private static bool IsPart(string part, out byte[] bytes)

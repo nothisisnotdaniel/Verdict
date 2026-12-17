@@ -702,4 +702,7 @@
   <data name="InviteValidUntil" xml:space="preserve">
     <value>Gültig bis {0}. Funktioniert einmal.</value>
   </data>
+  <data name="InviteAccepted" xml:space="preserve">
+    <value>{0} hat Ihre Einladung angenommen und ist jetzt in Ihren Kontakten.</value>
+  </data>
 </root>

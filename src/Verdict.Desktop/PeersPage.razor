@@ -1,4 +1,5 @@
-@* Three card sections: the own peer card and fingerprint with a copy button and the invite code, a box to paste a
+@* Three card sections: the own peer card and fingerprint with a copy button, the invite code and the note that a
+   peer accepted it, a box to paste a
    peer's card or an invite code, and the
    peer list with each peer's fingerprint, its Verified status and the compare step (docs/desktop.md). *@
 @inherits LiveComponent
@@ -63,6 +64,10 @@
                     </div>
                     <p class="invite-note helper-note">@Texts.Format("InviteValidUntil", Texts.Date(invite.ExpiresAt, App.Time))</p>
                 </div>
+            }
+            @if (acceptedBy is not null)
+            {
+                <p class="invite-accepted note helper-note" role="status">@Texts.Format("InviteAccepted", SafeText.OneLine(acceptedBy))</p>
             }
             @if (inviteMessage is not null)
             {
@@ -154,12 +159,15 @@
         ? Texts.Get("Me")
         : SafeText.OneLine(App.OwnName);
 
-    private const string InvitePrefix = global::Verdict.Core.Identity.InviteCode.Prefix + ".";
+    // Every version of an invite code, so an old or broken one gets the invite refusal, not the card's.
+    private const string InvitePrefix = "verdict-invite-";
 
     private string? card;
     private bool creating;
     private string? inviteMessage;
     private string? inviteCopied;
+    // The peer whose invite reply was taken last (peer text: shown through SafeText).
+    private string? acceptedBy;
     private bool adding;
     private List<PeerView> peers = [];
     private string pasted = "";
@@ -184,6 +192,7 @@
     protected override void Refresh()
     {
         card = App.OwnCard;
+        acceptedBy = App.InviteAcceptedBy;
         ownFingerprint = App.OwnFingerprint;
         peers = App.Peers.ToList();
         verifyButtons.Clear(); // refilled by the next render; drops removed peers

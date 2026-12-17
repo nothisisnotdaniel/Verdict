@@ -702,4 +702,7 @@
   <data name="InviteValidUntil" xml:space="preserve">
     <value>Valid until {0}. Works once.</value>
   </data>
+  <data name="InviteAccepted" xml:space="preserve">
+    <value>{0} accepted your invite and is now in your peers.</value>
+  </data>
 </root>

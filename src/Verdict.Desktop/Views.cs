@@ -17,10 +17,10 @@ internal sealed class PeerView
     public required bool Verified { get; init; }
 }
 
-/// <summary>The invite made last, as the Peers page shows it (memory only).</summary>
+/// <summary>The invite made last, as the Peers page shows it (memory only), until it expires or is used.</summary>
 internal sealed class InviteView
 {
-    /// <summary>The code the user shares: <c>verdict-invite-v1.&lt;id&gt;.&lt;check&gt;</c>.</summary>
+    /// <summary>The code the user shares: <c>verdict-invite-v2.&lt;secret&gt;.&lt;check&gt;</c>.</summary>
     public required string Code { get; init; }
 
     /// <summary>When the invite stops working, on the app's clock.</summary>

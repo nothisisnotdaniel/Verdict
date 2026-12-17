@@ -5,30 +5,86 @@ using Verdict.Core.Identity;
 
 namespace Verdict.Core.Tests.Identity;
 
-/// <summary>AC-5: the invite code's format, its parse refusals and the check over the whole card.</summary>
+/// <summary>The invite code's format, its parse refusals and the check over the whole card (job 743 AC-5); the
+/// <c>v2</c> code with a secret the relay never sees, its derived id and the reply proof (job 749 AC-1,
+/// AC-2).</summary>
 public sealed class InviteCodeTests
 {
     private static readonly byte[] Card = Encoding.UTF8.GetBytes("verdict-peer-v1.QW5u.c2lnbg.c2VhbA.Y2hlY2s");
 
     [Fact]
-    public void Create_WritesPrefixIdAndCheck()
+    public void Create_WritesPrefixSecretAndCheck_AndDerivesTheId()
     {
         FixedRandomSource random = new(7);
-        byte[] expectedId = new FixedRandomSource(7).GetBytes(16);
-        byte[] hashed = SHA256.HashData([.. Encoding.ASCII.GetBytes("verdict-invite-v1\n"), .. Card]);
+        byte[] secret = new FixedRandomSource(7).GetBytes(16);
+        byte[] hashed = SHA256.HashData([.. Encoding.ASCII.GetBytes("verdict-invite-v2\n"), .. Card]);
+        byte[] id = SHA256.HashData([.. Encoding.ASCII.GetBytes("verdict-invite-id-v2\n"), .. secret]);
 
         InviteCode code = InviteCode.Create(random, Card);
 
         string[] parts = code.Text.Split('.');
         Assert.Equal(3, parts.Length);
-        Assert.Equal("verdict-invite-v1", parts[0]);
-        Assert.Equal(Base64Url.EncodeToString(expectedId), parts[1]);
+        Assert.Equal("verdict-invite-v2", parts[0]);
+        Assert.Equal(Base64Url.EncodeToString(secret), parts[1]);
         Assert.Equal(Base64Url.EncodeToString(hashed.AsSpan(0, 16)), parts[2]);
         Assert.Equal(22, parts[1].Length);
         Assert.Equal(22, parts[2].Length);
         Assert.Equal(63, code.Text.Length);
-        Assert.Equal(parts[1], code.Id);
+        Assert.Equal(Base64Url.EncodeToString(id.AsSpan(0, 16)), code.Id);
+        Assert.NotEqual(parts[1], code.Id);
         Assert.True(InviteCode.IsId(code.Id));
+    }
+
+    // Job 749 AC-1: the fixed vectors of the spec (secret 0…15, card "card", reply card "reply").
+    [Fact]
+    public void V2_FixedVectors()
+    {
+        byte[] card = Encoding.ASCII.GetBytes("card");
+        byte[] reply = Encoding.ASCII.GetBytes("reply");
+
+        InviteCode made = InviteCode.Create(new CountingRandomSource(), card);
+        InviteCode parsed = InviteCode.Parse(made.Text);
+
+        Assert.Equal("verdict-invite-v2.AAECAwQFBgcICQoLDA0ODw.bvg7P5iDnAbI3w1Zzp5EiA", made.Text);
+        Assert.Equal("u0-40U0kFJA8WRdPcl4Tow", made.Id);
+        Assert.Equal("qhXA4UqaOj0MYsqgIM2EgBE5GeIscH3NbE2UTW4h2OQ", Base64Url.EncodeToString(made.ReplyProof(reply)));
+        Assert.Equal(made.Id, parsed.Id);
+        Assert.Equal(made.ReplyProof(reply), parsed.ReplyProof(reply));
+        Assert.Equal(32, made.ReplyProof(reply).Length);
+        Assert.True(parsed.Matches(card));
+        Assert.True(parsed.ProvesReply(reply, made.ReplyProof(reply)));
+    }
+
+    // Job 749 AC-1: the proof holds for exactly its card and its 32 bytes.
+    [Fact]
+    public void ProvesReply_IsFalseForAnyChangedCardOrProofByte()
+    {
+        byte[] reply = Encoding.ASCII.GetBytes("reply");
+        InviteCode code = InviteCode.Create(new CountingRandomSource(), Encoding.ASCII.GetBytes("card"));
+        byte[] proof = code.ReplyProof(reply);
+
+        for (int i = 0; i < reply.Length; i++)
+        {
+            byte[] changed = [.. reply];
+            changed[i] ^= 1;
+            Assert.False(code.ProvesReply(changed, proof));
+        }
+
+        for (int i = 0; i < proof.Length; i++)
+        {
+            byte[] changed = [.. proof];
+            changed[i] ^= 0x80;
+            Assert.False(code.ProvesReply(reply, changed));
+        }
+
+        Assert.False(code.ProvesReply([.. reply, (byte)'\n'], proof));
+        Assert.False(code.ProvesReply(reply, proof[..31]));
+        Assert.False(code.ProvesReply(reply, [.. proof, (byte)0]));
+        Assert.False(code.ProvesReply(reply, []));
+        // Another code (another secret) proves nothing here.
+        InviteCode other = InviteCode.Create(new FixedRandomSource(7), Encoding.ASCII.GetBytes("card"));
+        Assert.False(code.ProvesReply(reply, other.ReplyProof(reply)));
+        Assert.True(code.ProvesReply(reply, proof));
     }
 
     [Fact]
@@ -76,25 +132,27 @@ public sealed class InviteCodeTests
             return new TheoryData<string>
             {
                 "",
-                "verdict-invite-v1",
-                "verdict-invite-v1." + Part,
-                "verdict-invite-v1." + Part + "." + Part + "." + Part,
-                "verdict-invite-v2." + Part + "." + Part,
-                "Verdict-Invite-v1." + Part + "." + Part,
+                "verdict-invite-v2",
+                "verdict-invite-v2." + Part,
+                "verdict-invite-v2." + Part + "." + Part + "." + Part,
+                // Job 749 AC-2: a v1 code is no longer read, and no later version either
+                "verdict-invite-v1." + Part + "." + Part,
+                "verdict-invite-v3." + Part + "." + Part,
+                "Verdict-Invite-v2." + Part + "." + Part,
                 "verdict-peer-v1." + Part + "." + Part,
                 // 15 and 17 bytes
-                "verdict-invite-v1.AAAAAAAAAAAAAAAAAAAA." + Part,
-                "verdict-invite-v1." + Part + ".AAAAAAAAAAAAAAAAAAAAAAA",
+                "verdict-invite-v2.AAAAAAAAAAAAAAAAAAAA." + Part,
+                "verdict-invite-v2." + Part + ".AAAAAAAAAAAAAAAAAAAAAAA",
                 // 22 characters with spare bits set: decodes to 16 bytes, but is not the canonical form
-                "verdict-invite-v1.AAAAAAAAAAAAAAAAAAAAAB." + Part,
-                "verdict-invite-v1." + Part + ".AAAAAAAAAAAAAAAAAAAAAB",
+                "verdict-invite-v2.AAAAAAAAAAAAAAAAAAAAAB." + Part,
+                "verdict-invite-v2." + Part + ".AAAAAAAAAAAAAAAAAAAAAB",
                 // padding, the other base64 alphabet, inner white space
-                "verdict-invite-v1." + Part + "==." + Part,
-                "verdict-invite-v1.AAAAAAAAAAAAAAAAAAAA+A." + Part,
-                "verdict-invite-v1.AAAAAAAAAAAAAAAAAAAA/A." + Part,
-                "verdict-invite-v1." + Part + " ." + Part,
+                "verdict-invite-v2." + Part + "==." + Part,
+                "verdict-invite-v2.AAAAAAAAAAAAAAAAAAAA+A." + Part,
+                "verdict-invite-v2.AAAAAAAAAAAAAAAAAAAA/A." + Part,
+                "verdict-invite-v2." + Part + " ." + Part,
                 // over 80 characters
-                "verdict-invite-v1." + Part + "." + Part + new string('A', 18),
+                "verdict-invite-v2." + Part + "." + Part + new string('A', 18),
                 new string('A', 81),
             };
         }
@@ -118,5 +176,20 @@ public sealed class InviteCodeTests
     public void IsId_RefusesWhatTheRelayRefuses(string? id)
     {
         Assert.False(InviteCode.IsId(id));
+    }
+
+    /// <summary>Gives the bytes 0, 1, 2, … (the secret of the spec's vectors).</summary>
+    private sealed class CountingRandomSource : IRandomSource
+    {
+        public byte[] GetBytes(int count)
+        {
+            byte[] bytes = new byte[count];
+            for (int i = 0; i < count; i++)
+            {
+                bytes[i] = (byte)i;
+            }
+
+            return bytes;
+        }
     }
 }

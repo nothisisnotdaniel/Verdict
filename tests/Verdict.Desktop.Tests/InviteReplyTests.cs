@@ -1,0 +1,558 @@
+using System.Text;
+using Verdict.Core;
+using Verdict.Core.Identity;
+using Verdict.Core.Messages;
+using Verdict.Core.Relay;
+using Verdict.Core.Tests.Identity;
+using Verdict.Identity;
+
+namespace Verdict.Desktop.Tests;
+
+/// <summary>Job 749 AC-5 and AC-7 to AC-11: the invitee's <c>invite-reply</c> makes the inviter gain the invitee,
+/// and every reply that does not prove an open invite is dropped with the peer book unchanged. All on the real
+/// relay; delivery is driven by awaited polls, forged replies are sealed here with other keys and posted
+/// straight to the relay.</summary>
+public sealed class InviteReplyTests : IDisposable
+{
+    private const string NoMatch = "The invite reply matches no open invite.";
+    private const string Invalid = "The invite reply payload is not valid.";
+    private const string UnknownKey = "The message is signed by an unknown key.";
+
+    private readonly Network net = new();
+    private readonly InstanceKeys stranger = Instances.Keys(77);
+
+    public void Dispose()
+    {
+        net.Dispose();
+    }
+
+    // AC-5
+    [Fact]
+    public async Task Reply_MakesBothVerifiedPeers_AndRequestAndVerdictFlow()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        PeerView inviter = Assert.Single(bob.Peers);
+        Assert.Equal(alice.OwnId, inviter.Id);
+        Assert.True(inviter.Verified);
+        PeerView invitee = Assert.Single(alice.Peers);
+        Assert.Equal("Bob", invitee.Name);
+        Assert.Equal(bob.OwnId, invitee.Id);
+        Assert.True(invitee.Verified);
+        // Both keys: the stored card is the invitee's own card.
+        Assert.Contains(bob.OwnCard!, File.ReadAllText(PeersFile("Alice")), StringComparison.Ordinal);
+        Assert.Equal(0, alice.RefusedCount);
+        Assert.Equal("Bob", alice.InviteAcceptedBy);
+        Assert.Null(alice.Invite);
+        Assert.Equal(0, bob.Undelivered);
+        Assert.Empty(await net.ClientFor(KeysOf("Alice")).FetchAsync(CancellationToken.None));
+
+        // A new app on A's folder still shows B Verified.
+        alice = net.Reopen(alice, 1, null);
+        PeerView kept = Assert.Single(alice.Peers);
+        Assert.Equal(bob.OwnId, kept.Id);
+        Assert.True(kept.Verified);
+
+        // A request from A to B and B's verdict back are both taken.
+        ProposeDraft draft = new() { Question = "Which database?" };
+        draft.Options[0].Title = "SQLite";
+        draft.Options[1].Title = "Postgres";
+        draft.Deciders.Add(bob.OwnId);
+        (string? key, string? error) = alice.Send(draft);
+        Assert.Null(error);
+        await Network.PollAsync(alice, bob);
+        Assert.Equal("Which database?", Assert.Single(bob.Inbox).Question);
+        Assert.Null(bob.GiveVerdict(key!, bob.Find(key!)!.Options[1].Id, null));
+        await Network.PollAsync(bob, alice);
+        Assert.Equal(RequestStatus.Decided, alice.Find(key!)!.Status);
+        Assert.Equal("Postgres", alice.Find(key!)!.DecidedTitle);
+        Assert.Equal(0, alice.RefusedCount);
+        Assert.Equal(0, bob.RefusedCount);
+    }
+
+    // AC-7: a proof made with another code; the right reply is still taken afterwards.
+    [Fact]
+    public async Task Reply_WithTheProofOfAnotherCode_IsDropped_AndDoesNotUseUpTheInvite()
+    {
+        (VerdictApp alice, VerdictApp bob) = await InviterWithAPeerAsync();
+        Assert.Null(await alice.CreateInviteAsync());
+        string code = alice.Invite!.Code;
+        InviteCode other = InviteCode.Create(new FixedRandomSource(77), Encoding.UTF8.GetBytes(alice.OwnCard!));
+        await PostReplyAsync(stranger, "Alice", ReplyOf(stranger, "Mallory", other));
+
+        await ExpectDroppedAsync(alice, NoMatch);
+
+        Assert.Equal(code, alice.Invite!.Code);
+        Assert.Null(await bob.AcceptInviteAsync(code));
+        await Network.PollAsync(bob, alice);
+        Assert.True(alice.Peers.Single(peer => peer.Id == bob.OwnId).Verified);
+        Assert.Equal(2, alice.Peers.Count);
+    }
+
+    // AC-7: A's clock reached the invite's expiry before the reply came (another invite is still open).
+    [Fact]
+    public async Task Reply_AfterTheInvitesExpiry_IsDropped()
+    {
+        (VerdictApp alice, VerdictApp bob) = await InviterWithAPeerAsync();
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        net.Clock.Advance(TimeSpan.FromMinutes(30));
+        Assert.Null(await alice.CreateInviteAsync());
+        net.Clock.Advance(TimeSpan.FromMinutes(30));
+        await bob.PollOnceAsync(CancellationToken.None);
+
+        await ExpectDroppedAsync(alice, NoMatch);
+
+        Assert.NotNull(alice.Invite);
+    }
+
+    // AC-7: one second before the expiry the reply is still taken.
+    [Fact]
+    public async Task Reply_JustBeforeTheInvitesExpiry_IsTaken()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        net.Clock.Advance(TimeSpan.FromMinutes(60) - TimeSpan.FromSeconds(1));
+
+        await Network.PollAsync(bob, alice);
+
+        Assert.True(Assert.Single(alice.Peers).Verified);
+    }
+
+    // AC-7: A was restarted (the codes live in memory only) and has made a new invite since.
+    [Fact]
+    public async Task Reply_AfterARestart_IsDropped()
+    {
+        (VerdictApp alice, VerdictApp bob) = await InviterWithAPeerAsync();
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        alice = net.Reopen(alice, 11, null);
+        Assert.Null(alice.Invite);
+        Assert.Null(await alice.CreateInviteAsync());
+        await bob.PollOnceAsync(CancellationToken.None);
+
+        await ExpectDroppedAsync(alice, NoMatch);
+    }
+
+    // AC-7, AC-9: each invite takes one reply. A second sender who holds the same code is dropped (another invite
+    // is still open).
+    [Fact]
+    public async Task Reply_ToAnInviteAlreadyUsed_IsDropped()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(await alice.CreateInviteAsync());
+        string code = alice.Invite!.Code;
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await bob.AcceptInviteAsync(code));
+        await Network.PollAsync(bob, alice);
+        Assert.Single(alice.Peers);
+        await PostReplyAsync(stranger, "Alice", ReplyOf(stranger, "Mallory", InviteCode.Parse(code)));
+
+        await ExpectDroppedAsync(alice, NoMatch);
+
+        Assert.Equal(bob.OwnId, Assert.Single(alice.Peers).Id);
+    }
+
+    // AC-7: a malformed payload, a card that does not parse, and a card whose signing key is not the sender's. The
+    // proof is the right one for the open code each time. The right reply is still taken afterwards.
+    [Theory]
+    [InlineData("malformed")]
+    [InlineData("extra")]
+    [InlineData("no-card")]
+    [InlineData("other-key")]
+    public async Task Reply_WithABadPayload_IsDropped_AndDoesNotUseUpTheInvite(string what)
+    {
+        (VerdictApp alice, VerdictApp bob) = await InviterWithAPeerAsync();
+        Assert.Null(await alice.CreateInviteAsync());
+        InviteCode code = InviteCode.Parse(alice.Invite!.Code);
+        // A card that names Bob's keys, sent and signed by the stranger.
+        string bobCard = bob.OwnCard!;
+        byte[] payload = what switch
+        {
+            "malformed" => "{}"u8.ToArray(),
+            "extra" => Encoding.UTF8.GetBytes(
+                Encoding.UTF8.GetString(ReplyOf(stranger, "Mallory", code)).Replace("}", ",\"name\":\"M\"}")),
+            "no-card" => InviteReplyMessages.Payload("no card", code.ReplyProof("no card"u8.ToArray())),
+            _ => InviteReplyMessages.Payload(bobCard, code.ReplyProof(Encoding.UTF8.GetBytes(bobCard))),
+        };
+        await PostReplyAsync(stranger, "Alice", payload);
+
+        await ExpectDroppedAsync(alice, Invalid);
+
+        Assert.Equal(code.Text, alice.Invite!.Code);
+        Assert.Null(await bob.AcceptInviteAsync(code.Text));
+        await Network.PollAsync(bob, alice);
+        Assert.True(alice.Peers.Single(peer => peer.Id == bob.OwnId).Verified);
+    }
+
+    // AC-8: any other kind from an unknown sender is dropped as before, also while an invite is open.
+    [Fact]
+    public async Task UnknownSender_OfAnotherKind_IsDroppedAsBefore()
+    {
+        (VerdictApp alice, _) = await InviterWithAPeerAsync();
+        Assert.Null(await alice.CreateInviteAsync());
+        InviteCode code = InviteCode.Parse(alice.Invite!.Code);
+        await PostAsync(stranger, "Alice", CommentMessages.Kind, ReplyOf(stranger, "Mallory", code));
+
+        await ExpectDroppedAsync(alice, UnknownKey);
+
+        await PostAsync(stranger, "Alice", "invite-reply-2", ReplyOf(stranger, "Mallory", code));
+        await ExpectDroppedAsync(alice, UnknownKey);
+        Assert.NotNull(alice.Invite);
+    }
+
+    // AC-8: a reply whose signature is not by the key it names is no reply at all.
+    [Fact]
+    public async Task UnknownSender_WithAWrongSignature_IsDroppedAsBefore()
+    {
+        (VerdictApp alice, _) = await InviterWithAPeerAsync();
+        Assert.Null(await alice.CreateInviteAsync());
+        InviteCode code = InviteCode.Parse(alice.Invite!.Code);
+        InstanceKeys victim = Instances.Keys(78);
+        byte[] blob = Instances.Envelope.Seal(
+            new LyingKeys(victim, stranger), KeysOf("Alice").Identity("Alice"), InviteReplyMessages.Kind,
+            ReplyOf(victim, "Victim", code), new FixedRandomSource(41));
+        await PostBlobAsync(stranger, "Alice", blob);
+
+        await ExpectDroppedAsync(alice, UnknownKey);
+
+        Assert.NotNull(alice.Invite);
+    }
+
+    // AC-8: without an open invite (none made; the only one expired; the only one used; made before a restart) an
+    // invite-reply from an unknown sender is dropped as any blob of an unknown sender.
+    [Theory]
+    [InlineData("none")]
+    [InlineData("expired")]
+    [InlineData("used")]
+    [InlineData("restarted")]
+    public async Task Reply_WhileNoInviteIsOpen_IsDroppedAsAnUnknownKey(string why)
+    {
+        (VerdictApp alice, VerdictApp bob) = await InviterWithAPeerAsync();
+        InviteCode code = InviteCode.Create(new FixedRandomSource(77), Encoding.UTF8.GetBytes(alice.OwnCard!));
+        if (why != "none")
+        {
+            Assert.Null(await alice.CreateInviteAsync());
+            code = InviteCode.Parse(alice.Invite!.Code);
+        }
+
+        switch (why)
+        {
+            case "expired":
+                net.Clock.Advance(TimeSpan.FromMinutes(60));
+                break;
+            case "used":
+                Assert.Null(await bob.AcceptInviteAsync(code.Text));
+                await Network.PollAsync(bob, alice);
+                Assert.Equal(2, alice.Peers.Count);
+                break;
+            case "restarted":
+                alice = net.Reopen(alice, 11, null);
+                break;
+            default:
+                break;
+        }
+
+        await PostReplyAsync(stranger, "Alice", ReplyOf(stranger, "Mallory", code));
+
+        await ExpectDroppedAsync(alice, UnknownKey);
+    }
+
+    // AC-9: an earlier invite stays open when a newer one is made; each takes its one reply.
+    [Fact]
+    public async Task TwoInvites_BothRepliesAreTaken()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(await alice.CreateInviteAsync());
+        string first = alice.Invite!.Code;
+        Assert.Null(await alice.CreateInviteAsync());
+        string second = alice.Invite!.Code;
+        Assert.NotEqual(first, second);
+
+        Assert.Null(await bob.AcceptInviteAsync(first));
+        await Network.PollAsync(bob, alice);
+
+        Assert.Equal(bob.OwnId, Assert.Single(alice.Peers).Id);
+        // The shown invite is the second one, which is still open.
+        Assert.Equal(second, alice.Invite!.Code);
+        Assert.Null(await carol.AcceptInviteAsync(second));
+        await Network.PollAsync(carol, alice);
+        Assert.Equal([bob.OwnId, carol.OwnId], alice.Peers.Select(peer => peer.Id));
+        Assert.All(alice.Peers, peer => Assert.True(peer.Verified));
+        Assert.Null(alice.Invite);
+        Assert.Equal("Carol", alice.InviteAcceptedBy);
+        Assert.Equal(0, alice.RefusedCount);
+    }
+
+    // AC-9: 16 invites are held; the 17th drops the oldest.
+    [Fact]
+    public async Task SeventeenInvites_TheOldestIsDropped_TheSecondIsStillOpen()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        List<string> codes = [];
+        for (int i = 0; i < VerdictApp.MaxOpenInvites + 1; i++)
+        {
+            Assert.Null(await alice.CreateInviteAsync());
+            codes.Add(alice.Invite!.Code);
+        }
+
+        Assert.Equal(17, codes.Distinct(StringComparer.Ordinal).Count());
+        Assert.Null(await bob.AcceptInviteAsync(codes[0]));
+        await bob.PollOnceAsync(CancellationToken.None);
+        await ExpectDroppedAsync(alice, NoMatch);
+
+        Assert.Null(await carol.AcceptInviteAsync(codes[1]));
+        await Network.PollAsync(carol, alice);
+        Assert.Equal(carol.OwnId, Assert.Single(alice.Peers).Id);
+    }
+
+    // AC-9: no file of A's data folder ever holds the code, its secret, its check or its id: not after the invite
+    // was made, and not after its reply was taken.
+    [Fact]
+    public async Task TheCodeAndItsSecret_AreInNoFileOfTheInviter()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(await alice.CreateInviteAsync());
+        string first = alice.Invite!.Code;
+        Assert.Null(await alice.CreateInviteAsync());
+        string second = alice.Invite!.Code;
+        AssertInNoFile("Alice", first, second);
+
+        Assert.Null(await bob.AcceptInviteAsync(first));
+        await Network.PollAsync(bob, alice);
+
+        Assert.Single(alice.Peers);
+        AssertInNoFile("Alice", first, second);
+        alice.Dispose();
+        AssertInNoFile("Alice", first, second);
+    }
+
+    // AC-10: the sender is already a peer with the same keys: it is marked Verified and keeps its stored name.
+    [Fact]
+    public async Task Reply_FromAKnownPeer_MarksItVerifiedAndKeepsItsName()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        Assert.False(Assert.Single(alice.Peers).Verified);
+        Assert.Null(bob.SaveSettings("Bobby", net.RelayUrl.AbsoluteUri));
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        PeerView peer = Assert.Single(alice.Peers);
+        Assert.Equal("Bob", peer.Name);
+        Assert.True(peer.Verified);
+        Assert.Equal("Bob", alice.InviteAcceptedBy);
+        Assert.Null(alice.Invite);
+        Assert.Equal(0, alice.RefusedCount);
+    }
+
+    // AC-10 (and the spec review's nit 2): a known peer's reply needs the proof of an open invite as well; without
+    // one it changes nothing.
+    [Fact]
+    public async Task Reply_FromAKnownPeer_WithoutAnOpenInvite_IsDropped()
+    {
+        (VerdictApp alice, _) = await InviterWithAPeerAsync();
+        InstanceKeys carol = KeysOf("Carol");
+        InviteCode code = InviteCode.Create(new FixedRandomSource(77), Encoding.UTF8.GetBytes(alice.OwnCard!));
+        await PostReplyAsync(carol, "Alice", ReplyOf(carol, "Carol", code));
+
+        await ExpectDroppedAsync(alice, NoMatch);
+
+        Assert.False(Assert.Single(alice.Peers).Verified);
+    }
+
+    // AC-10: the sender's signing key is known with another sealing key: the PeerBook.Add refusal, nothing changes
+    // and the invite stays open.
+    [Fact]
+    public async Task Reply_WithAKnownSigningKeyAndAnotherSealingKey_GetsTheBookRefusal()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        PublicIdentity real = PeerCard.Parse(bob.OwnCard!);
+        string lookalike = PeerCard.Format(new PublicIdentity("Bob", real.SigningKey, stranger.SealingKey));
+        Assert.Null(alice.AddPeer(lookalike));
+        Assert.Null(await alice.CreateInviteAsync());
+        string code = alice.Invite!.Code;
+        Assert.Null(await bob.AcceptInviteAsync(code));
+        await bob.PollOnceAsync(CancellationToken.None);
+
+        await ExpectDroppedAsync(alice, "A peer with this signing key is already added.");
+
+        Assert.False(Assert.Single(alice.Peers).Verified);
+        Assert.Equal(code, alice.Invite!.Code);
+        Assert.Null(alice.InviteAcceptedBy);
+    }
+
+    // AC-10: the card's name equals a known peer's name with other keys: the sender is added Unverified, and the
+    // known peer of that name becomes Unverified too (the lookalike rule of PeerBook.Add).
+    [Fact]
+    public async Task Reply_UnderAKnownPeersName_IsAddedUnverified()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(carol.SaveSettings("Bob", net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
+        Assert.All(alice.Peers, peer => Assert.Equal("Bob", peer.Name));
+        Assert.All(alice.Peers, peer => Assert.False(peer.Verified));
+        Assert.Equal(0, alice.RefusedCount);
+        // The invite is used all the same.
+        Assert.Null(alice.Invite);
+        alice = net.Reopen(alice, 1, null);
+        Assert.All(alice.Peers, peer => Assert.False(peer.Verified));
+    }
+
+    // AC-11: peers.json cannot be saved while A takes the reply (another program holds the identity lock and the
+    // store does not wait): the blob stays on the relay, the invite stays open, and the next poll takes it.
+    [Fact]
+    public async Task Reply_WhenThePeersFileCannotBeSaved_StaysOnTheRelay_AndIsTakenOnTheNextPoll()
+    {
+        VerdictApp alice = net.Open("Alice", 1, peerStore: net.ImpatientPeers("Alice"));
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(await alice.CreateInviteAsync());
+        string code = alice.Invite!.Code;
+        Assert.Null(await bob.AcceptInviteAsync(code));
+        await bob.PollOnceAsync(CancellationToken.None);
+        RelayMessage waiting = Assert.Single(await net.ClientFor(KeysOf("Alice")).FetchAsync(CancellationToken.None));
+
+        bool taken;
+        using (net.HoldLock("Alice"))
+        {
+            taken = alice.Receive(waiting);
+            await alice.PollOnceAsync(CancellationToken.None);
+        }
+
+        Assert.False(taken);
+        Assert.Empty(alice.Peers);
+        Assert.False(File.Exists(PeersFile("Alice")));
+        Assert.Equal(code, alice.Invite!.Code);
+        Assert.Null(alice.InviteAcceptedBy);
+        Assert.Equal(0, alice.RefusedCount);
+        RelayMessage kept = Assert.Single(await net.ClientFor(KeysOf("Alice")).FetchAsync(CancellationToken.None));
+        Assert.Equal(waiting.Id, kept.Id);
+
+        await alice.PollOnceAsync(CancellationToken.None);
+
+        PeerView peer = Assert.Single(alice.Peers);
+        Assert.Equal(bob.OwnId, peer.Id);
+        Assert.True(peer.Verified);
+        Assert.Null(alice.Invite);
+        Assert.Empty(await net.ClientFor(KeysOf("Alice")).FetchAsync(CancellationToken.None));
+    }
+
+    /// <summary>Alice with one Unverified peer (Carol), so <c>peers.json</c> exists for the byte compare, and
+    /// Bob, who is no peer of Alice yet.</summary>
+    private async Task<(VerdictApp Alice, VerdictApp Bob)> InviterWithAPeerAsync()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        await Task.CompletedTask;
+        return (alice, bob);
+    }
+
+    private string PeersFile(string name)
+    {
+        return Path.Combine(net.FolderOf(name), PeerStore.FileName);
+    }
+
+    private InstanceKeys KeysOf(string name)
+    {
+        return new KeyStore(Instances.Curve, new FixedRandomSource(99)).LoadOrCreate(net.FolderOf(name));
+    }
+
+    /// <summary>The reply payload <paramref name="keys"/> would send under <paramref name="name"/> for
+    /// <paramref name="code"/>: its own card and the proof over it.</summary>
+    private static byte[] ReplyOf(InstanceKeys keys, string name, InviteCode code)
+    {
+        string card = PeerCard.Format(keys.Identity(name));
+        return InviteReplyMessages.Payload(card, code.ReplyProof(Encoding.UTF8.GetBytes(card)));
+    }
+
+    private Task PostReplyAsync(InstanceKeys from, string to, byte[] payload)
+    {
+        return PostAsync(from, to, InviteReplyMessages.Kind, payload);
+    }
+
+    private Task PostAsync(InstanceKeys from, string to, string kind, byte[] payload)
+    {
+        byte[] blob = Instances.Envelope.Seal(
+            from, KeysOf(to).Identity(to), kind, payload, new FixedRandomSource(41));
+        return PostBlobAsync(from, to, blob);
+    }
+
+    private async Task PostBlobAsync(InstanceKeys from, string to, byte[] blob)
+    {
+        RelayPostResult result = await net.ClientFor(from).PostAsync(
+            KeysOf(to).SigningKey, blob, CancellationToken.None);
+        Assert.NotNull(result.MessageId);
+    }
+
+    /// <summary>One poll of <paramref name="app"/>: the waiting blob is dropped (count +1 with the fixed reason) and
+    /// deleted from the relay; the peer list, its flags and <c>peers.json</c> (byte for byte) are unchanged, and
+    /// nothing is sent.</summary>
+    private async Task ExpectDroppedAsync(VerdictApp app, string reason)
+    {
+        string file = PeersFile(app.OwnName);
+        byte[]? before = File.Exists(file) ? File.ReadAllBytes(file) : null;
+        (string Id, string Name, bool Verified)[] peersBefore =
+            app.Peers.Select(peer => (peer.Id, peer.Name, peer.Verified)).ToArray();
+        int refusedBefore = app.RefusedCount;
+        string? acceptedBefore = app.InviteAcceptedBy;
+
+        await app.PollOnceAsync(CancellationToken.None);
+
+        Assert.Equal(reason, app.LastRefusal);
+        Assert.Equal(refusedBefore + 1, app.RefusedCount);
+        Assert.Equal(before, File.Exists(file) ? File.ReadAllBytes(file) : null);
+        Assert.Equal(peersBefore, app.Peers.Select(peer => (peer.Id, peer.Name, peer.Verified)).ToArray());
+        Assert.Equal(acceptedBefore, app.InviteAcceptedBy);
+        Assert.Equal(0, app.Undelivered);
+        Assert.Empty(await net.ClientFor(KeysOf(app.OwnName)).FetchAsync(CancellationToken.None));
+    }
+
+    private void AssertInNoFile(string name, params string[] codes)
+    {
+        string[] files = Directory.GetFiles(net.FolderOf(name), "*", SearchOption.AllDirectories);
+        Assert.NotEmpty(files);
+        foreach (string file in files)
+        {
+            string text = Encoding.Latin1.GetString(File.ReadAllBytes(file));
+            Assert.DoesNotContain("verdict-invite", text, StringComparison.Ordinal);
+            foreach (string code in codes)
+            {
+                string[] parts = code.Split('.');
+                Assert.DoesNotContain(parts[1], text, StringComparison.Ordinal);
+                Assert.DoesNotContain(parts[2], text, StringComparison.Ordinal);
+                Assert.DoesNotContain(InviteCode.Parse(code).Id, text, StringComparison.Ordinal);
+                // The secret as raw bytes, too.
+                string raw = Encoding.Latin1.GetString(System.Buffers.Text.Base64Url.DecodeFromChars(parts[1]));
+                Assert.DoesNotContain(raw, text, StringComparison.Ordinal);
+            }
+        }
+    }
+}

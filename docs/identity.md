@@ -104,25 +104,39 @@ The name is untrusted peer text: stored as given (1 to 100 UTF-8 bytes) and clea
 
 ## Invite code
 
-A short one-time code that stands in for a peer card (job 743): the inviter's app parks its card on the relay and
-shows the code; the invitee pastes the code, the app takes the card from the relay and adds the inviter as a
-Verified peer.
+A short one-time code that stands in for a peer card (job 743) and connects both sides (job 749): the inviter's
+app parks its card on the relay and shows the code; the invitee pastes the code, the app takes the card from the
+relay, adds the inviter as a Verified peer and sends its own card back sealed; the inviter's app then adds the
+invitee as a Verified peer.
 
 ```
-verdict-invite-v1.<id>.<check>
+verdict-invite-v2.<secret>.<check>
 ```
 
 Both parts are canonical base64url without padding, 22 characters each, 63 characters in all.
 
-- `id`: 16 bytes from `IRandomSource`. It is the name the relay keeps the card under
-  (`POST /invites/{id}`, [relay.md](relay.md), "Invites") and says nothing about the card.
-- `check`: the first 16 bytes of SHA-256 over ASCII `verdict-invite-v1\n` followed by the exact card bytes the
+- `secret`: 16 bytes from `IRandomSource`. It never leaves the two apps; everything below is derived from it.
+- `Id`: base64url of the first 16 bytes of SHA-256 over ASCII `verdict-invite-id-v2\n` followed by the 16 secret
+  bytes. It is the name the relay keeps the card under (`POST /invites/{id}`, [relay.md](relay.md), "Invites").
+  The id is not in the code text, and the secret cannot be computed from it.
+- reply key: SHA-256 over ASCII `verdict-invite-reply-v2\n` followed by the secret bytes (32 bytes, never sent).
+- `check`: the first 16 bytes of SHA-256 over ASCII `verdict-invite-v2\n` followed by the exact card bytes the
   inviter uploaded (the UTF-8 text of `PeerCard.Format`). The relay never sees it.
 
 `InviteCode.Create(random, card)` makes a code, `InviteCode.Parse(text)` reads one (outer white space is ignored)
 and `Matches(card)` compares the check in fixed time. `Parse` refuses with "The invite code is not valid." a text
 over 80 characters, a part count other than three, another prefix, and a part that is not canonical base64url of
-16 bytes.
+16 bytes. A `verdict-invite-v1.` code (job 743) is another prefix and is refused: an inviter and an invitee on
+different versions make a new code after both upgraded.
+
+`ReplyProof(card)` is HMAC-SHA256 under the reply key over the exact bytes of the invitee's own card text (32
+bytes), and `ProvesReply(card, proof)` compares it in fixed time (false for a proof of another length). The proof
+shows that the sender of a reply holds the code and binds the reply to that one card: a proof copied onto another
+card fails.
+
+Why the relay never sees the secret (the v1 code carried the relay's id itself): with the id alone the relay, or
+anyone who reads its traffic, could neither make a reply proof nor guess the code. Whoever can add itself to the
+inviter's peer book must hold the code, not just see the request path.
 
 Why the check covers the whole card: the relay is not trusted, and it holds the card unsealed. A check over the
 signing key alone would let the relay keep that key and swap the sealing key (to read what the invitee later seals
@@ -135,13 +149,19 @@ What the code gives and does not give:
 - Whoever has the code can take the card once, within 60 minutes. Someone who sees the code first can take the
   card before the invitee does: that uses the invite up and shows a public card, nothing more; the invitee then
   gets "The invite was not found: it is used up or has expired." and the inviter makes a new code. Taking a card
-  first can only deny an invite this way; it cannot swap the card, which the check refuses.
-- The invitee's app marks the inviter Verified without a fingerprint compare: the code is the out-of-band check,
-  so it is worth as much as the channel it travelled over, just as the manual compare is worth as much as the
-  channel used to compare.
-- It works one way: the inviter does not learn who took the card and gets no peer. The invitee sends their own
-  card or their own invite code back.
+  first cannot swap the card, which the check refuses.
+- Whoever has the code can also send the one reply the inviter takes for it, within the same 60 minutes, and so
+  become a Verified peer of the inviter under a name of its choice. The inviter sees that name in the note
+  "<name> accepted your invite and is now in your peers." and in the peer list, and can remove the verification
+  there. A code is therefore worth as much as the channel it travelled over, in both directions.
+- Both apps mark the other side Verified without a fingerprint compare: the code is the out-of-band check, just
+  as the manual compare is worth as much as the channel used to compare.
+- The inviter's app keeps its open codes in memory only: after a restart of the inviter's app a reply to an
+  earlier code is dropped, and the invitee sends its card or the inviter makes a new code. The invitee is not
+  told that its reply was dropped.
 - While the relay holds the card it can read the display name and the public keys in it ([relay.md](relay.md)).
+  The reply is a sealed envelope like every other message: the relay reads neither the invitee's card nor the
+  proof in it.
 
 ## Peer book and peers.json
 
@@ -291,6 +311,13 @@ Context does with `Context.snk`:
 `new Envelope(curve)`; `Seal(sender, recipient, kind, payload, random)` gives a blob; `Open(recipient, peerBook,
 blob)` gives an `OpenedMessage` (`Sender` from the book, `Kind`, `Payload`). Only `Envelope` creates an
 `OpenedMessage`, so holding one means every check below passed. `kind` is 1 to 32 characters of `a-z`, `0-9`, `-`.
+
+`OpenUnknown(recipient, blob)` (job 749) makes every check of `Open` except the peer-book lookup, with the same
+texts: the signature is checked under the signing key the blob itself names. It gives an `UnknownSenderMessage`
+(`SenderKey`, `Kind`, `Payload`), which only `Envelope` creates and which says nothing about who the sender is:
+only that the holder of `SenderKey` signed this kind and payload for this recipient. The desktop app uses it for
+one thing, the `invite-reply` of a sender it does not know yet ([desktop.md](desktop.md), "Inbound rules"); the
+payload's proof decides there, not the signature.
 
 Blob bytes:
 

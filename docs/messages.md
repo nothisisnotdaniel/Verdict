@@ -12,6 +12,7 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
 | `update` | asker to each participant | `{"requestId","revision","status","decidedOption","decidedAt","comments":[{"author","at","text"}],"answered":[ids],"escalatedAt","decidedByAsker","round","deadline","pastRounds":[{"round","decidedOption","decidedAt"}]}` | The update payload is not valid. |
 | `reminder` | asker to each decider without a verdict | `{"requestId"}` | The reminder payload is not valid. |
 | `verdict` | decider to asker | `SignedVerdicts`: `{"requestId","round","optionId","reason"}` | see identity.md |
+| `invite-reply` | invitee to inviter | `{"card","proof"}` | The invite reply payload is not valid. |
 
 - `request`: `RequestMessages.Read(asker, payload, time)` gives the participant's copy: open, no comments or verdicts,
   the asker the envelope's sender. The model checks it as `Open` would (`DecisionRequest.FromRecord`).
@@ -35,6 +36,10 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
 - Upgrade (job 709): the verdict and update payloads now require `round` (and the update `deadline` and
   `pastRounds`), and older payloads are refused, so peers before and after job 709 refuse each other's verdicts and
   updates. Upgrade every peer of a group together.
+- `invite-reply` (job 749, `InviteReplyMessages`): `card` is the invitee's own peer card text (1 to 512
+  characters), `proof` the 43 base64url characters of `InviteCode.ReplyProof` over the card's UTF-8 bytes (32
+  bytes, canonical). It is the only kind the desktop app reads from a sender outside its peer book, and only
+  while an invite is open ([desktop.md](desktop.md), "Inbound rules"; [identity.md](identity.md), "Invite code").
 - `reminder`: one per decider and request, sent by the asker at the reminder time; the decider only notes it
   ([desktop.md](desktop.md)).
 
