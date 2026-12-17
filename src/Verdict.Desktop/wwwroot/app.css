@@ -2112,15 +2112,35 @@ h2.decided-banner-title {
   flex-shrink: 0;
 }
 
+/* The label text, the field and Reopen on one line, so the banner is as tall as its 32 px button. */
+.reopen-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* nowrap keeps the label itself (text, then field) on one line; its text span below wraps on its own. */
 .reopen-label {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
   font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* The label's text takes two short lines (2 x 14 px, under the button's 32 px), so the row leaves the banner's
+   left column room for the title and the "Decided ... by ..." line. */
+.reopen-label-text {
+  max-width: 136px;
+  line-height: 14px;
+  text-align: right;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .reopen-deadline {
-  width: 190px;
+  width: 150px;
   height: 22px;
   padding: 3px 8px;
   font-size: var(--text-xs);
