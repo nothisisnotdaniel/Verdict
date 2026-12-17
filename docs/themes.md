@@ -163,13 +163,15 @@ New tokens, so a theme's `sidebar-text` and `tag-text` have somewhere to go: `--
 
 The first section of Settings ([desktop.md](desktop.md), Pages): a group of `aria-pressed` buttons, labelled by the
 heading, in the order Verdict, System, Light, Dark, Cream, Dim Cream, then the custom themes. A click saves at once
-and shows `Theme: <name>.`; a failed save shows "The change could not be saved." and keeps the old choice. Each
-custom theme has a row with Edit, Rename and Delete (Delete asks inline: "Delete the theme <name>? Its file is
-removed."); presets have none. New theme… opens Start from (every theme, Verdict pressed first) and a name; a name
-that is not 1 to 60 characters shows "A theme name must be 1 to 60 characters.". The editor (`Theme: <name>`,
-`Based on <base>.`) has one colour input per key, in a `role="group"` named by the editor heading (`aria-labelledby`), each labelled
-with what it changes in the app's language ("Keys and tokens", Label). On a Cream base every key is shown twice, so
-the frame set reads `Sidebar: <label>` (German `Seitenleiste: `) and the card set `Cards: <label>` (`Karten: `); no
-other base has a prefix. The editor previews every change and lists contrast warnings (English, naming tokens); while it is open the theme buttons are disabled. Opening the form, the editor, a
-rename or a delete confirm moves keyboard focus to its name field, heading, rename field or Cancel. Save writes the file (nothing before Save) and chooses a new theme. Every theme name goes
-through `SafeText.OneLine`, is Razor-encoded and is cut by CSS with the full text in `title`.
+and shows `Theme: <name>.`; a failed save shows "The change could not be saved." and keeps the old choice. Each custom
+theme has a row with Edit, Rename and Delete (Delete asks inline: "Delete the theme <name>? Its file is removed.");
+presets have none. New theme… opens Start from (every theme, Verdict pressed first) and a name; a name that is not 1
+to 60 characters shows "A theme name must be 1 to 60 characters.". The editor (`Theme: <name>`, `Based on <base>.`)
+has one colour input per key, in a `role="group"` named by the editor heading (`aria-labelledby`), each labelled with
+what it changes in the app's language ("Keys and tokens", Label). On a Cream base every key is shown twice, so the
+frame set reads `Sidebar: <label>` (German `Seitenleiste: `) and the card set `Cards: <label>` (`Karten: `); no other
+base has a prefix. The editor previews every change and lists contrast warnings (English, naming tokens); while it is
+open the theme buttons are disabled. Opening the form, the editor, a rename or a delete confirm moves keyboard focus
+to its name field, heading, rename field or Cancel. Save writes the file (nothing before Save) and chooses a new
+theme. Every theme name goes through `SafeText.OneLine`, is Razor-encoded and is cut by CSS with the full text in
+`title`.
