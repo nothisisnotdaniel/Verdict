@@ -93,6 +93,19 @@ the colour changes and is shown text only, so it never reaches a theme file. Eng
 resource would show `Colour-<key>`, which `ThemeSettingsPageTests` refuses. The labels differ from Context's key
 names on purpose; `todo-text` says "Context only" because Verdict maps it to no token.
 
+A group label never repeats its group word (job 750). On a Cream base the frame set reads `Sidebar: <label>`, so its
+two keys whose label names the sidebar have a text of their own, `SidebarColour-<key>` (`Texts.Find`, which gives
+null and so the `Colour-<key>` label for the 22 keys without one):
+
+| Key | English | German |
+|-----|---------|--------|
+| `frame` | `Sidebar: Bar background` | `Seitenleiste: Hintergrund der Leiste` |
+| `sidebar-text` | `Sidebar: Navigation text` | `Seitenleiste: Navigationstext` |
+
+`text` and `background` already read `Sidebar: Text` and `Sidebar: Background`, hence the words "Navigation" (the nav
+items take `--text-sidebar`) and "Bar" (`--bg-sidebar` is the bar itself). The card set keeps `Cards: Sidebar
+background` and `Cards: Sidebar text`, and every other base the unprefixed labels of the table above.
+
 `accent` sets `--accent-ring` with the alpha of the Verdict ring of the same lightness (`2e` light, `40` dark).
 
 **Derived colours.** A status, `pro` or `con` key sets the foreground; its background is 12% of the foreground over
@@ -170,8 +183,10 @@ to 60 characters shows "A theme name must be 1 to 60 characters.". The editor (`
 has one colour input per key, in a `role="group"` named by the editor heading (`aria-labelledby`), each labelled with
 what it changes in the app's language ("Keys and tokens", Label). On a Cream base every key is shown twice, so the
 frame set reads `Sidebar: <label>` (German `Seitenleiste: `) and the card set `Cards: <label>` (`Karten: `); no other
-base has a prefix. The editor previews every change and lists contrast warnings (English, naming tokens); while it is
-open the theme buttons are disabled. Opening the form, the editor, a rename or a delete confirm moves keyboard focus
-to its name field, heading, rename field or Cancel. Save writes the file (nothing before Save) and chooses a new
-theme. Every theme name goes through `SafeText.OneLine`, is Razor-encoded and is cut by CSS with the full text in
-`title`.
+base has a prefix. A group label never repeats its group word, so the frame set reads `Sidebar: Bar background` and
+`Sidebar: Navigation text` (`Seitenleiste: Hintergrund der Leiste`, `Seitenleiste: Navigationstext`) for `frame` and
+`sidebar-text` ("Keys and tokens", Labels); field order, `data-key` values and the group are the same on every base.
+The editor previews every change and lists contrast warnings (English, naming tokens); while it is open the theme
+buttons are disabled. Opening the form, the editor, a rename or a delete confirm moves keyboard focus to its name
+field, heading, rename field or Cancel. Save writes the file (nothing before Save) and chooses a new theme. Every
+theme name goes through `SafeText.OneLine`, is Razor-encoded and is cut by CSS with the full text in `title`.

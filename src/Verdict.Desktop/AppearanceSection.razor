@@ -225,7 +225,8 @@
 
     /// <summary>The label of the colour input of <paramref name="key"/> (docs/themes.md, "Keys and tokens"): what
     /// the colour changes, in the language of <paramref name="texts"/>. On a Cream base the frame set says "Sidebar: "
-    /// and the card set "Cards: " first, since each key is shown twice.</summary>
+    /// and the card set "Cards: " first, since each key is shown twice. A frame-set label never repeats the group
+    /// word: a key with a <c>SidebarColour-&lt;key&gt;</c> text uses it after "Sidebar: " (job 750).</summary>
     internal static string ColourLabel(Texts texts, string key, ThemeBase theme, bool card)
     {
         string label = texts.Get("Colour-" + key);
@@ -234,7 +235,12 @@
             return label;
         }
 
-        return texts.Format(card ? "CardsColour" : "SidebarColour", label);
+        if (card)
+        {
+            return texts.Format("CardsColour", label);
+        }
+
+        return texts.Format("SidebarColour", texts.Find("SidebarColour-" + key) ?? label);
     }
 
     /// <summary>A theme button's name: a base in the current language, else the stored name, cleaned.</summary>

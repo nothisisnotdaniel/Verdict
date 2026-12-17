@@ -603,6 +603,12 @@
   <data name="SidebarColour" xml:space="preserve">
     <value>Sidebar: {0}</value>
   </data>
+  <data name="SidebarColour-frame" xml:space="preserve">
+    <value>Bar background</value>
+  </data>
+  <data name="SidebarColour-sidebar-text" xml:space="preserve">
+    <value>Navigation text</value>
+  </data>
   <data name="Colour-background" xml:space="preserve">
     <value>Background</value>
   </data>
