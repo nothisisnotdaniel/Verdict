@@ -271,6 +271,45 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.True(alice.Peers.Single(peer => peer.Id == bob.OwnId).Verified);
     }
 
+    // Job 746 AC-6: with peers.json deleted after the start, AddPeer and SetPeerVerified give SaveFailed, the
+    // listed peers and their flags stay, and no new file (which would hold only the changed peer) is written.
+    [Fact]
+    public void Peers_FileGone_SaveFailedNothingChangedNoFileWritten()
+    {
+        VerdictApp alice = net.Open("Alice", 1, peerStore: net.ImpatientPeers("Alice"));
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        VerdictApp dave = net.Open("Dave", 4);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        string file = Path.Combine(net.FolderOf("Alice"), PeerStore.FileName);
+        byte[] before = File.ReadAllBytes(file);
+        (string Id, bool Verified)[] peersBefore = alice.Peers.Select(peer => (peer.Id, peer.Verified)).ToArray();
+        File.Delete(file);
+
+        string? added = alice.AddPeer(dave.OwnCard!);
+        string? verified = alice.SetPeerVerified(carol.OwnId, true);
+        string? unverified = alice.SetPeerVerified(bob.OwnId, false);
+
+        Assert.Equal("The change could not be saved.", added);
+        Assert.Equal(VerdictApp.SaveFailed, verified);
+        Assert.Equal(VerdictApp.SaveFailed, unverified);
+        Assert.Equal(peersBefore, alice.Peers.Select(peer => (peer.Id, peer.Verified)));
+        Assert.Equal(2, peersBefore.Length);
+        Assert.False(File.Exists(file));
+        Assert.DoesNotContain(
+            Directory.GetFiles(net.FolderOf("Alice")).Select(Path.GetFileName),
+            name => name!.StartsWith(PeerStore.FileName, StringComparison.Ordinal));
+
+        // With the file back, both work again and keep every peer.
+        KeyStore.CreateOwnerOnly(file, before);
+        Assert.Null(alice.AddPeer(dave.OwnCard!));
+        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        Assert.Equal(3, alice.Peers.Count);
+        Assert.All(alice.Peers.Where(peer => peer.Id != dave.OwnId), peer => Assert.True(peer.Verified));
+    }
+
     // Job 745 AC-14 (b): AddPeer and SetPeerVerified change the peers.json of now, so a peer another program on the
     // data folder added since the start is kept, and Peers lists it.
     [Fact]

@@ -495,7 +495,8 @@ internal sealed partial class VerdictApp : IDisposable
 
     /// <summary>Marks the peer <paramref name="id"/> Verified or Unverified in the peers.json on disk
     /// (<see cref="PeerStore.Change"/>, so a peer another program added there is kept) and takes that book: null,
-    /// <see cref="PeerUnknown"/>, or <see cref="SaveFailed"/> with book and file unchanged.</summary>
+    /// <see cref="PeerUnknown"/>, or <see cref="SaveFailed"/> with book and file unchanged (also when peers.json
+    /// is gone since this app read or wrote it: no new file is written).</summary>
     public string? SetPeerVerified(string id, bool verified)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -562,8 +563,8 @@ internal sealed partial class VerdictApp : IDisposable
     /// <summary>Adds the peer of a pasted card to the peers.json on disk (<see cref="PeerStore.Change"/>, so a peer
     /// another program added there is kept) and takes that book; a card <see cref="PeerCard.Parse"/> or
     /// <see cref="PeerBook.Add"/> refuses gives that fixed message and changes nothing. <see cref="SaveFailed"/>
-    /// (book and file unchanged) when the file could not be read or written, or the data folder stays locked by
-    /// another program.</summary>
+    /// (book and file unchanged) when the file could not be read or written, is gone since this app read or wrote
+    /// it (no new file is written), or the data folder stays locked by another program.</summary>
     public string? AddPeer(string card)
     {
         ArgumentNullException.ThrowIfNull(card);
@@ -1033,14 +1034,16 @@ internal sealed partial class VerdictApp : IDisposable
     /// budget (<see cref="StoreFull"/>, nothing written). The one exception is an identical repeat of a verdict already
     /// held (same decider, current round, same option, any reason): it is dropped the same way but not counted.
     /// False only when a change could not be saved or peers.json, which is read again when its bytes changed
-    /// (<see cref="PeerStore.LoadIfChanged"/>), could not be read (the blob stays on the relay).</summary>
+    /// (<see cref="PeerStore.LoadIfChanged"/>), could not be read or is gone since this app read or wrote it (the
+    /// blob stays on the relay, and the book in memory stays as it is but opens nothing).</summary>
     public bool Receive(RelayMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
         lock (gate)
         {
             // Another program on this data folder (Context) may have added or removed a peer: the blob is opened
-            // against the peers.json of now. A file that cannot be read never falls back to the old book.
+            // against the peers.json of now. A file that cannot be read, or is gone, never falls back to the old
+            // book and is never taken as an empty one.
             try
             {
                 if (peerStore.LoadIfChanged(OwnIdentity(settings.Name)) is { } current)
