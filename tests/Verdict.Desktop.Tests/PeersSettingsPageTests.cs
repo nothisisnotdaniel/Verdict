@@ -312,7 +312,7 @@ public sealed class PeersSettingsPageTests : IDisposable
             Row(cut, bob.OwnId).QuerySelector("button.unverify")!.Click();
 
             cut.WaitForAssertion(
-                () => Assert.Equal(VerdictApp.SaveFailed, cut.Find(".verify-error").TextContent), Wait.Limit);
+                () => Assert.Equal(VerdictApp.FolderInUse, cut.Find(".verify-error").TextContent), Wait.Limit);
         }
 
         Assert.Equal("The change could not be saved.", VerdictApp.SaveFailed);
@@ -335,8 +335,8 @@ public sealed class PeersSettingsPageTests : IDisposable
 
         using (net.HoldLock("Alice"))
         {
-            Assert.Equal(VerdictApp.SaveFailed, alice.AddPeer(carol.OwnCard!));
-            Assert.Equal(VerdictApp.SaveFailed, alice.SetPeerVerified(bob.OwnId, true));
+            Assert.Equal(VerdictApp.FolderInUse, alice.AddPeer(carol.OwnCard!));
+            Assert.Equal(VerdictApp.FolderInUse, alice.SetPeerVerified(bob.OwnId, true));
 
             PeerView only = Assert.Single(alice.Peers);
             Assert.Equal(bob.OwnId, only.Id);

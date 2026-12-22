@@ -125,7 +125,9 @@
                             : "verification status-pill status-waiting")">@Texts.Get(peer.Verified ? "Verified" : "Unverified")</span>
                         @if (peer.Verified)
                         {
-                            <button class="unverify btn btn-sm" @onclick="() => SetVerified(peer.Id, false)">@Texts.Get("RemoveVerification")</button>
+                            <button class="unverify btn btn-sm" disabled="@(changing == peer.Id)"
+                                    aria-busy="@(changing == peer.Id ? "true" : null)"
+                                    @onclick="() => SetVerifiedAsync(peer.Id, false)">@Texts.Get("RemoveVerification")</button>
                         }
                         else if (comparing != peer.Id)
                         {
@@ -147,7 +149,9 @@
                             </div>
                             <div class="dialog-actions">
                                 <button class="cancel btn" @onclick="Cancel">@Texts.Get("Cancel")</button>
-                                <button class="confirm btn btn-primary" @onclick="() => SetVerified(peer.Id, true)">@Texts.Get("TheyMatch")</button>
+                                <button class="confirm btn btn-primary" disabled="@(changing == peer.Id)"
+                                        aria-busy="@(changing == peer.Id ? "true" : null)"
+                                        @onclick="() => SetVerifiedAsync(peer.Id, true)">@Texts.Get("TheyMatch")</button>
                             </div>
                         </div>
                     }
@@ -182,6 +186,8 @@
     private string ownFingerprint = "";
     private string? comparing;
     private string? verifyMessage;
+    // The peer whose Verified flag is being changed (its button shows busy while the identity lock is waited for).
+    private string? changing;
     private ElementReference compareBox;
     private readonly Dictionary<string, ElementReference> verifyButtons = [];
     private Focus focus = Focus.None;
@@ -243,9 +249,24 @@
         }
     }
 
-    private void SetVerified(string id, bool verified)
+    // The button is disabled while the change runs (another program may hold the identity lock for a while).
+    private async Task SetVerifiedAsync(string id, bool verified)
     {
-        verifyMessage = App.SetPeerVerified(id, verified);
+        if (changing is not null)
+        {
+            return;
+        }
+
+        changing = id;
+        try
+        {
+            verifyMessage = await App.SetPeerVerifiedAsync(id, verified);
+        }
+        finally
+        {
+            changing = null;
+        }
+
         comparing = null;
         Refresh();
     }
@@ -296,7 +317,8 @@
         }
     }
 
-    // One box for both: an invite code is fetched from the relay, anything else is read as a card.
+    // One box for both: an invite code is fetched from the relay, anything else is read as a card. The button is
+    // disabled while either runs (the relay, or another program holding the identity lock).
     private async Task AddAsync()
     {
         if (adding)
@@ -305,21 +327,16 @@
         }
 
         string text = pasted.Trim();
-        if (text.StartsWith(InvitePrefix, StringComparison.Ordinal))
+        adding = true;
+        try
         {
-            adding = true;
-            try
-            {
-                message = await App.AcceptInviteAsync(text);
-            }
-            finally
-            {
-                adding = false;
-            }
+            message = text.StartsWith(InvitePrefix, StringComparison.Ordinal)
+                ? await App.AcceptInviteAsync(text)
+                : await App.AddPeerAsync(pasted);
         }
-        else
+        finally
         {
-            message = App.AddPeer(pasted);
+            adding = false;
         }
 
         if (message is null)

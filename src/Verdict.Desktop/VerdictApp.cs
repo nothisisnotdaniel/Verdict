@@ -89,6 +89,10 @@ internal sealed partial class VerdictApp : IDisposable
     public const string NameTooLong = "The name is longer than 100 bytes.";
     public const string RelayRefused = "The relay URL must use https://, or http:// to this computer.";
     public const string SaveFailed = "The change could not be saved.";
+
+    /// <summary>A peer change found the identity lock held by another program past the wait (equal to the
+    /// store's own text, so the pages translate it as one).</summary>
+    public const string FolderInUse = "The data folder is in use by another program.";
     public const string CopyFailed =
         "The backup copy of the request file could not be written, so the change was not saved.";
     public const string LanguageRefused = "The language is not known.";
@@ -504,29 +508,31 @@ internal sealed partial class VerdictApp : IDisposable
     }
 
     /// <summary>Marks the peer <paramref name="id"/> Verified or Unverified in the peers.json on disk
-    /// (<see cref="PeerStore.Change"/>, so a peer another program added there is kept) and takes that book: null,
-    /// <see cref="PeerUnknown"/>, or <see cref="SaveFailed"/> with book and file unchanged (also when peers.json
-    /// is gone since this app read or wrote it: no new file is written).</summary>
+    /// (<see cref="PeerStore.Change(PublicIdentity, Action{PeerBook})"/>, so a peer another program added there is
+    /// kept) and takes that book: null, <see cref="PeerUnknown"/>, <see cref="FolderInUse"/> when another program
+    /// holds the identity lock past the wait, or <see cref="SaveFailed"/>; book and file unchanged on a refusal
+    /// (also when peers.json is gone since this app read or wrote it: no new file is written). The wait for the
+    /// lock runs on the caller's thread but outside the state lock; the pages call
+    /// <see cref="SetPeerVerifiedAsync"/>.</summary>
     public string? SetPeerVerified(string id, bool verified)
     {
         ArgumentNullException.ThrowIfNull(id);
-        string? refusal = ChangePeers(current =>
-        {
-            PublicIdentity? peer = current.Peers.FirstOrDefault(known => string.Equals(
-                ParticipantId.FromSigningKey(known.SigningKey).Value, id, StringComparison.Ordinal));
-            if (peer is null)
-            {
-                throw new IdentityException(PeerUnknown);
-            }
-
-            current.SetVerified(peer.SigningKey, verified);
-        });
+        string? refusal = ChangePeers(Verify(id, verified), peerStore.LockWait);
         if (refusal is null)
         {
             RaiseChanged();
         }
 
         return refusal;
+    }
+
+    /// <summary>As <see cref="SetPeerVerified"/>, but only one try for the identity lock runs on the caller's
+    /// thread: with the lock free the task is completed on return; while another program holds it, the wait runs
+    /// on the thread pool and the task completes when the change ends.</summary>
+    public Task<string?> SetPeerVerifiedAsync(string id, bool verified)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return RaiseChangedOnSuccess(ChangePeersAsync(Verify(id, verified)));
     }
 
     /// <summary>Saves the update settings (docs/update.md). Refuses an interval outside 1 to 168 hours
@@ -570,11 +576,13 @@ internal sealed partial class VerdictApp : IDisposable
         return null;
     }
 
-    /// <summary>Adds the peer of a pasted card to the peers.json on disk (<see cref="PeerStore.Change"/>, so a peer
-    /// another program added there is kept) and takes that book; a card <see cref="PeerCard.Parse"/> or
-    /// <see cref="PeerBook.Add"/> refuses gives that fixed message and changes nothing. <see cref="SaveFailed"/>
-    /// (book and file unchanged) when the file could not be read or written, is gone since this app read or wrote
-    /// it (no new file is written), or the data folder stays locked by another program.</summary>
+    /// <summary>Adds the peer of a pasted card to the peers.json on disk
+    /// (<see cref="PeerStore.Change(PublicIdentity, Action{PeerBook})"/>, so a peer another program added there is
+    /// kept) and takes that book; a card <see cref="PeerCard.Parse"/> or <see cref="PeerBook.Add"/> refuses gives that
+    /// fixed message and changes nothing. <see cref="FolderInUse"/> when another program holds the identity lock
+    /// past the wait; <see cref="SaveFailed"/> when the file could not be read or written or is gone since this app
+    /// read or wrote it (no new file is written); book and file unchanged for both. The wait for the lock runs on the
+    /// caller's thread but outside the state lock; the pages call <see cref="AddPeerAsync"/>.</summary>
     public string? AddPeer(string card)
     {
         ArgumentNullException.ThrowIfNull(card);
@@ -588,7 +596,7 @@ internal sealed partial class VerdictApp : IDisposable
             return error.Message;
         }
 
-        string? refusal = ChangePeers(current => current.Add(peer));
+        string? refusal = ChangePeers(current => current.Add(peer), peerStore.LockWait);
         if (refusal is null)
         {
             RaiseChanged();
@@ -597,18 +605,115 @@ internal sealed partial class VerdictApp : IDisposable
         return refusal;
     }
 
-    /// <summary>Applies <paramref name="change"/> to the peer book on disk and takes the saved book. An
-    /// <see cref="IdentityException"/> thrown by <paramref name="change"/> itself is the refusal returned (its
-    /// fixed text; nothing written); any other failure is <see cref="SaveFailed"/>. Neither changes the book in
+    /// <summary>As <see cref="AddPeer"/>, but only one try for the identity lock runs on the caller's thread: with
+    /// the lock free the task is completed on return; while another program holds it, the wait runs on the thread
+    /// pool and the task completes when the change ends.</summary>
+    public Task<string?> AddPeerAsync(string card)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+        PublicIdentity peer;
+        try
+        {
+            peer = PeerCard.Parse(card);
+        }
+        catch (IdentityException error)
+        {
+            return Task.FromResult<string?>(error.Message);
+        }
+
+        return RaiseChangedOnSuccess(ChangePeersAsync(current => current.Add(peer)));
+    }
+
+    /// <summary>The change that marks the peer <paramref name="id"/>; it throws <see cref="PeerUnknown"/> for an
+    /// unknown one.</summary>
+    private static Action<PeerBook> Verify(string id, bool verified)
+    {
+        return current =>
+        {
+            PublicIdentity? peer = current.Peers.FirstOrDefault(known => string.Equals(
+                ParticipantId.FromSigningKey(known.SigningKey).Value, id, StringComparison.Ordinal));
+            if (peer is null)
+            {
+                throw new IdentityException(PeerUnknown);
+            }
+
+            current.SetVerified(peer.SigningKey, verified);
+        };
+    }
+
+    private async Task<string?> RaiseChangedOnSuccess(Task<string?> change)
+    {
+        string? refusal = await change;
+        if (refusal is null)
+        {
+            RaiseChanged();
+        }
+
+        return refusal;
+    }
+
+    /// <summary>One try for the identity lock on the caller's thread, then <see cref="ChangeHeld"/>: a completed
+    /// task. When another program holds the lock and the store waits for it, the rest of the wait and the change
+    /// run on the thread pool (<see cref="ChangePeers"/>), so the caller's thread and the state lock stay
+    /// free.</summary>
+    private Task<string?> ChangePeersAsync(Action<PeerBook> change)
+    {
+        PeerStore.PeerLock held;
+        try
+        {
+            held = peerStore.LockForChange(TimeSpan.Zero);
+        }
+        catch (IdentityException error) when (IsInUse(error) && peerStore.LockWait > TimeSpan.Zero)
+        {
+            TimeSpan wait = peerStore.LockWait;
+            return Task.Run(() => ChangePeers(change, wait));
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            return Task.FromResult<string?>(PeerRefusal(error, null));
+        }
+
+        using (held)
+        {
+            return Task.FromResult(ChangeHeld(held, change));
+        }
+    }
+
+    /// <summary>Waits up to <paramref name="wait"/> for the identity lock (zero: one try) without the state lock,
+    /// then <see cref="ChangeHeld"/>. <see cref="FolderInUse"/> when the lock stays held; another failure to take it
+    /// is <see cref="SaveFailed"/>.</summary>
+    private string? ChangePeers(Action<PeerBook> change, TimeSpan wait)
+    {
+        PeerStore.PeerLock held;
+        try
+        {
+            held = peerStore.LockForChange(wait);
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            return PeerRefusal(error, null);
+        }
+
+        using (held)
+        {
+            return ChangeHeld(held, change);
+        }
+    }
+
+    /// <summary>With the identity lock <paramref name="held"/>, applies <paramref name="change"/> to the peer book on
+    /// disk and takes the saved book, under the state lock (every call of the peer store but the wait for the lock
+    /// runs under it, so it never sees two at once, and the book in memory is never replaced by an older one). An
+    /// <see cref="IdentityException"/> thrown by <paramref name="change"/> itself is the refusal returned (its fixed
+    /// text; nothing written); any other failure is <see cref="SaveFailed"/>. Neither changes the book in
     /// memory.</summary>
-    private string? ChangePeers(Action<PeerBook> change)
+    private string? ChangeHeld(PeerStore.PeerLock held, Action<PeerBook> change)
     {
         lock (gate)
         {
             string? refusal = null;
             try
             {
-                book = peerStore.Change(OwnIdentity(settings.Name), current =>
+                book = peerStore.Change(held, OwnIdentity(settings.Name), current =>
                 {
                     try
                     {
@@ -624,9 +729,20 @@ internal sealed partial class VerdictApp : IDisposable
             }
             catch (Exception error) when (IsStoreError(error))
             {
-                return refusal ?? SaveFailed;
+                return PeerRefusal(error, refusal);
             }
         }
+    }
+
+    private static string PeerRefusal(Exception error, string? refusal)
+    {
+        return refusal ?? (IsInUse(error) ? FolderInUse : SaveFailed);
+    }
+
+    private static bool IsInUse(Exception error)
+    {
+        return error is IdentityException
+            && string.Equals(error.Message, FolderInUse, StringComparison.Ordinal);
     }
 
     /// <summary>Opens a request from the Propose form, stores it and enqueues one sealed request message per

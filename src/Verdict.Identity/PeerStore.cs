@@ -12,7 +12,7 @@ namespace Verdict.Identity;
 /// <see cref="LoadIfChanged"/> tells when the file differs from what this store last loaded or saved. A file that
 /// is gone although this store has seen one is refused by both, as an unreadable file is: every write moves a
 /// complete file into place, so no writer makes it vanish. One store is not thread-safe; its user serialises the
-/// calls.</summary>
+/// calls, all but <see cref="LockForChange"/>, which only waits for the lock and may run beside them.</summary>
 public sealed class PeerStore
 {
     public const string FileName = "peers.json";
@@ -113,7 +113,7 @@ public sealed class PeerStore
     {
         ArgumentNullException.ThrowIfNull(book);
         OwnerOnlyFile.PrepareFolder(folder, owner, platform);
-        using IdentityLock held = Lock();
+        using IdentityLock held = AcquireLock(lockWait);
         Write(held, book);
     }
 
@@ -128,8 +128,36 @@ public sealed class PeerStore
     {
         ArgumentNullException.ThrowIfNull(own);
         ArgumentNullException.ThrowIfNull(change);
+        using PeerLock held = LockForChange(lockWait);
+        return Change(held, own, change);
+    }
+
+    /// <summary>How long <see cref="Change(PublicIdentity, Action{PeerBook})"/> and <see cref="Save"/> wait for the
+    /// identity lock (<see cref="IdentityLock.DefaultWait"/> unless a test passed another wait).</summary>
+    public TimeSpan LockWait => lockWait;
+
+    /// <summary>Takes the identity lock for a change (creating the data folder 0700 if missing), trying again until
+    /// <paramref name="wait"/> has passed; zero means one try. It touches nothing of what this store has loaded or
+    /// saved, so its caller may wait for it on another thread while it serialises the store's other calls; it then
+    /// passes the lock to <see cref="Change(PeerLock, PublicIdentity, Action{PeerBook})"/> and disposes it. Throws
+    /// <see cref="IdentityException"/> "The data folder is in use by another program." when the lock stays held
+    /// past the wait, and as <see cref="Save"/> does for a refused folder.</summary>
+    public PeerLock LockForChange(TimeSpan wait)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(wait, TimeSpan.Zero);
         OwnerOnlyFile.PrepareFolder(folder, owner, platform);
-        using IdentityLock held = Lock();
+        return new PeerLock(this, AcquireLock(wait));
+    }
+
+    /// <summary>As <see cref="Change(PublicIdentity, Action{PeerBook})"/>, with the identity lock
+    /// <paramref name="held"/> already taken by <see cref="LockForChange"/> of this store (and not yet
+    /// disposed).</summary>
+    public PeerBook Change(PeerLock held, PublicIdentity own, Action<PeerBook> change)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        ArgumentNullException.ThrowIfNull(own);
+        ArgumentNullException.ThrowIfNull(change);
+        IdentityLock taken = held.For(this);
         byte[]? bytes = ReadOrNull();
         if (bytes is null && seen is not null)
         {
@@ -138,14 +166,14 @@ public sealed class PeerStore
 
         PeerBook book = Parse(own, bytes);
         change(book);
-        Write(held, book);
+        Write(taken, book);
         return book;
     }
 
-    private IdentityLock Lock()
+    private IdentityLock AcquireLock(TimeSpan wait)
     {
         return IdentityLock.Acquire(
-            folder, owner, platform, lockWait, () => Interlocked.Increment(ref lockBusyCount));
+            folder, owner, platform, wait, () => Interlocked.Increment(ref lockBusyCount));
     }
 
     /// <summary>The bytes of peers.json, or null when there is no file; the folder and the file are checked as
@@ -336,5 +364,41 @@ public sealed class PeerStore
         }
 
         KeyStore.CreateOwnerOnly(copy, bytes);
+    }
+
+    /// <summary>The identity lock taken for one change of <c>peers.json</c> (<see cref="LockForChange"/>); disposing
+    /// it releases the lock.</summary>
+    public sealed class PeerLock : IDisposable
+    {
+        private readonly PeerStore store;
+        private readonly IdentityLock held;
+        private bool disposed;
+
+        internal PeerLock(PeerStore store, IdentityLock held)
+        {
+            this.store = store;
+            this.held = held;
+        }
+
+        public void Dispose()
+        {
+            if (!disposed)
+            {
+                disposed = true;
+                held.Dispose();
+            }
+        }
+
+        /// <summary>The lock, when it is still held and was taken by <paramref name="user"/>.</summary>
+        internal IdentityLock For(PeerStore user)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (!ReferenceEquals(store, user))
+            {
+                throw new ArgumentException("The lock is of another peer store.", nameof(user));
+            }
+
+            return held;
+        }
     }
 }
