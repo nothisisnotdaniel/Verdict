@@ -309,6 +309,20 @@ public sealed partial class StyleTests
         return tokens;
     }
 
+    /// <summary>Job 813: a theme colour swatch keeps its 36px width next to a label that wraps.</summary>
+    [Fact]
+    public void ThemeColourSwatchDoesNotShrink()
+    {
+        string css = StripComments(Css());
+        int start = css.IndexOf(".theme-colour-field input {", StringComparison.Ordinal);
+        Assert.True(start >= 0, "no .theme-colour-field input rule");
+        string body = css[start..css.IndexOf('}', start)];
+        Assert.True(body.Contains("flex: none;", StringComparison.Ordinal)
+            || body.Contains("flex-shrink: 0;", StringComparison.Ordinal), "the swatch can shrink");
+        Assert.Contains("width: 36px;", body, StringComparison.Ordinal);
+        Assert.Contains("height: 24px;", body, StringComparison.Ordinal);
+    }
+
     /// <summary>The first <c>:root { ... }</c> block (the light theme and the other tokens).</summary>
     private static string LightBlock()
     {
