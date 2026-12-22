@@ -74,7 +74,9 @@ Actions return null or a fixed text (never peer text):
   sent), "Set a relay before you use invites.", "The invite was not found: it is used up or has expired." (`404`),
   "The invite does not match its code." (the card fails `Matches` or `PeerCard.Parse`: the relay handed out other
   bytes), the `PeerBook.Add` text for the own card or a known signing key with another sealing key, "The relay
-  could not be reached." for any `RelayException` of the take (with the relay down the invite stays on it), and
+  could not be reached." only for a network error or a timeout of the take (the invite stays on the relay),
+  "The relay refused the invite. Try again later." for any other error status of the take (for example `429`,
+  `5xx`; job 815; the invite stays), and
   "The change could not be saved." (or "The data folder is in use by another program.", see below) with book and
   file unchanged. A card that was taken and then refused is gone
   from the relay: the inviter makes a new code. Neither action holds the state lock during its HTTP call.

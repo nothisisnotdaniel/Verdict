@@ -181,25 +181,25 @@ public sealed class RelayClient
     }
 
     /// <summary>Takes the card stored under the invite id (anonymous, not signed); the relay deletes it with the
-    /// answer. Null when the relay holds none (404: unknown, used up or expired). Throws
-    /// <see cref="RelayException"/> for an answer over 512 bytes, any other status, a network error or a
-    /// timeout.</summary>
-    public async Task<byte[]?> TakeInviteAsync(string id, CancellationToken cancel)
+    /// answer. <see cref="RelayTakeOutcome.NotFound"/> for 404 (unknown, used up or expired) and
+    /// <see cref="RelayTakeOutcome.Refused"/> for any other status except 200. Throws
+    /// <see cref="RelayException"/> for a 200 over 512 bytes, a network error or a timeout.</summary>
+    public async Task<RelayInviteTake> TakeInviteAsync(string id, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(id);
         using HttpRequestMessage request = new(HttpMethod.Post, InviteUrl(id, "/take"));
         using HttpResponseMessage response = await SendAsync(request, cancel);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return null;
+            return new RelayInviteTake(RelayTakeOutcome.NotFound, null);
         }
 
         if (response.StatusCode != HttpStatusCode.OK)
         {
-            throw new RelayException("The relay refused the invite.");
+            return new RelayInviteTake(RelayTakeOutcome.Refused, null);
         }
 
-        return await ReadInviteAsync(response, cancel);
+        return new RelayInviteTake(RelayTakeOutcome.Taken, await ReadInviteAsync(response, cancel));
     }
 
     /// <summary>Fetches the oldest messages (at most 100) of the own mailbox with a signed GET.</summary>
