@@ -397,7 +397,7 @@
     <value>Entschieden von der vorschlagenden Person</value>
   </data>
   <data name="NewDeadline" xml:space="preserve">
-    <value>Neue Frist (optional, leer = keine)</value>
+    <value>Neue Frist</value>
   </data>
   <data name="Reopen" xml:space="preserve">
     <value>Wieder öffnen</value>
