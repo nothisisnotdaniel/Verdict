@@ -514,7 +514,7 @@ public sealed class InviteTests : IDisposable
             refusal = await bob.AcceptInviteAsync(alice.Invite!.Code);
         }
 
-        Assert.Equal("The change could not be saved.", refusal);
+        Assert.Equal("The data folder is in use by another program.", refusal);
         PeerView peer = Assert.Single(bob.Peers);
         Assert.Equal("Carol", peer.Name);
         Assert.False(peer.Verified);
