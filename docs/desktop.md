@@ -266,13 +266,13 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   below; on a participant "Decided by the proposer" when the asker decided after escalation, else no "by" part and no
   reasons. The asker's Reopen (optional new deadline, local time) sits in the banner; others never see it. The "New
   deadline" field is on one row with the Reopen button (`.reopen-row`: the label text, the field, then the button at
-  the right; job 761). The label text is in `span.reopen-label-text`, which takes two short lines (2 x 14 px, at
-  most 136 px wide), and the field is 150 px wide, so the row is as tall as its 32 px button and about 390 px wide
-  (about 435 px in German). A banner without a reason is as tall as the mockup's (78.6 px); with a reason it is
+  the right; job 761). The label ("New deadline" / "Neue Frist", no hint, no tooltip) is one line in the form-label look (text-sm,
+  weight 500, primary text colour; job 808), in `span.reopen-label-text` with `white-space: nowrap`, and the field
+  is 150 px wide, so the row is as tall as its 32 px button and about 320 px wide (estimated from the text sizes,
+  not measured in WKWebView; about 330 px in German). A banner without a reason is as tall as the mockup's (78.6 px); with a reason it is
   taller, because each reason starts with its author on a line of its own and the quote has less room beside the
   field. Limits of job 761: with the mockup's reason the banner is still 143 px tall against the mockup's 105 px,
-  as it was before the job, so the mockup's height holds only without a reason. These figures, and that
-  `text-wrap: balance` gives the label text two lines within 136 px, were measured only in WKWebView (macOS) at
+  as it was before the job, so the mockup's height holds only without a reason. The banner figures of job 761 were measured only in WKWebView (macOS) at
   the default 1100 px window; Windows (WebView2) and Linux (WebKitGTK) are not measured. The row does not wrap and
   does not shrink, and only the banner's left column gives way in a narrower window: its text still wraps, but
   with the mockup's reason the banner is about 198 px tall at a 900 px window and 350 px at 800 px (162 px there
