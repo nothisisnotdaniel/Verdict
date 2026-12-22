@@ -39,7 +39,7 @@ public sealed class WebhookRedirectTests : IDisposable
     {
         MethodInfo create = Assert.Single(typeof(OutputChannels).GetMethods(BindingFlags.Public | BindingFlags.Static),
             method => method.Name == nameof(OutputChannels.Create));
-        Assert.Equal([typeof(OutputConfig), typeof(TimeProvider)],
+        Assert.Equal([typeof(OutputConfig), typeof(TimeProvider), typeof(Func<ParticipantId, string?>)],
             create.GetParameters().Select(parameter => parameter.ParameterType));
 
         foreach (Type type in new[] { typeof(OutputChannels), typeof(WebhookChannel) })

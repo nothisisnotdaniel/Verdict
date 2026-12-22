@@ -1,3 +1,4 @@
+using Verdict.Core;
 using Verdict.Core.Outputs;
 
 namespace Verdict.Outputs;
@@ -6,8 +7,11 @@ namespace Verdict.Outputs;
 public static class OutputChannels
 {
     /// <remarks>Webhook channels post through their own redirect-free client; no caller can hand them
-    /// another.</remarks>
-    public static IReadOnlyList<IOutputChannel> Create(OutputConfig config, TimeProvider time)
+    /// another. <paramref name="names"/> goes to each ADR channel (<see cref="GitAdrChannel"/>).</remarks>
+    public static IReadOnlyList<IOutputChannel> Create(
+        OutputConfig config,
+        TimeProvider time,
+        Func<ParticipantId, string?>? names = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -16,7 +20,7 @@ public static class OutputChannels
         {
             channels.Add(channel switch
             {
-                AdrGitChannelConfig adr => new GitAdrChannel(adr, time),
+                AdrGitChannelConfig adr => new GitAdrChannel(adr, time, null, names),
                 ContextChannelConfig context => new ContextDropChannel(context),
                 WebhookChannelConfig webhook => new WebhookChannel(webhook, time),
                 _ => throw new ArgumentException("The config holds an unknown channel type.", nameof(config)),

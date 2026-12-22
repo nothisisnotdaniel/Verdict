@@ -265,8 +265,8 @@ MADR-style Markdown, LF line ends:
 ---
 status: accepted
 date: 2026-12-15            (DecidedAt, UTC day)
-deciders: ann, bob
-consulted: eve              (only when someone was consulted)
+deciders: ["Ann (q3Xa..9fGk)", "bob"]
+consulted: ["Eve (Zz00..789Y)"]   (only when someone was consulted)
 verdict-request: request-1
 verdict-round: 2            (only from round 2)
 supersedes: 0003-x.md       (only when the superseded ADR is in the folder)
@@ -293,15 +293,31 @@ Rule: <single owner | all agree | majority | consult, then owner>.
 * Bad, because <con>
 ```
 
+`deciders` and `consulted` are YAML flow lists of double-quoted strings, one entry per person in record order,
+joined by `, `. An entry is `<name> (<short id>)` when the name lookup (`Render`'s optional `names`, a
+`Func<ParticipantId, string?>`) gives a name that is non-blank after the single-line cleaning below and trimming, else
+the short id alone; without a lookup every entry is the short id. The short id is the cleaned id in full when it has 9
+or fewer Unicode scalar values, else its first 4 and last 4 joined by `..` (a surrogate pair is never split), so a
+43-character key reads `q3Xa..9fGk`. In each entry every `\` is written as `\\` and every `"` as `\"`; with control
+characters removed by the cleaning, the list is valid YAML and valid JSON, and a crafted name or id (`"`, `\`, `,`, `[`,
+`{`, `:`, `#`, line breaks) stays one string. `AdrDocument.Person` and `AdrDocument.ShortId` build one entry (unquoted)
+and the short id. `ParticipantNames.From(peerBook, ownName)` is the lookup: the own id gives `ownName` (null when blank),
+a peer's id that peer's name, any other id null. `GitAdrChannel` takes the lookup as its last optional constructor
+argument and `OutputChannels.Create(config, time, names)` hands it to each ADR channel; it is asked at publish time,
+so a retry after a peer renames itself writes the new name. Committed ADRs are never rewritten: an older ADR keeps its
+unquoted `deciders: ann, bob` line, also when it is marked superseded. The `* <decider>:` lines under Decision Outcome,
+the decision JSON, the Context text and the webhook keep the raw participant id.
+
 Peer text is cleaned where it is written: in single-line fields (question, titles, pros, cons, reasons, participant
-ids) CR, LF, CRLF and U+2028/U+2029 become a space, and every other control character and every Unicode format
+ids and names) CR, LF, CRLF and U+2028/U+2029 become a space, and every other control character and every Unicode format
 character (bidi overrides, zero-width marks, BOM) is removed, so peer text cannot start a heading, list item or
 front-matter key, nor show different text than it holds. The context keeps its line breaks (all turned into LF) and
 loses the same characters.
 
 Beyond that, ADRs hold the peers' Markdown **unescaped**: HTML, links and emphasis in the question, titles, pros, cons,
-reasons and context reach whatever renders the ADR (GitHub sanitises it; another renderer may not). Front-matter
-values are written unquoted; the request id is limited to a safe set, participant ids are not.
+reasons and context reach whatever renders the ADR (GitHub sanitises it; another renderer may not). The other
+front-matter values are plain: the request id is limited to a safe set, and the date, round and superseded file name
+are written by Verdict; participants are quoted and escaped as above.
 
 ## File name and number
 

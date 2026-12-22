@@ -25,8 +25,13 @@ public static partial class AdrDocument
 
     /// <summary>The ADR text for the record with the given number. With <paramref name="supersededFile"/> (the file
     /// name of the superseded ADR, <c>NNNN-slug.md</c>) it gets <c>supersedes:</c> in the front matter and a
-    /// "Supersedes" link under the title.</summary>
-    public static string Render(DecisionRecord record, int number, string? supersededFile = null)
+    /// "Supersedes" link under the title. <paramref name="names"/> gives a participant's display name (or null) for
+    /// the <c>deciders</c> and <c>consulted</c> lines; without it they hold the short ids only.</summary>
+    public static string Render(
+        DecisionRecord record,
+        int number,
+        string? supersededFile = null,
+        Func<ParticipantId, string?>? names = null)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
@@ -45,10 +50,10 @@ public static partial class AdrDocument
         text.Append("status: accepted\n");
         text.Append("date: ").Append(record.DecidedAt.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
             .Append('\n');
-        text.Append("deciders: ").Append(Participants(record.Deciders)).Append('\n');
+        text.Append("deciders: ").Append(Participants(record.Deciders, names)).Append('\n');
         if (record.Consulted.Count > 0)
         {
-            text.Append("consulted: ").Append(Participants(record.Consulted)).Append('\n');
+            text.Append("consulted: ").Append(Participants(record.Consulted, names)).Append('\n');
         }
 
         text.Append(RequestKey).Append(": ").Append(SingleLine(record.Id)).Append('\n');
@@ -393,9 +398,62 @@ public static partial class AdrDocument
         return char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format;
     }
 
-    private static string Participants(IEnumerable<ParticipantId> participants)
+    /// <summary>
+    /// One participant as the front matter names it, unquoted: <c>&lt;name&gt; (&lt;short id&gt;)</c> when
+    /// <paramref name="name"/> is non-blank after <see cref="SingleLine"/> and trimming, else the short id
+    /// (<see cref="ShortId"/>).
+    /// </summary>
+    public static string Person(ParticipantId id, string? name)
     {
-        return string.Join(", ", participants.Select(participant => SingleLine(participant.Value)));
+        ArgumentNullException.ThrowIfNull(id);
+        string shortId = ShortId(id.Value);
+        string cleanName = SingleLine(name ?? "").Trim();
+        return cleanName.Length == 0 ? shortId : cleanName + " (" + shortId + ")";
+    }
+
+    /// <summary>
+    /// The <see cref="SingleLine"/> id in full when it has 9 or fewer Unicode scalar values, else its first 4 and
+    /// last 4 scalar values joined by <c>..</c> (a surrogate pair is never split).
+    /// </summary>
+    public static string ShortId(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        string clean = SingleLine(id);
+        Rune[] runes = [.. clean.EnumerateRunes()];
+        if (runes.Length <= 9)
+        {
+            return clean;
+        }
+
+        StringBuilder text = new();
+        foreach (Rune rune in runes[..4])
+        {
+            text.Append(rune.ToString());
+        }
+
+        text.Append("..");
+        foreach (Rune rune in runes[^4..])
+        {
+            text.Append(rune.ToString());
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>A YAML flow list of double-quoted entries (only <c>\\</c> and <c>\"</c> escapes, so it is JSON
+    /// too), one per participant in the given order.</summary>
+    private static string Participants(
+        IEnumerable<ParticipantId> participants, Func<ParticipantId, string?>? names)
+    {
+        IEnumerable<string> entries = participants.Select(
+            participant => Quoted(Person(participant, names?.Invoke(participant))));
+        return "[" + string.Join(", ", entries) + "]";
+    }
+
+    private static string Quoted(string text)
+    {
+        return "\"" + text.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
     }
 
     /// <summary>The rule as the ADR and the Context decision text name it ("single owner", "consult, then
