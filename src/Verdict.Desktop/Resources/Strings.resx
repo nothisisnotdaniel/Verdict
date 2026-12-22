@@ -397,7 +397,7 @@
     <value>Decided by the proposer</value>
   </data>
   <data name="NewDeadline" xml:space="preserve">
-    <value>New deadline (optional, empty = none)</value>
+    <value>New deadline</value>
   </data>
   <data name="Reopen" xml:space="preserve">
     <value>Reopen</value>

@@ -54,14 +54,16 @@ public sealed partial class ReopenRowTests : IDisposable
         Assert.Contains("btn", button.ClassList);
         Assert.Equal("Reopen", button.TextContent.Trim());
 
-        // The label: its text in a span (two short lines, see AppCss_RowRules), then the field.
+        // The label: its text in a span (one line, see AppCss_RowRules), then the field.
         Assert.Equal(2, label.Children.Length);
         IElement text = label.Children[0];
         IElement input = label.Children[1];
         Assert.Equal("SPAN", text.TagName);
         Assert.Contains("reopen-label-text", text.ClassList);
-        Assert.StartsWith("New deadline", text.TextContent, StringComparison.Ordinal);
-        Assert.Equal("New deadline (optional, empty = none)", label.TextContent.Trim());
+        Assert.Equal("New deadline", text.TextContent.Trim());
+        Assert.Equal("New deadline", label.TextContent.Trim());
+        Assert.False(label.HasAttribute("title"));
+        Assert.False(text.HasAttribute("title"));
         Assert.Equal("INPUT", input.TagName);
         Assert.Contains("reopen-deadline", input.ClassList);
         Assert.Equal("datetime-local", input.GetAttribute("type"));
@@ -90,18 +92,21 @@ public sealed partial class ReopenRowTests : IDisposable
         Assert.Equal("row", label["flex-direction"]);
         Assert.Equal("center", label["align-items"]);
         Assert.Equal("nowrap", label["white-space"]);
+        Assert.Equal("var(--text-sm)", label["font-size"]);
+        Assert.Equal("500", label["font-weight"]);
+        Assert.Equal("var(--text-primary)", label["color"]);
 
         Dictionary<string, string> field = rules[".reopen-deadline"];
         Assert.Equal("22px", field["height"]);
         Assert.Equal("3px 8px", field["padding"]);
         Assert.Equal("150px", field["width"]);
 
-        // Round 2: the label's text takes two lines of 14 px (under the button's 32 px) within 136 px, so the row
-        // stays about 390 px wide; measured in WKWebView (build.md), which bUnit cannot do.
+        // The label's text stays on one line (no wrap, no fixed width or line height).
         Dictionary<string, string> text = rules[".reopen-label-text"];
-        Assert.Equal("136px", text["max-width"]);
-        Assert.Equal("14px", text["line-height"]);
-        Assert.Equal("normal", text["white-space"]);
+        Assert.Equal("nowrap", text["white-space"]);
+        Assert.DoesNotContain("max-width", text.Keys);
+        Assert.DoesNotContain("line-height", text.Keys);
+        Assert.DoesNotContain("text-wrap", text.Keys);
         Assert.DoesNotContain(text.Keys, property => property.StartsWith("margin", StringComparison.Ordinal));
         Assert.DoesNotContain("height", text.Keys);
         Assert.DoesNotContain("min-height", text.Keys);
@@ -221,9 +226,9 @@ public sealed partial class ReopenRowTests : IDisposable
     {
         Dictionary<string, string> english = Resx("Strings.resx");
         Dictionary<string, string> german = Resx("Strings.de.resx");
-        Assert.Equal("New deadline (optional, empty = none)", english["NewDeadline"]);
+        Assert.Equal("New deadline", english["NewDeadline"]);
         Assert.Equal("Reopen", english["Reopen"]);
-        Assert.Equal("Neue Frist (optional, leer = keine)", german["NewDeadline"]);
+        Assert.Equal("Neue Frist", german["NewDeadline"]);
         Assert.Equal("Wieder öffnen", german["Reopen"]);
         Assert.Equal(english.Keys.Order(StringComparer.Ordinal), german.Keys.Order(StringComparer.Ordinal));
         string key = await DecidedAsync();
