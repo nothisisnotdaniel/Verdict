@@ -162,9 +162,10 @@ internal sealed partial class VerdictApp
     /// Returns null, or the refusal with the peer book and <c>peers.json</c> unchanged: "The invite code is not
     /// valid.", <see cref="InviteAcceptNeedsName"/>, <see cref="InviteNeedsRelay"/> (no request is sent for these
     /// three), <see cref="InviteNotFound"/>, <see cref="InviteMismatch"/>, the <see cref="PeerBook.Add"/> refusal,
-    /// <see cref="RelayUnreachable"/> or <see cref="SaveFailed"/>. <see cref="InviteReplyNotSent"/> means the
-    /// inviter was added and saved but the reply could not be queued. The request runs outside the state
-    /// lock.</summary>
+    /// <see cref="RelayUnreachable"/>, <see cref="FolderInUse"/> or <see cref="SaveFailed"/>.
+    /// <see cref="InviteReplyNotSent"/> means the inviter was added and saved but the reply could not be queued. The
+    /// request runs outside the state lock, and so does the wait for the identity lock (on the thread pool while
+    /// another program holds it); the reply is queued under it afterwards.</summary>
     public async Task<string?> AcceptInviteAsync(string code)
     {
         ArgumentNullException.ThrowIfNull(code);
@@ -225,15 +226,16 @@ internal sealed partial class VerdictApp
             return InviteMismatch;
         }
 
+        // Outside the state lock: while another program holds the identity lock, the wait runs on the thread pool.
+        string? refusal = await AddVerifiedAsync(peer);
+        if (refusal is not null)
+        {
+            return refusal;
+        }
+
         bool queued;
         lock (gate)
         {
-            string? refusal = AddVerified(peer);
-            if (refusal is not null)
-            {
-                return refusal;
-            }
-
             queued = QueueInviteReply(parsed, peer);
         }
 
@@ -437,8 +439,9 @@ internal sealed partial class VerdictApp
     /// it has (the lookalike rule of <see cref="PeerBook.Add"/>, here on <see cref="NameKey"/>, so a name that
     /// differs only in what the pages show alike is no way to a Verified lookalike). The
     /// invite is used up only when the peer was saved: a refused reply (also a <see cref="PeerBook.Add"/> refusal)
-    /// leaves it open. Throws <see cref="StoreException"/> when <c>peers.json</c> could not be saved (the blob
-    /// stays on the relay and the invite open). Called under the state lock.</summary>
+    /// leaves it open. Throws <see cref="StoreException"/> when <c>peers.json</c> could not be saved, also when
+    /// another program holds the identity lock: it is tried once, with no wait (the blob stays on the relay and the
+    /// invite open; the next poll tries again). Called under the state lock.</summary>
     private string? ReceiveInviteReply(byte[] senderKey, byte[] payload)
     {
         InviteReplyPayload reply = InviteReplyMessages.Read(payload);
@@ -468,6 +471,8 @@ internal sealed partial class VerdictApp
 
         string name = peer.Name;
         string? warning = null;
+        // One try for the identity lock, no wait: this runs under the state lock, which is never held while
+        // waiting for it. When another program holds it, the blob stays and the next poll tries again.
         string? refusal = ChangePeers(current =>
         {
             warning = null;
@@ -505,8 +510,9 @@ internal sealed partial class VerdictApp
             }
 
             warning = clears ? InviteAcceptedClearedPeer : InviteAcceptedUnverified;
-        });
-        if (string.Equals(refusal, SaveFailed, StringComparison.Ordinal))
+        }, TimeSpan.Zero);
+        if (string.Equals(refusal, SaveFailed, StringComparison.Ordinal)
+            || string.Equals(refusal, FolderInUse, StringComparison.Ordinal))
         {
             throw new StoreException();
         }
@@ -528,9 +534,9 @@ internal sealed partial class VerdictApp
         return null;
     }
 
-    private string? AddVerified(PublicIdentity peer)
+    private Task<string?> AddVerifiedAsync(PublicIdentity peer)
     {
-        return ChangePeers(current =>
+        return ChangePeersAsync(current =>
         {
             PublicIdentity? known = current.Find(peer.SigningKey);
             if (known is null || !known.HasSealingKey(peer.SealingKey))

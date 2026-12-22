@@ -191,6 +191,15 @@ internal sealed class Network : IDisposable
         return new PeerStore(FolderOf(name), NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero);
     }
 
+    /// <summary>A peer store on the data folder <paramref name="name"/> that waits 60 s for the identity lock (job
+    /// 814), far longer than <see cref="Wait.Limit"/>: with the lock held by the test, a change stays pending until
+    /// the test releases it and never ends by timing out during the test.</summary>
+    public PeerStore PatientPeers(string name)
+    {
+        return new PeerStore(
+            FolderOf(name), NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.FromSeconds(60));
+    }
+
     /// <summary>Takes the identity lock of the data folder <paramref name="name"/>, as another program on it that
     /// is writing would (job 745).</summary>
     public IdentityLock HoldLock(string name)

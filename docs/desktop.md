@@ -75,7 +75,8 @@ Actions return null or a fixed text (never peer text):
   "The invite does not match its code." (the card fails `Matches` or `PeerCard.Parse`: the relay handed out other
   bytes), the `PeerBook.Add` text for the own card or a known signing key with another sealing key, "The relay
   could not be reached." for any `RelayException` of the take (with the relay down the invite stays on it), and
-  "The change could not be saved." with book and file unchanged. A card that was taken and then refused is gone
+  "The change could not be saved." (or "The data folder is in use by another program.", see below) with book and
+  file unchanged. A card that was taken and then refused is gone
   from the relay: the inviter makes a new code. Neither action holds the state lock during its HTTP call.
   Since job 749 the invitee needs a name before any request is sent ("Set your name before you accept an
   invite.", the invite stays on the relay), and in the same step as the peer change it queues an `invite-reply`
@@ -89,9 +90,24 @@ Actions return null or a fixed text (never peer text):
   each peer's `PeerView.Fingerprint` is that of both keys of its card.
 - Both go through `PeerStore.Change` (job 745): the change is applied to the `peers.json` of that moment, under the
   identity lock, and the saved book becomes the one in memory. So a peer Context added since the start is kept,
-  listed by `Peers` afterwards, and can be verified here. When the file cannot be read or written, or the lock is
-  held by another program past the wait limit (10 s), the answer is "The change could not be saved." and neither
-  the book in memory nor the file changes.
+  listed by `Peers` afterwards, and can be verified here. When the lock is held by another program past the wait
+  limit (10 s), the answer is `FolderInUse`, "The data folder is in use by another program." (German: "Der
+  Datenordner wird von einem anderen Programm verwendet.", job 814); when the file cannot be read or written, or is
+  gone, it is "The change could not be saved.". Neither changes the book in memory or the file.
+- **The wait for the identity lock** (job 814) never holds the state lock: the app first waits for the identity
+  lock (`PeerStore.LockForChange`), then, holding it, takes the state lock for the short read, change, write and
+  take of the saved book (`PeerStore.Change(held, …)`). Every other call of the peer store (`LoadIfChanged` in
+  `Receive`) runs under the state lock too, so the store never sees two calls at once and the book in memory is
+  never replaced by an older one. Two peer changes at once are serialised by the identity lock itself. The pages
+  call `AddPeerAsync(card)` and `SetPeerVerifiedAsync(id, verified)`: one try for the lock on the caller's thread
+  (with the lock free the task is completed on return, so the page shows the result within the click); while
+  another program holds it, the rest of the wait and the change run on the thread pool, the window stays
+  responsive and the state lock stays free (polls, other pages), and `Changed` fires there on success. The sync
+  `AddPeer` and `SetPeerVerified` keep the same rules and wait on the caller's thread, still outside the state
+  lock. `AcceptInviteAsync` adds the inviter the same way (`AddPeerAsync`'s path) and queues the `invite-reply`
+  under the state lock afterwards. A received `invite-reply` (the poller, under the state lock) tries the lock
+  once without waiting: while another program holds it, `Receive` returns false at once and the blob stays for
+  the next poll.
 - `TakeIntake()`, `DiscardDraft(key)`: drafts pushed from Context ([intake.md](intake.md)); `Send` with
   `ProposeDraft.DraftKey` opens that draft (same id and source) instead of a new request ("The draft is not known.").
 - `Send(draft)`: builds the request (id: 16 bytes from `IRandomSource`, base64url; option ids `o1`, `o2`, ...;
@@ -151,7 +167,8 @@ added is accepted without a restart, and one it removed is refused from then on.
 safely, `Receive` returns false: nothing changes, nothing is counted as refused and the blob stays on the relay
 for the next poll; the old book is never used in its place. The same holds when `peers.json` is gone although
 the app has read or written one (job 746; "The peer file is gone."): it is not an empty book, so the waiting mail
-is not refused and deleted, and `AddPeer` and `SetPeerVerified` return `SaveFailed` and write no new file. Verdict
+is not refused and deleted, and `AddPeer` and `SetPeerVerified` (and their async forms) return `SaveFailed` and
+write no new file. Verdict
 takes no mail and changes no peer until the file is put back or Verdict is restarted, which starts with an empty
 book as on a first start ([identity.md](identity.md), "Two apps, one folder"). A blob is taken only when:
 
@@ -345,8 +362,9 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   fingerprints before you trust them.". "Add a peer": one box to paste a peer's card or an invite code (the
   placeholder names both). Text that
   starts with `verdict-invite-` after trimming goes to `AcceptInviteAsync` (an old v1 code and an unknown version
-  so get "The invite code is not valid."), anything else to `AddPeer`; while
-  the fetch runs the Add button is disabled and `aria-busy="true"`; on success the box is cleared and the inviter
+  so get "The invite code is not valid."), anything else to `AddPeerAsync`; while
+  the fetch or the wait for the identity lock runs (job 814) the Add button is disabled and `aria-busy="true"`; on
+  success the box is cleared and the inviter
   is listed as Verified, on a refusal the text stays and the alert shows it. "Your peers": each peer's name, its
   fingerprint (`<code class="fingerprint">`, monospace) and its
   status as text, "Verified" or "Unverified", or an empty state without peers. An Unverified peer has Verify, which
@@ -354,7 +372,10 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   by side, with "Cancel" (changes and saves nothing) and then "They match: mark verified" (marks the peer Verified
   and saves), in the mockup's order. The compare box is a labelled group ("Compare fingerprints", `tabindex="-1"`): Verify moves focus into it
   and Cancel puts focus back on that peer's Verify button; Confirm moves none (job 736). A Verified peer has
-  "Remove verification". The user compares the two fingerprints with the peer out of
+  "Remove verification". "Remove verification" and "They match" call `SetPeerVerifiedAsync`; while another program
+  holds the identity lock the clicked button is disabled and `aria-busy="true"` until the change ends (job 814), and
+  a click on another peer's button meanwhile does nothing; a refusal shows in `p.verify-error` (`role="alert"`),
+  for a lock held past the wait "The data folder is in use by another program.". The user compares the two fingerprints with the peer out of
   band (in person or on a call); the flag is advisory and changes no inbound rule.
 - **Verified mark**: `VerifiedMark` puts `<span class="verified verified-icon" role="img" title="Verified peer"
   aria-label="Verified peer">` with the tick icon after a Verified peer's name on the Peers list, the Inbox asker, the Request page asker ("Proposed by …"), the

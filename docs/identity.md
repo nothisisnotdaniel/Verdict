@@ -301,6 +301,11 @@ three names, and the `<file>.new` earlier versions used. No other file is delete
   `change` and writes no file (a new one would hold only the changed peer). `Save(book)` still
   replaces the whole file with the book given (the last writer wins); use it only for a book that was read under
   the caller's own control, such as in a test or a first setup.
+- `PeerStore.LockForChange(wait)` and `PeerStore.Change(held, own, change)` (job 814) are `Change` in two steps:
+  the first takes the identity lock (creating the folder 0700 if missing; zero wait means one try; "The data
+  folder is in use by another program." when it stays held) and touches nothing the store has loaded or saved, so
+  a caller can wait for it on another thread; the second is `Change` with that lock (`PeerStore.PeerLock`, which
+  the caller disposes to release it). `Change(own, change)` is both with the store's own wait (`LockWait`).
 - `PeerStore.LoadIfChanged(own)` returns null while the bytes of `peers.json` are the ones this store last loaded
   or wrote, and the newly loaded book otherwise. It compares the bytes, never size or time, so two changes within
   one clock tick are seen. A file that cannot be read safely throws exactly as `Load` does, every time, until it
@@ -332,7 +337,11 @@ programs until both are updated; nothing else breaks, and no message is refused.
 before Context shares its data folder.
 
 The desktop app uses `Change` for `AddPeer` and `SetPeerVerified` and `LoadIfChanged` before each received message
-([desktop.md](desktop.md)).
+([desktop.md](desktop.md)). Since job 814 it waits for the lock (`LockForChange`) outside its state lock, off the
+UI thread for the pages' calls, and only then takes the state lock for `Change(held, …)`; a peer change that times
+out says "The data folder is in use by another program.". A received `invite-reply` is taken under the state
+lock, so it tries the lock once with no wait; while another program holds it the blob stays on the relay and the
+next poll tries again. The wait itself (10 s) and the lock file are unchanged.
 
 ### Strong name
 
