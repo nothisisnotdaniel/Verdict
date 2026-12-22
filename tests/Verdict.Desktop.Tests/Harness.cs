@@ -364,6 +364,10 @@ internal class RelaySwitch : DelegatingHandler
         set => getsOnly = value;
     }
 
+    /// <summary>Job 815: on, every request ends as a timed-out one does (a <see cref="TaskCanceledException"/> the
+    /// caller did not ask for).</summary>
+    public bool Timeout { get; set; }
+
     /// <summary>Job 743: when set, every request is answered with this status and never reaches the relay.</summary>
     public System.Net.HttpStatusCode? Answers { get; set; }
 
@@ -386,6 +390,11 @@ internal class RelaySwitch : DelegatingHandler
         if (Fails(request))
         {
             throw new HttpRequestException("Connection refused (fake network).");
+        }
+
+        if (Timeout)
+        {
+            throw new TaskCanceledException("timed out (fake network)");
         }
 
         if (Answers is { } status)

@@ -18,6 +18,7 @@ internal sealed partial class VerdictApp
     public const string InviteRelayFull = "The relay takes no more invites right now.";
     public const string InviteNotOffered = "The relay does not offer invites.";
     public const string RelayUnreachable = "The relay could not be reached.";
+    public const string InviteRefused = "The relay refused the invite. Try again later.";
     public const string InviteNotFound = "The invite was not found: it is used up or has expired.";
     public const string InviteMismatch = "The invite does not match its code.";
     public const string InviteAcceptNeedsName = "Set your name before you accept an invite.";
@@ -161,8 +162,10 @@ internal sealed partial class VerdictApp
     /// <c>invite-reply</c> with <see cref="InviteCode.ReplyProof"/>, so the inviter gains this instance as a peer.
     /// Returns null, or the refusal with the peer book and <c>peers.json</c> unchanged: "The invite code is not
     /// valid.", <see cref="InviteAcceptNeedsName"/>, <see cref="InviteNeedsRelay"/> (no request is sent for these
-    /// three), <see cref="InviteNotFound"/>, <see cref="InviteMismatch"/>, the <see cref="PeerBook.Add"/> refusal,
-    /// <see cref="RelayUnreachable"/> or <see cref="SaveFailed"/>. <see cref="InviteReplyNotSent"/> means the
+    /// three), <see cref="InviteNotFound"/>, <see cref="InviteRefused"/> (any other status of the take),
+    /// <see cref="InviteMismatch"/>, the <see cref="PeerBook.Add"/> refusal,
+    /// <see cref="RelayUnreachable"/> (network error or timeout only) or <see cref="SaveFailed"/>.
+    /// <see cref="InviteReplyNotSent"/> means the
     /// inviter was added and saved but the reply could not be queued. The request runs outside the state
     /// lock.</summary>
     public async Task<string?> AcceptInviteAsync(string code)
@@ -195,20 +198,27 @@ internal sealed partial class VerdictApp
             client = new RelayClient(http, new Uri(settings.RelayUrl), keys, time, nonces);
         }
 
-        byte[]? card;
+        RelayInviteTake taken;
         try
         {
-            card = await client.TakeInviteAsync(parsed.Id, CancellationToken.None);
+            taken = await client.TakeInviteAsync(parsed.Id, CancellationToken.None);
         }
         catch (RelayException)
         {
             return RelayUnreachable;
         }
 
-        if (card is null)
+        if (taken.Outcome == RelayTakeOutcome.Refused)
+        {
+            return InviteRefused;
+        }
+
+        if (taken.Outcome == RelayTakeOutcome.NotFound || taken.Card is null)
         {
             return InviteNotFound;
         }
+
+        byte[] card = taken.Card;
 
         if (!parsed.Matches(card))
         {

@@ -407,7 +407,7 @@ public sealed class InviteTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(PeersFile("Bob")));
     }
 
-    // AC-9: with the relay down the invite stays on it.
+    // Job 815 AC-5: with the relay down the invite stays on it.
     [Fact]
     public async Task Accept_RelayDown_FixedTextAndTheInviteStays()
     {
@@ -427,22 +427,70 @@ public sealed class InviteTests : IDisposable
         Assert.True(Assert.Single(bob.Peers).Verified);
     }
 
-    // AC-9: any RelayException of the take (another status here) gives the same text.
+    // Job 815 AC-5: any other status of the take reads "refused", never "could not be reached"; the invite stays.
     [Theory]
     [InlineData(500)]
     [InlineData(429)]
-    public async Task Accept_RelayAnswersAnotherStatus_FixedText(int status)
+    public async Task Accept_RelayAnswersAnotherStatus_RefusedText(int status)
     {
         using RelaySwitch relay = new();
         VerdictApp alice = net.Open("Alice", 1);
         VerdictApp bob = net.Open("Bob", 2, relaySwitch: relay);
         Assert.Null(await alice.CreateInviteAsync());
+        string code = alice.Invite!.Code;
         relay.Answers = (HttpStatusCode)status;
+
+        string? refusal = await bob.AcceptInviteAsync(code);
+
+        Assert.Equal("The relay refused the invite. Try again later.", refusal);
+        Assert.Empty(bob.Peers);
+        Assert.False(File.Exists(PeersFile("Bob")));
+        relay.Answers = null;
+        Assert.Null(await bob.AcceptInviteAsync(code));
+    }
+
+    // Job 815 AC-5: a timeout of the take reads "could not be reached".
+    [Fact]
+    public async Task Accept_TakeTimesOut_UnreachableText()
+    {
+        using RelaySwitch relay = new();
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2, relaySwitch: relay);
+        Assert.Null(await alice.CreateInviteAsync());
+        relay.Timeout = true;
 
         string? refusal = await bob.AcceptInviteAsync(alice.Invite!.Code);
 
         Assert.Equal("The relay could not be reached.", refusal);
         Assert.Empty(bob.Peers);
+    }
+
+    // Job 815 AC-6: the three take refusals in German.
+    [Fact]
+    public async Task Accept_Refusals_InGerman()
+    {
+        using RelaySwitch relay = new();
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2, relaySwitch: relay);
+        Assert.Null(bob.SetLanguage("de"));
+        Assert.Null(await alice.CreateInviteAsync());
+        string code = alice.Invite!.Code;
+        Texts german = bob.Texts;
+
+        relay.Answers = HttpStatusCode.TooManyRequests;
+        Assert.Equal(
+            "Das Relay hat die Einladung abgelehnt. Versuche es später noch einmal.",
+            german.Fixed(await bob.AcceptInviteAsync(code)));
+        relay.Answers = null;
+        relay.Down = true;
+        Assert.Equal(
+            "Das Relay war nicht erreichbar.",
+            german.Fixed(await bob.AcceptInviteAsync(code)));
+        relay.Down = false;
+        relay.Answers = HttpStatusCode.NotFound;
+        Assert.Equal(
+            "Die Einladung wurde nicht gefunden: Sie ist verbraucht oder abgelaufen.",
+            german.Fixed(await bob.AcceptInviteAsync(code)));
     }
 
     // AC-9: a failed save gives the fixed text; the book and peers.json stay as they were.

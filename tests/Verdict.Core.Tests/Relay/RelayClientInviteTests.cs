@@ -98,9 +98,10 @@ public sealed class RelayClientInviteTests
         using FakeHttpHandler handler = new(_ => Bytes(Card));
         using HttpClient http = new(handler);
 
-        byte[]? card = await Client(http).TakeInviteAsync(Id, CancellationToken.None);
+        RelayInviteTake take = await Client(http).TakeInviteAsync(Id, CancellationToken.None);
 
-        Assert.Equal(Card, card);
+        Assert.Equal(RelayTakeOutcome.Taken, take.Outcome);
+        Assert.Equal(Card, take.Card);
         RecordedRequest request = Assert.Single(handler.Requests);
         Assert.Equal(HttpMethod.Post, request.Method);
         Assert.Equal("https://relay.example/base/invites/" + Id + "/take", request.Uri.AbsoluteUri);
@@ -115,20 +116,22 @@ public sealed class RelayClientInviteTests
         using FakeHttpHandler handler = new(_ => Bytes(largest));
         using HttpClient http = new(handler);
 
-        byte[]? card = await Client(http).TakeInviteAsync(Id, CancellationToken.None);
+        RelayInviteTake take = await Client(http).TakeInviteAsync(Id, CancellationToken.None);
 
-        Assert.Equal(largest, card);
+        Assert.Equal(RelayTakeOutcome.Taken, take.Outcome);
+        Assert.Equal(largest, take.Card);
     }
 
     [Fact]
-    public async Task Take_A404IsNull()
+    public async Task Take_A404IsNotFound()
     {
         using FakeHttpHandler handler = new(_ => FakeHttpHandler.Status(HttpStatusCode.NotFound, "not found"));
         using HttpClient http = new(handler);
 
-        byte[]? card = await Client(http).TakeInviteAsync(Id, CancellationToken.None);
+        RelayInviteTake take = await Client(http).TakeInviteAsync(Id, CancellationToken.None);
 
-        Assert.Null(card);
+        Assert.Equal(RelayTakeOutcome.NotFound, take.Outcome);
+        Assert.Null(take.Card);
     }
 
     // A declared length over 512 and a body of unknown length over 512.
@@ -150,19 +153,22 @@ public sealed class RelayClientInviteTests
     [InlineData(201)]
     [InlineData(204)]
     [InlineData(400)]
+    [InlineData(403)]
     [InlineData(405)]
+    [InlineData(409)]
     [InlineData(429)]
     [InlineData(500)]
+    [InlineData(503)]
     [InlineData(507)]
-    public async Task Take_AnotherStatusThrows(int status)
+    public async Task Take_AnotherStatusIsRefused(int status)
     {
         using FakeHttpHandler handler = new(_ => FakeHttpHandler.Status((HttpStatusCode)status));
         using HttpClient http = new(handler);
 
-        RelayException error = await Assert.ThrowsAsync<RelayException>(
-            () => Client(http).TakeInviteAsync(Id, CancellationToken.None));
+        RelayInviteTake take = await Client(http).TakeInviteAsync(Id, CancellationToken.None);
 
-        Assert.Equal("The relay refused the invite.", error.Message);
+        Assert.Equal(RelayTakeOutcome.Refused, take.Outcome);
+        Assert.Null(take.Card);
     }
 
     [Fact]
@@ -217,14 +223,14 @@ public sealed class RelayClientInviteTests
 
                 RelayInviteOutcome stored = await client.PutInviteAsync(code.Id, Card, CancellationToken.None);
                 RelayInviteOutcome again = await client.PutInviteAsync(code.Id, Card, CancellationToken.None);
-                byte[]? taken = await client.TakeInviteAsync(code.Id, CancellationToken.None);
-                byte[]? gone = await client.TakeInviteAsync(code.Id, CancellationToken.None);
+                RelayInviteTake taken = await client.TakeInviteAsync(code.Id, CancellationToken.None);
+                RelayInviteTake gone = await client.TakeInviteAsync(code.Id, CancellationToken.None);
 
                 Assert.Equal(RelayInviteOutcome.Stored, stored);
                 Assert.Equal(RelayInviteOutcome.Failed, again); // 409
-                Assert.NotNull(taken);
-                Assert.True(InviteCode.Parse(code.Text).Matches(taken));
-                Assert.Null(gone);
+                Assert.Equal(RelayTakeOutcome.Taken, taken.Outcome);
+                Assert.True(InviteCode.Parse(code.Text).Matches(taken.Card!));
+                Assert.Equal(RelayTakeOutcome.NotFound, gone.Outcome);
             }
         }
         finally

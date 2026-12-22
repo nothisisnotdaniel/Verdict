@@ -364,10 +364,12 @@ and `Microsoft.Extensions.Hosting.WindowsServices` (10.0.3, the installed runtim
 - Invites (job 743, neither call is signed): `PutInviteAsync(id, card)` never throws for an answer or a transport
   fault and returns a `RelayInviteOutcome`: `Stored` (`201`), `Full` (`429`, `507`), `NotOffered` (`404`, `405`:
   a relay from before invites) or `Failed` (every other status, for example `400`, `409`, `413`, `415`, `500`; a
-  network error; a timeout). `TakeInviteAsync(id)` returns the bytes of a `200` with at most 512 bytes and null for
-  `404`; it throws `RelayException` for a longer `200` body ("The relay answer is too large."), any other status
-  ("The relay refused the invite."), a network error ("The relay could not be reached.") and a timeout ("The relay
-  did not answer in time."). Both let a cancellation through as `OperationCanceledException`.
+  network error; a timeout). `TakeInviteAsync(id)` returns a `RelayInviteTake` (job 815): `Taken` with the bytes for a `200` of at most 512
+  bytes, `NotFound` for `404` and `Refused` for every other status (for example `400`, `403`, `409`, `429`, `5xx`),
+  none of them thrown; it throws `RelayException` for a longer `200` body ("The relay answer is too large."), a
+  network error ("The relay could not be reached.") and a timeout ("The relay did not answer in time."). The desktop
+  reads `Refused` as "The relay refused the invite. Try again later."; only a network error or a timeout reads "The
+  relay could not be reached.". Both let a cancellation through as `OperationCanceledException`.
 - `RelayOutbox` with `IOutboxStore` (`InMemoryOutboxStore`, and the desktop's durable `FileOutboxStore` in
   `outbox.json`, see [desktop.md](desktop.md)): items are
   `NotYetDelivered` until a post returns 201 (`Delivered`) or 400/413 (`Failed`, never retried). After a network
