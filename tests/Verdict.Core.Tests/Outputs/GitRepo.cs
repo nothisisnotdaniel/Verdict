@@ -45,10 +45,14 @@ internal sealed class GitRepo : IDisposable
         return System.IO.Path.Combine(Path, "docs", "adr", name);
     }
 
-    public GitAdrChannel Channel(string? branch = null, string folder = "docs/adr", string? repository = null)
+    public GitAdrChannel Channel(
+        string? branch = null,
+        string folder = "docs/adr",
+        string? repository = null,
+        Func<ParticipantId, string?>? names = null)
     {
         AdrGitChannelConfig config = new("adr", repository ?? Path, folder, branch);
-        return new GitAdrChannel(config, new FakeTimeProvider(Requests.Start), Environment);
+        return new GitAdrChannel(config, new FakeTimeProvider(Requests.Start), Environment, names);
     }
 
     /// <summary>Commit subjects, newest first ("" for none).</summary>

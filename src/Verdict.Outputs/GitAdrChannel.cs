@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Win32.SafeHandles;
+using Verdict.Core;
 using Verdict.Core.Outputs;
 
 namespace Verdict.Outputs;
@@ -33,18 +34,23 @@ public sealed class GitAdrChannel : IOutputChannel
     private readonly AdrGitChannelConfig config;
     private readonly TimeProvider time;
     private readonly GitRunner git;
+    private readonly Func<ParticipantId, string?>? names;
 
     /// <param name="environment">Environment variables set for every git command after Verdict's own (tests use
     /// it to keep the machine's git config out).</param>
+    /// <param name="names">A participant's display name for the ADR's <c>deciders</c> and <c>consulted</c> lines
+    /// (<see cref="ParticipantNames"/>), asked at publish time; without it they hold short ids only.</param>
     public GitAdrChannel(
         AdrGitChannelConfig config,
         TimeProvider time,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null,
+        Func<ParticipantId, string?>? names = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
         this.config = config;
         this.time = time;
+        this.names = names;
         git = new GitRunner(Path.GetFullPath(config.Repository), time, environment);
     }
 
@@ -118,7 +124,7 @@ public sealed class GitAdrChannel : IOutputChannel
 
                 superseded = FindSuperseded(folder, record, Path.GetFileName(file));
                 string? oldName = superseded is null ? null : Path.GetFileName(superseded);
-                await WriteNewAsync(file, AdrDocument.Render(record, number, oldName), cancel);
+                await WriteNewAsync(file, AdrDocument.Render(record, number, oldName, names), cancel);
             }
             else
             {

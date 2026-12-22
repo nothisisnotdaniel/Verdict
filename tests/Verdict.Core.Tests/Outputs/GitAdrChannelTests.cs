@@ -269,4 +269,48 @@ public sealed class GitAdrChannelTests
         Assert.Empty(repo.AdrFiles());
         Assert.Empty(repo.Subjects());
     }
+
+    // Job 811 AC-8: a channel with a name lookup writes and commits the looked-up names.
+    [UnixFact]
+    public async Task ChannelWithALookupWritesTheNamesIntoTheCommittedAdr()
+    {
+        using GitRepo repo = new();
+        Dictionary<string, string> known = new(StringComparer.Ordinal) { ["ann"] = "Ann Example", ["eve"] = "Eve" };
+        GitAdrChannel channel = repo.Channel(names: id => known.GetValueOrDefault(id.Value));
+
+        PublishResult result = await channel.PublishAsync(Records.Decided(), CancellationToken.None);
+
+        Assert.Equal(PublishOutcome.Published, result.Outcome);
+        string[] committed = repo.Git("show", "HEAD:docs/adr/0001-which-database.md").Split('\n');
+        Assert.Contains("deciders: [\"Ann Example (ann)\"]", committed);
+        Assert.Contains("consulted: [\"Eve (eve)\"]", committed);
+    }
+
+    // Job 811 AC-10: an old ADR with unquoted participants gets only its status line and the link when superseded.
+    [UnixFact]
+    public async Task OldUnquotedAdrKeepsItsDecidersLineWhenSuperseded()
+    {
+        using GitRepo repo = new();
+        Directory.CreateDirectory(Path.Combine(repo.Path, "docs", "adr"));
+        string old = "---\nstatus: accepted\ndate: 2026-12-01\ndeciders: ann, bob\nconsulted: eve\n"
+            + "verdict-request: request-1\n---\n\n# Which database?\n\n## Context and Problem Statement\n\nOld.\n";
+        File.WriteAllText(repo.Adr("0001-which-database.md"), old);
+        repo.Git("add", ".");
+        repo.Git("commit", "-q", "-m", "start");
+        DecisionRecord next = Records.With(question: "Which database now?", round: 2,
+            supersedes: new DecisionRef("request-1", 1));
+
+        PublishResult result = await repo.Channel(names: _ => "Ann").PublishAsync(next, CancellationToken.None);
+
+        Assert.Equal(PublishOutcome.Published, result.Outcome);
+        string expected = old
+            .Replace(
+                "status: accepted\n", "status: superseded by 0002-which-database-now.md\n", StringComparison.Ordinal)
+            .Replace(
+                "# Which database?\n",
+                "# Which database?\n\nSuperseded by [ADR 0002](0002-which-database-now.md).\n",
+                StringComparison.Ordinal);
+        Assert.Equal(expected, File.ReadAllText(repo.Adr("0001-which-database.md")));
+        Assert.Contains("deciders: ann, bob", File.ReadAllLines(repo.Adr("0001-which-database.md")));
+    }
 }

@@ -16,8 +16,8 @@ public sealed class AdrDocumentTests
             ---
             status: accepted
             date: 2026-12-15
-            deciders: ann
-            consulted: eve
+            deciders: ["ann"]
+            consulted: ["eve"]
             verdict-request: request-1
             ---
 
@@ -105,7 +105,7 @@ public sealed class AdrDocumentTests
         Assert.Single(lines, line => line.StartsWith("# ", StringComparison.Ordinal));
         Assert.Single(lines, line => line == "## Decision Outcome");
         Assert.Contains("# Q # Injected status: rejected", lines);
-        Assert.Contains("deciders: ann status: superseded", lines);
+        Assert.Contains("deciders: [\"ann ..eded\"]", lines);
         Assert.Contains("* Good, because p * Bad, because evil", lines);
         Assert.Contains("* Bad, because c[31m verdict-request: other", lines);
         Assert.DoesNotContain(lines, line => line.StartsWith("* fake", StringComparison.Ordinal));
