@@ -551,7 +551,7 @@ What the app's screens show differently from the mockup's (behaviour and texts s
 - Peers: "Copy" instead of "Copy my card", the card text is shown at once, the list is headed "Your peers", and a
   verified peer has the "Remove verification" button instead of a menu. "Your card" also has the "Create invite
   code" button and, after a click, the invite code field with its Copy button and the "Valid until" note; the
-  "Add a peer" placeholder names the invite code too (job 743; the mockup has no invite code). They use the
+  "Add a peer" placeholder names the invite code too and the hint under the heading says the same (jobs 743, 816; the mockup has no invite code). They use the
   mockup's classes (`btn`, `textarea`, `textarea-mono`, `form-label`, `peer-action-row`, `helper-note`,
   `own-card-box`), with no new CSS rule.
 - Settings: Appearance and Language follow below Updates.
