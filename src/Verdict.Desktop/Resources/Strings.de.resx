@@ -231,6 +231,9 @@
   <data name="YourFingerprint" xml:space="preserve">
     <value>Ihr Fingerabdruck</value>
   </data>
+  <data name="AddPeerHint" xml:space="preserve">
+    <value>Füge eine Kontaktkarte oder einen Einladungscode ein.</value>
+  </data>
   <data name="AddPeer" xml:space="preserve">
     <value>Kontakt hinzufügen</value>
   </data>

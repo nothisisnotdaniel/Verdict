@@ -359,7 +359,8 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   "This peer is not verified, because its name reads like your own or like a peer you know. Compare fingerprints
   before you trust it.", or, when a peer verified under the exact same name lost its flag by it, "This peer is not
   verified, and a peer you had verified under the same name is no longer verified either. Compare both
-  fingerprints before you trust them.". "Add a peer": one box to paste a peer's card or an invite code (the
+  fingerprints before you trust them.". "Add a peer": under the heading a muted hint line (`p#add-peer-hint.hint.helper-note`, "Paste a peer card or an
+  invite code.") that the box points to with `aria-describedby`; one box to paste a peer's card or an invite code (the
   placeholder names both). Text that
   starts with `verdict-invite-` after trimming goes to `AcceptInviteAsync` (an old v1 code and an unknown version
   so get "The invite code is not valid."), anything else to `AddPeerAsync`; while

@@ -81,7 +81,8 @@
 </section>
 <section class="add-peer card-section card peer-section">
     <h2 class="peer-section-label flush-top"><label for="add-peer-card">@Texts.Get("AddPeer")</label></h2>
-    <textarea id="add-peer-card" class="paste textarea textarea-mono" rows="2" placeholder="@Texts.Get("PastePeerCard")"
+    <p id="add-peer-hint" class="hint helper-note">@Texts.Get("AddPeerHint")</p>
+    <textarea id="add-peer-card" class="paste textarea textarea-mono" rows="2" aria-describedby="add-peer-hint" placeholder="@Texts.Get("PastePeerCard")"
               @bind="pasted"></textarea>
     <div class="peer-action-row">
         <button class="add btn btn-primary" disabled="@adding" aria-busy="@(adding ? "true" : null)"
