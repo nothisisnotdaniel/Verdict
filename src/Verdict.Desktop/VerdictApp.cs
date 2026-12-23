@@ -178,6 +178,7 @@ internal sealed partial class VerdictApp : IDisposable
     private bool started;
     private int refusedCount;
     private string? lastRefusal;
+    private bool peerFileUnreadable;
     private int intakeRefusedCount;
     private string? lastIntakeRefusal;
     private volatile Texts texts;
@@ -358,6 +359,20 @@ internal sealed partial class VerdictApp : IDisposable
                         Verified = book.IsVerified(peer.SigningKey),
                     })
                     .ToList();
+            }
+        }
+    }
+
+    /// <summary>True since <see cref="Receive"/> stopped because peers.json could not be read or was gone, until a
+    /// read of it succeeds again (in <see cref="Receive"/> or at the end of a poll); in memory only, false at start
+    /// (docs/desktop.md, "Peer file banner").</summary>
+    public bool PeerFileUnreadable
+    {
+        get
+        {
+            lock (gate)
+            {
+                return peerFileUnreadable;
             }
         }
     }
@@ -1187,7 +1202,8 @@ internal sealed partial class VerdictApp : IDisposable
     /// An <c>invite-reply</c> with the proof of an open invite adds its sender as a peer (<see cref="Take"/>).
     /// False only when a change could not be saved or peers.json, which is read again when its bytes changed
     /// (<see cref="PeerStore.LoadIfChanged"/>), could not be read or is gone since this app read or wrote it (the
-    /// blob stays on the relay, and the book in memory stays as it is but opens nothing).</summary>
+    /// blob stays on the relay, and the book in memory stays as it is but opens nothing); that also sets
+    /// <see cref="PeerFileUnreadable"/>, which a later successful read clears.</summary>
     public bool Receive(RelayMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -1196,14 +1212,7 @@ internal sealed partial class VerdictApp : IDisposable
             // Another program on this data folder (Context) may have added or removed a peer: the blob is opened
             // against the peers.json of now. A file that cannot be read, or is gone, never falls back to the old
             // book and is never taken as an empty one.
-            try
-            {
-                if (peerStore.LoadIfChanged(OwnIdentity(settings.Name)) is { } current)
-                {
-                    book = current;
-                }
-            }
-            catch (Exception error) when (IsStoreError(error))
+            if (!ReloadPeers())
             {
                 return false;
             }
@@ -2029,6 +2038,36 @@ internal sealed partial class VerdictApp : IDisposable
         return Base64Url.EncodeToString(random.GetBytes(16));
     }
 
+    /// <summary>Reads peers.json again when its bytes changed (<see cref="PeerStore.LoadIfChanged"/>) and takes the
+    /// new book; false, with the book in memory as it is, when the file could not be read or is gone. Sets
+    /// <see cref="PeerFileUnreadable"/> to the outcome and raises <see cref="Changed"/> (later) when that flips.
+    /// Called under the state lock.</summary>
+    private bool ReloadPeers()
+    {
+        bool readable;
+        try
+        {
+            if (peerStore.LoadIfChanged(OwnIdentity(settings.Name)) is { } current)
+            {
+                book = current;
+            }
+
+            readable = true;
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            readable = false;
+        }
+
+        if (peerFileUnreadable == readable)
+        {
+            peerFileUnreadable = !readable;
+            RaiseChangedLater();
+        }
+
+        return readable;
+    }
+
     private RelayPoller? CurrentPoller()
     {
         if (settings.RelayUrl is null)
@@ -2050,7 +2089,8 @@ internal sealed partial class VerdictApp : IDisposable
     }
 
     /// <summary>A poll finished: Connected (with the clock's time as the last contact) when it reached the relay,
-    /// Offline otherwise. A poll of a poller for an earlier relay URL changes nothing.</summary>
+    /// Offline otherwise; while <see cref="PeerFileUnreadable"/> is set, peers.json is read again. A poll of a poller
+    /// for an earlier relay URL changes nothing.</summary>
     private void OnPollFinished(RelayPoller from, bool reached)
     {
         lock (gate)
@@ -2066,6 +2106,13 @@ internal sealed partial class VerdictApp : IDisposable
             if (reached)
             {
                 lastContact = time.GetUtcNow();
+            }
+
+            // While the banner shows, every finished poll reads peers.json again, so the banner also goes once the
+            // file is back when no mail is waiting.
+            if (peerFileUnreadable)
+            {
+                ReloadPeers();
             }
         }
 
