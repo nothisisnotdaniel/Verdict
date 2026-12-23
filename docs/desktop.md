@@ -172,7 +172,11 @@ the app has read or written one (job 746; "The peer file is gone."): it is not a
 is not refused and deleted, and `AddPeer` and `SetPeerVerified` (and their async forms) return `SaveFailed` and
 write no new file. Verdict
 takes no mail and changes no peer until the file is put back or Verdict is restarted, which starts with an empty
-book as on a first start ([identity.md](identity.md), "Two apps, one folder"). A blob is taken only when:
+book as on a first start ([identity.md](identity.md), "Two apps, one folder"). Such a stop also sets
+`VerdictApp.PeerFileUnreadable` (job 819, in memory only, false at start), which shows the peer file banner (see
+"Pages"); while it is set, every finished poll reads `peers.json` again the same way (`LoadIfChanged`, under the
+state lock), and the first read that succeeds, there or in `Receive`, clears it, also when no mail is waiting.
+`Changed` is raised each time it flips. Nothing else about `Receive` changes. A blob is taken only when:
 
 - it opens (`Envelope.Open`: addressed to this instance, signed by a peer);
 - `invite-reply` (job 749, [identity.md](identity.md) "Invite code"): the one kind taken from a sender that is not
@@ -385,6 +389,15 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   participant chips (Request page) and rows (Sent), the "Decided by" names and comment authors; outside the
   ellipsis-cut name, so a long name cannot hide it. Unverified peers, the own instance and "Unknown peer" never
   carry it.
+- **Peer file banner** (job 819): while `PeerFileUnreadable` is set (see "Inbound rules"), `PeerFileBanner` (a
+  `LiveComponent` that `App` renders first in `main .page-body`, above the page) shows on every page one
+  `p.notice.peer-file-banner` with `role="alert"` (a fault the user must act on, as the errors): "Your peer list
+  can't be read, so new mail isn't received. Check the data folder or restore peers.json." (German: "Ihre
+  Kontaktliste kann nicht gelesen werden, daher wird keine neue Post empfangen. Prüfen Sie den Datenordner oder
+  stellen Sie peers.json wieder her."). A fixed text only: no path, no exception text, no peer text. Its CSS rule
+  takes the escalated notice's tokens (`--status-escalated-bg/-border/-fg`). It goes by itself after the next poll
+  once the file can be read again; it is not shown for the start error, for `AddPeer`/`SetPeerVerified` failures
+  or for other files.
 - **Settings**: groups in the mockup's order (job 741). Profile (`section.profile`, `aria-label` "Profile"): name
   and relay URL with the one-line relay state below it (`.relay-inline-status`, see "Relay state"), saved by one
   Save; two metric cards side by side: Refused messages (count and last reason) and Refused pushed questions

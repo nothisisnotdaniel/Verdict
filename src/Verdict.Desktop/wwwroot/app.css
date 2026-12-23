@@ -2066,6 +2066,13 @@ body {
   color: var(--status-escalated-fg);
 }
 
+/* The peers file banner on every page (docs/desktop.md, "Peer file banner"): the escalated notice's tokens. */
+.notice.peer-file-banner {
+  background-color: var(--status-escalated-bg);
+  border-color: var(--status-escalated-border);
+  color: var(--status-escalated-fg);
+}
+
 .action-row {
   display: flex;
   align-items: center;

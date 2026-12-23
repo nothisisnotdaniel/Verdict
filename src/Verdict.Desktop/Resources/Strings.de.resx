@@ -822,4 +822,7 @@
   <data name="TokenStatus-reminder" xml:space="preserve">
     <value>Erinnerung</value>
   </data>
+  <data name="PeerFileUnreadable" xml:space="preserve">
+    <value>Ihre Kontaktliste kann nicht gelesen werden, daher wird keine neue Post empfangen. Prüfen Sie den Datenordner oder stellen Sie peers.json wieder her.</value>
+  </data>
 </root>
