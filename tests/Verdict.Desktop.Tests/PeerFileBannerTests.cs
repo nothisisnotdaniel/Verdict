@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AngleSharp.Dom;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
@@ -244,7 +245,7 @@ public sealed class PeerFileBannerTests : IDisposable
     private static void Show(IRenderedComponent<App> cut, string label)
     {
         // A render between the find and the click (peers-file check, banner) replaces the button: find it again.
-        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        Stopwatch watch = Stopwatch.StartNew();
         bool clicked = false;
         while (!clicked)
         {
