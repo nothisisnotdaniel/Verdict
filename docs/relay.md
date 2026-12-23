@@ -123,7 +123,9 @@ inviter's mailbox.
   this id (`409` `conflict`; the stored card stays as it was). A refused post stores nothing.
   The client is counted as for messages: the HMAC of its address under the in-memory key, never the address.
 - The network is wider than the client: an IPv6 address counts by its /48 prefix, an IPv4 address (also
-  IPv4-mapped IPv6) by its /24. Only invites count by network; messages (`ClientMaxBytes`) and `RequestsPerMinute`
+  IPv4-mapped IPv6) by its /24. A 6to4 address (`2002::/16`) counts by the IPv4 /24 embedded in its bits 16-48
+  (`2002:c633:6407::1` by `198.51.100.0/24`), the same bucket as native IPv4 clients of that /24, so one /24 cannot
+  get 256 networks over 6to4. Only invites count by network; messages (`ClientMaxBytes`) and `RequestsPerMinute`
   keep the client (/64 or address). Each invite row keeps a second HMAC under the same in-memory key, of the
   network prefix, never the prefix itself, so after a restart earlier invites count for no network, as they count
   for no client. An invite stored before this column existed (a `relay.db` of an earlier version) has no network
@@ -151,9 +153,7 @@ inviter's mailbox.
   more /48s or /24s. A party that has them (an IPv6 /32, a botnet, many rented hosts) can still keep `MaxInvites`
   invites stored and hold the relay at `507` `relay full`. That blocks new invites only: messages keep working, and
   peers can still exchange cards by hand. On a public relay, a lower `NetworkMaxInvites` or a higher `MaxInvites`
-  raises the cost. A 6to4 address (`2002::/16`) is counted like any other IPv6 address, and each of its /48s
-  carries one IPv4 address, so a party with one IPv4 /24 that reaches the relay over 6to4 gets 256 networks, not
-  one. That needs a working 6to4 path to the relay, which is rare.
+  raises the cost.
 - What the network cap costs: users who share a /48 or /24 (customers of one ISP block, one VPS host, one office)
   share its 100 stored invites, each kept for 60 minutes at most, so one of them can block the others' invites with
   `429` `network full` until invites are taken or expire. Messages are not affected.
