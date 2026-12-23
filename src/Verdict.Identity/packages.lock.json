@@ -10,6 +10,9 @@
       },
       "verdict.core": {
         "type": "Project"
+      },
+      "verdict.native": {
+        "type": "Project"
       }
     }
   }

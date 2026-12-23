@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Verdict.Core.Identity;
+using Verdict.Native;
 
 namespace Verdict.Identity;
 

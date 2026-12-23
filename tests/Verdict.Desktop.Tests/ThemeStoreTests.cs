@@ -4,6 +4,7 @@ using Verdict.Core.Identity;
 using Verdict.Core.Tests;
 using Verdict.Core.Tests.Identity;
 using Verdict.Identity;
+using Verdict.Native;
 
 namespace Verdict.Desktop.Tests;
 

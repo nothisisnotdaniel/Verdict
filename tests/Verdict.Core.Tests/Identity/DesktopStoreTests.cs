@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Verdict.Core.Identity;
 using Verdict.Core.Relay;
 using Verdict.Identity;
+using Verdict.Native;
 
 namespace Verdict.Core.Tests.Identity;
 

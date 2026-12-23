@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
 using Verdict.Core.Identity;
+using Verdict.Native;
 
 namespace Verdict.Identity;
 

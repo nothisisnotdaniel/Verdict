@@ -3,6 +3,7 @@ using System.Text.Json;
 using Verdict.Core.Identity;
 using Verdict.Core.Messages;
 using Verdict.Core.Relay;
+using Verdict.Native;
 
 namespace Verdict.Identity;
 
