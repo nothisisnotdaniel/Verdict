@@ -99,7 +99,9 @@ public static class DecisionJson
 
     /// <summary>The record in <paramref name="json"/> (UTF-8). Unknown fields are ignored; a document without
     /// <c>round</c> and <c>supersedes</c> (written before rounds existed) reads as round 1, superseding nothing. A
-    /// round below 1 or a bad <c>supersedes</c> is <see cref="BadRecord"/>.</summary>
+    /// round below 1 or a bad <c>supersedes</c> is <see cref="BadRecord"/>, and so is an <c>id</c> or
+    /// <c>supersedes.id</c> that is not a usable request id (<see cref="AdrDocument.IsUsableRequestId"/>: 1 to 100 of
+    /// A-Z, a-z, 0-9, '.', '_', ':' or '-').</summary>
     public static DecisionRecord Read(ReadOnlySpan<byte> json)
     {
         if (json.Length > MaxBytes)
@@ -181,7 +183,7 @@ public static class DecisionJson
         }
 
         return new DecisionRecord(
-            Text(root, "id"),
+            RequestId(root),
             new ParticipantId(Text(root, "asker")),
             Text(root, "question"),
             Text(root, "context"),
@@ -196,6 +198,19 @@ public static class DecisionJson
             ReadContextSource(root),
             ReadRound(root),
             ReadSupersedes(root));
+    }
+
+    /// <summary>The top-level <c>id</c>: a string (else <see cref="BadField"/>) that is a usable request id (else
+    /// <see cref="BadRecord"/>).</summary>
+    private static string RequestId(JsonElement root)
+    {
+        string id = Text(root, "id");
+        if (!AdrDocument.IsUsableRequestId(id))
+        {
+            throw new DecisionJsonException(BadRecord);
+        }
+
+        return id;
     }
 
     private static int ReadRound(JsonElement root)
@@ -223,7 +238,7 @@ public static class DecisionJson
         if (value.ValueKind != JsonValueKind.Object
             || !value.TryGetProperty("id", out JsonElement id)
             || id.ValueKind != JsonValueKind.String
-            || string.IsNullOrWhiteSpace(id.GetString())
+            || !AdrDocument.IsUsableRequestId(id.GetString()!)
             || !value.TryGetProperty("round", out JsonElement round)
             || round.ValueKind != JsonValueKind.Number
             || !round.TryGetInt32(out int number)
