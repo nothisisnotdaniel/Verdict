@@ -244,26 +244,47 @@ public sealed class PeerFileBannerTests : IDisposable
 
     private static void Show(IRenderedComponent<App> cut, string label)
     {
-        // A render between the find and the click (peers-file check, banner) replaces the button: find it again.
+        // Find and click in one step on the renderer's dispatcher, so no render replaces the button in between;
+        // a stale handler still seen (directly or wrapped) finds the button again until the limit.
         Stopwatch watch = Stopwatch.StartNew();
         bool clicked = false;
         while (!clicked)
         {
-            IElement? button = null;
-            cut.WaitForAssertion(
-                () => button = cut.FindAll("nav.nav button").Single(item => item.TextContent.Contains(
-                    label, StringComparison.Ordinal)),
-                Wait.Limit);
             try
             {
-                button!.Click();
+                cut.WaitForAssertion(() => Assert.Single(NavButtons(cut, label)), Wait.Limit);
+                cut.InvokeAsync(() => NavButtons(cut, label).Single().Click()).GetAwaiter().GetResult();
                 clicked = true;
             }
-            catch (Bunit.Rendering.UnknownEventHandlerIdException) when (watch.Elapsed < Wait.Limit)
+            catch (Exception exception) when (IsStaleHandler(exception) && watch.Elapsed < Wait.Limit)
             {
             }
         }
 
         cut.WaitForAssertion(() => Assert.Equal(label, cut.Find("h1.page-title").TextContent), Wait.Limit);
+    }
+
+    private static IEnumerable<IElement> NavButtons(IRenderedComponent<App> cut, string label)
+    {
+        return cut.FindAll("nav.nav button").Where(item => item.TextContent.Contains(
+            label, StringComparison.Ordinal));
+    }
+
+    private static bool IsStaleHandler(Exception? exception)
+    {
+        for (Exception? current = exception; current != null; current = current.InnerException)
+        {
+            if (current is Bunit.Rendering.UnknownEventHandlerIdException)
+            {
+                return true;
+            }
+
+            if (current is AggregateException aggregate && aggregate.InnerExceptions.Any(IsStaleHandler))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
