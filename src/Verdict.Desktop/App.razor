@@ -13,6 +13,7 @@ else
         <Sidebar Current="@(page == NavPage.Request ? back : page)" OnShow="Show" />
         <main class="page main-pane">
             <div class="page-body">
+            <PeerFileBanner />
             @switch (page)
             {
                 case NavPage.Inbox:

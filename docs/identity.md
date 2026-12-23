@@ -316,8 +316,10 @@ three names, and the `<file>.new` earlier versions used. No other file is delete
   `Change` that succeeded read or wrote a `peers.json`, whatever its number of peers. Every write moves a complete
   file into place, so no legitimate writer makes the file vanish; a file that is gone was deleted by accident or
   by another program, and treating it as an empty book would refuse (and so delete from the relay) every waiting
-  message and let the next `Change` write a file with one peer. There are two ways out: put the file back (with
-  the bytes last seen `LoadIfChanged` returns null again, with other valid bytes it returns that book), or restart
+  message and let the next `Change` write a file with one peer. The desktop app shows a banner on every page
+  while its `Receive` stops for this or for an unreadable file (job 819, [desktop.md](desktop.md), "Peer file
+  banner"); it goes by itself after the next poll once the file can be read. There are two ways out: put the
+  file back (with the bytes last seen `LoadIfChanged` returns null again, with other valid bytes it returns that book), or restart
   Verdict, which starts with an empty book as on a first start (`Load` on a folder without `peers.json`; the mail
   waiting then is refused as from unknown senders). A store that has seen no file is unchanged: `LoadIfChanged`
   returns null while there is none and `Change` creates it, and `Save(book)` writes the file also when it is gone.

@@ -1,0 +1,17 @@
+@* The warning at the top of every page while peers.json cannot be read or is gone, so Receive takes no mail
+   (docs/desktop.md, "Peer file banner"). A fixed, translated text only: no path, no exception text, no peer text. *@
+@inherits LiveComponent
+
+@if (unreadable)
+{
+    <p class="notice peer-file-banner" role="alert">@Texts.Get("PeerFileUnreadable")</p>
+}
+
+@code {
+    private bool unreadable;
+
+    protected override void Refresh()
+    {
+        unreadable = App.PeerFileUnreadable;
+    }
+}
