@@ -298,7 +298,7 @@ public sealed partial class ThemeTokensTests
             ["--pro-bg"] = "Pro background",
             ["--con-fg"] = "Con",
             ["--con-bg"] = "Con background",
-            ["--accent-primary-hover"] = "--accent-primary-hover",
+            ["--accent-primary-hover"] = "Accent hover",
         };
         foreach (string key in new[] { "open", "waiting", "decided", "undecided", "escalated", "reminder" })
         {
@@ -319,8 +319,15 @@ public sealed partial class ThemeTokensTests
             Assert.NotEqual(token, label);
             Assert.DoesNotContain("--", label, StringComparison.Ordinal);
             Assert.Equal(before[token], ThemeTokens.Label(token));
-            Assert.Equal(before[token], ThemeTokens.Label(token, Texts.English));
+            string english = ThemeTokens.Label(token, Texts.English);
+            Assert.Equal(before[token], english);
+            Assert.False(string.IsNullOrWhiteSpace(english), token + ": blank English");
+            Assert.NotEqual(token, english);
+            Assert.DoesNotContain("--", english, StringComparison.Ordinal);
         });
+        Assert.Equal("Accent hover", ThemeTokens.Label("--accent-primary-hover", Texts.English));
+        Assert.Equal("Accent hover", ThemeTokens.Label("--accent-primary-hover"));
+        Assert.Equal("Akzentfarbe (Hover)", ThemeTokens.Label("--accent-primary-hover", german));
         Assert.Equal("Fenster", ThemeTokens.Label("--bg-window", german));
         Assert.Equal("Statustext „Offen“", ThemeTokens.Label("--status-open-fg", german));
         Assert.Equal("Status „Offen“", ThemeTokens.Label("--status-open-bg", german));
