@@ -163,18 +163,24 @@ What the code gives and does not give:
   new sender is added Unverified, and a sender already in the book keeps the flag it has. The names are compared
   by a key made for this decision only (`NameKey`): `SafeText.OneLine`; then without every invisible code point,
   which is the Unicode category Format (Cf: the soft hyphen, the zero-width joiners, U+061C, U+180E, U+2061 to
-  U+2064 and more), U+034F, U+17B4, U+17B5, the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0), the variation
-  selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) and the tag characters (U+E0000 to U+E007F); every Unicode
-  noncharacter (U+FDD0 to U+FDEF, U+FFFE, U+FFFF and the last two code points of each further plane) as U+FFFD,
-  because the runtime refuses to normalise U+FFFE; then normalised
-  to NFKC, so a composed and a decomposed letter ("ë" as one code point or as "e" with a combining mark) and a
-  letter and its compatibility forms (a fullwidth "Ｂ") are one; then every Unicode white space as one space,
-  runs collapsed, trimmed. NFKC and not NFC because the key only decides whether a sender is marked Verified
-  without a compare, so folding more is the safe side; the key is never stored or shown. A name that still
-  cannot be normalised has no key, and the reply is then not marked Verified: taking a reply never throws on a
-  name. Not covered: letters of
-  another script that look the same (homoglyphs, a Cyrillic "о" for a Latin "o"). A sender with such a name is
-  still marked Verified, so these stay with the fingerprint compare, as for a pasted card. With the exact name
+  U+2064 and more), U+034F, U+17B4, U+17B5, the Mongolian free variation selectors (U+180B to U+180F), the
+  Hangul fillers (U+115F, U+1160, U+3164, U+FFA0), the Braille pattern blank (U+2800), the variation selectors
+  (U+FE00 to U+FE0F, U+E0100 to U+E01EF), the reserved default-ignorables U+2065 and U+FFF0 to U+FFF8, and the
+  whole range U+E0000 to U+E0FFF (the tag characters U+E0000 to U+E007F and the reserved default-ignorables
+  U+E0080 to U+E00FF and U+E01F0 to U+E0FFF among them); every Unicode noncharacter (U+FDD0 to U+FDEF, U+FFFE,
+  U+FFFF and the last two code points of each further plane) as U+FFFD, because the runtime refuses to
+  normalise U+FFFE; then normalised to NFKC, so a composed and a decomposed letter ("ë" as one code point or as
+  "e" with a combining mark) and a letter and its compatibility forms (a fullwidth "Ｂ") are one; then every
+  Unicode white space as one space, runs collapsed, trimmed. NFKC and not NFC because the key only decides
+  whether a sender is marked Verified without a compare, so folding more is the safe side; the key is never
+  stored or shown. A name that still cannot be normalised has no key, and the reply is then not marked
+  Verified: taking a reply never throws on a name (a test seam, `VerdictAppOptions.NameNormalizer`, which the
+  app never sets, makes the normaliser throw to check this). This check catches only names that differ in
+  these ways; any other difference gives another key, even where the pages show the two names alike. One known
+  gap is letters of another script that look the same (homoglyphs, a Cyrillic "о" for a Latin "o"); another is
+  a blank-looking code point in place of a space (U+2800 is dropped, so "Bob", U+2800, "Doe" reads as
+  "BobDoe", not as "Bob Doe"). A sender with such a name is still marked Verified, so these stay with the
+  fingerprint compare, as for a pasted card. With the exact name
   of a known peer, `PeerBook.Add` also clears that peer's Verified flag, as a pasted card of that name does:
   whoever holds a code can so make the inviter compare one fingerprint again, and nothing more.
   The Peers page says so in a fixed line under the note

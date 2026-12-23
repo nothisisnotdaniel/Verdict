@@ -375,6 +375,22 @@ public sealed class InviteReplyTests : IDisposable
     [InlineData("Bo\u2063b Doe", "Bob Doe", false)]
     [InlineData("Zoe\u0308 Doe", "Zo\u00EB Doe", false)]
     [InlineData("Alice\uFE0F Doe", "Alice Doe", true)]
+    // Job 825: the Mongolian free variation selectors, U+2800 and the reserved default-ignorables (U+E0001 is Cf
+    // already, a control row).
+    [InlineData("Bo\u180Bb Doe", "Bob Doe", false)]
+    [InlineData("Bo\u180Cb Doe", "Bob Doe", false)]
+    [InlineData("Bo\u180Db Doe", "Bob Doe", false)]
+    [InlineData("Bo\u180Fb Doe", "Bob Doe", false)]
+    [InlineData("Bo\u2800b Doe", "Bob Doe", false)]
+    [InlineData("Bo\u2065b Doe", "Bob Doe", false)]
+    [InlineData("Bo\uFFF0b Doe", "Bob Doe", false)]
+    [InlineData("Bo\uFFF8b Doe", "Bob Doe", false)]
+    [InlineData("Bo\U000E0001b Doe", "Bob Doe", false)]
+    [InlineData("Bo\U000E0080b Doe", "Bob Doe", false)]
+    [InlineData("Bo\U000E00FFb Doe", "Bob Doe", false)]
+    [InlineData("Bo\U000E01F0b Doe", "Bob Doe", false)]
+    [InlineData("Bo\U000E0FFFb Doe", "Bob Doe", false)]
+    [InlineData("Alice\u2800 Doe", "Alice Doe", true)]
     public async Task Reply_FromAKnownPeerWhoseNameReadsAsAnother_StaysUnverified(string name, string taken, bool own)
     {
         VerdictApp alice = net.Open("Alice", 1);
@@ -406,6 +422,67 @@ public sealed class InviteReplyTests : IDisposable
             Waits.Until(() => reopened.Peers.Count == 2, "Peers has two entries");
             Assert.False(reopened.Peers[1].Verified);
         }
+    }
+
+    // Job 825 AC-4: the name normaliser throws for the sender's name, the own name or a third peer's name: that
+    // name has no key, so the reply from a new sender whose name reads as no other is still taken, but the sender
+    // is added Unverified, the line says so, the invite is used and nothing is refused or thrown.
+    [Theory]
+    [InlineData("Bob")]
+    [InlineData("Alice")]
+    [InlineData("Carol")]
+    public async Task Reply_WhenANameHasNoKey_StaysUnverified(string throwsFor)
+    {
+        VerdictApp alice = net.Open("Alice", 1, nameNormalizer: input => ThrowFor(input, throwsFor));
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        Waits.Until(() => alice.Peers.Count == 2, "Peers has two entries");
+        Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
+        Assert.False(alice.Peers[1].Verified);
+        Assert.Equal("Bob", alice.InviteAcceptedBy);
+        Assert.Equal(VerdictApp.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
+        Assert.Null(alice.Invite);
+        Assert.Equal(0, alice.RefusedCount);
+    }
+
+    // Job 825 AC-4, the control: the same setup with the default normaliser marks the sender Verified.
+    [Fact]
+    public async Task Reply_WithTheDefaultNormalizer_MarksTheSenderVerified()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        Waits.Until(() => alice.Peers.Count == 2, "Peers has two entries");
+        Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
+        Assert.True(alice.Peers[1].Verified);
+        Assert.Equal("Bob", alice.InviteAcceptedBy);
+        Assert.Null(alice.InviteAcceptedWarning);
+        Assert.Null(alice.Invite);
+        Assert.Equal(0, alice.RefusedCount);
+    }
+
+    /// <summary>A name normaliser that throws <see cref="ArgumentException"/>, as <see cref="string.Normalize()"/>
+    /// can, for every input that contains <paramref name="name"/>, and otherwise normalises to NFKC.</summary>
+    private static string ThrowFor(string input, string name)
+    {
+        if (input.Contains(name, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The name cannot be normalised.", nameof(input));
+        }
+
+        return input.Normalize(NormalizationForm.FormKC);
     }
 
     // AC-14 (round 3): a known peer the user verified by hand keeps its flag, and no line claims otherwise.

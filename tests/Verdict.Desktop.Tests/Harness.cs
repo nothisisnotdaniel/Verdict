@@ -133,7 +133,8 @@ internal sealed class Network : IDisposable
     }
 
     /// <summary>A new instance on the data folder <paramref name="name"/> (created on first use), named
-    /// <paramref name="name"/> with the relay URL set.</summary>
+    /// <paramref name="name"/> with the relay URL set; <paramref name="nameNormalizer"/> is the app's
+    /// <see cref="VerdictAppOptions.NameNormalizer"/> (job 825).</summary>
     public VerdictApp Open(
         string name,
         byte seed,
@@ -141,9 +142,10 @@ internal sealed class Network : IDisposable
         TimeProvider? time = null,
         RelaySwitch? relaySwitch = null,
         InboundCaps? caps = null,
-        PeerStore? peerStore = null)
+        PeerStore? peerStore = null,
+        Func<string, string>? nameNormalizer = null)
     {
-        VerdictApp app = Create(name, seed, random, time, relaySwitch, caps, peerStore);
+        VerdictApp app = Create(name, seed, random, time, relaySwitch, caps, peerStore, nameNormalizer);
         Assert.Null(app.SaveSettings(name, RelayUrl.AbsoluteUri));
         return app;
     }
@@ -154,11 +156,11 @@ internal sealed class Network : IDisposable
     public VerdictApp OpenUnnamed(string name, byte seed, RelaySwitch? relaySwitch = null)
     {
         // The first instance creates the data folder and the keys, as a first start does.
-        VerdictApp first = Create(name, seed, null, null, relaySwitch, null, null);
+        VerdictApp first = Create(name, seed, null, null, relaySwitch, null, null, null);
         apps.Remove(first);
         first.Dispose();
         new SettingsStore(FolderOf(name)).Save(new VerdictSettings("", RelayUrl.AbsoluteUri));
-        return Create(name, seed, null, null, relaySwitch, null, null);
+        return Create(name, seed, null, null, relaySwitch, null, null, null);
     }
 
     private VerdictApp Create(
@@ -168,7 +170,8 @@ internal sealed class Network : IDisposable
         TimeProvider? time,
         RelaySwitch? relaySwitch,
         InboundCaps? caps,
-        PeerStore? peerStore)
+        PeerStore? peerStore,
+        Func<string, string>? nameNormalizer)
     {
         HttpClient http = relaySwitch is null ? relay.CreateClient() : relay.CreateDefaultClient(relaySwitch);
         clients.Add(http);
@@ -202,6 +205,7 @@ internal sealed class Network : IDisposable
             SystemCulture = TestCulture.English,
             InboundBytesPerAsker = caps?.BytesPerAsker ?? defaults.InboundBytesPerAsker,
             PeerStore = peerStore,
+            NameNormalizer = nameNormalizer,
         });
         apps.Add(app);
         return app;
