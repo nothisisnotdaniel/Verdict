@@ -34,6 +34,26 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.Single(context.JSInterop.Invocations, call => call.Identifier == "verdictCopy");
     }
 
+    [Theory]
+    [InlineData("en", "Add a peer", "Paste a peer card or an invite code.")]
+    [InlineData("de", "Kontakt hinzufügen", "Füge eine Kontaktkarte oder einen Einladungscode ein.")]
+    public void Peers_AddPeerHint_FollowsHeadingAndIsDescribedBy(string language, string heading, string hint)
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        Assert.Null(alice.SetLanguage(language));
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+
+        IElement h2 = cut.Find("section.add-peer h2");
+        IElement hintElement = cut.Find("#add-peer-hint");
+        Assert.Equal(heading, h2.TextContent);
+        Assert.Equal("add-peer-hint", h2.NextElementSibling?.Id);
+        Assert.Equal(hint, hintElement.TextContent);
+        Assert.Contains("hint", hintElement.ClassList);
+        Assert.Contains("helper-note", hintElement.ClassList);
+        Assert.Null(hintElement.GetAttribute("style"));
+        Assert.Equal("add-peer-hint", cut.Find("#add-peer-card").GetAttribute("aria-describedby"));
+    }
+
     [Fact]
     public void Peers_PasteCard_AddsPeerAndSaves()
     {
