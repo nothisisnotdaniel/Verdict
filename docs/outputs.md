@@ -3,7 +3,8 @@
 Every decided request is published on each configured output channel. Code: `src/Verdict.Core/Outputs/` (the
 interface, the queue, the ADR text, the decision JSON, the Context `!d` text, the webhook signature and the config
 parser; no file or process access) and `src/Verdict.Outputs/` (the ADR-in-git, Context drop and webhook channels, the
-config file and the JSON queue store). The desktop service wires them up with #5.
+config file and the JSON queue store; it references Core and Verdict.Native, see [native.md](native.md)). The
+desktop service wires them up with #5.
 
 ## Pipeline
 
@@ -369,7 +370,10 @@ repository.
 
 Special files (job 727): only regular files in the ADR folder are ever read. Every open of an entry there goes
 through `RegularFile.OpenRead(path, noFollow: true)` (`O_NONBLOCK | O_NOFOLLOW` open, then `fstat` on that handle),
-so a FIFO, a Unix domain socket or a character or block device never blocks a publish and is never read. The search
+so a FIFO, a Unix domain socket or a character or block device never blocks a publish and is never read. The open
+flags, the `fstat` call and the kernel32 imports are in Verdict.Native ([native.md](native.md)); a mode that changes
+between `fstat` and .NET's read of it is checked again, at most 3 times in all, and a steady mismatch is refused as
+"stat layout mismatch" (job 848). The search
 (step 4) skips such an entry, even one named like an ADR; numbering still counts it by its name (a FIFO named
 `0002-pipe.md` makes the next ADR `0003-…`, so a new file never collides with it); it is never committed (the commit
 names only the new ADR and the superseded one). A rerun before the commit (step 5) finds its own ADR past a special

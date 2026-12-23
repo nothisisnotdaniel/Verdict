@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 using Verdict.Identity;
+using Verdict.Native;
 using Verdict.Tests.Shared;
 
 namespace Verdict.Core.Tests.Identity;

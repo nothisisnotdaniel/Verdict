@@ -8,6 +8,7 @@ using Verdict.Core.Relay;
 using Verdict.Core.Tests.Identity;
 using Verdict.Core.Tests.Relay;
 using Verdict.Identity;
+using Verdict.Native;
 using Verdict.Tests.Shared;
 
 namespace Verdict.Desktop.Tests;

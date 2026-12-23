@@ -1,4 +1,5 @@
 using Verdict.Core.Identity;
+using Verdict.Native;
 
 namespace Verdict.Identity;
 

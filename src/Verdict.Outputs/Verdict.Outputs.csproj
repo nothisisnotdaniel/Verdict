@@ -1,15 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- The output channels that touch files and processes (Verdict.Core may not): the ADR-in-git channel, the
-       config file and the JSON queue store. References Core only; no packages. -->
+       config file and the JSON queue store. References Core and Native only; no packages. -->
   <PropertyGroup>
     <RootNamespace>Verdict.Outputs</RootNamespace>
-    <!-- RegularFile.cs: LibraryImport passes the fstat buffer as a pointer. -->
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Verdict.Core\Verdict.Core.csproj" />
+    <!-- RegularFile.cs: the C library and kernel32 calls (docs/native.md). -->
+    <ProjectReference Include="..\Verdict.Native\Verdict.Native.csproj" />
   </ItemGroup>
 
   <ItemGroup>

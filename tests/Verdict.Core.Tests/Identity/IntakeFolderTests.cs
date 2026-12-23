@@ -1,5 +1,6 @@
 using Verdict.Core.Intake;
 using Verdict.Identity;
+using Verdict.Native;
 
 namespace Verdict.Core.Tests.Identity;
 

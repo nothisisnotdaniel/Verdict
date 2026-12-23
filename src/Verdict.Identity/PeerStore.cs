@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Verdict.Core.Identity;
+using Verdict.Native;
 
 namespace Verdict.Identity;
 

@@ -59,8 +59,9 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
   | the open fails for another reason (no access, a socket) | A key file could not be opened. |
   | the handle cannot be described, or the platform is not supported (below) | A key file could not be checked. |
 
-- `NativeFile` is the one place that calls the operating system directly, because .NET has neither a
-  link-refusing, non-blocking open nor a file owner's uid:
+- `NativeFile` is the one place in Identity that calls the operating system, because .NET has neither a
+  link-refusing, non-blocking open nor a file owner's uid; the imports, flags and `struct stat` layouts it uses are in
+  Verdict.Native ([native.md](native.md)), shared with Outputs' `RegularFile`:
   - macOS and Linux: `open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)` from the C library
     (`libc.so.6` on glibc). A link at the last part fails with `ELOOP` (the link message); a FIFO opens at once
     without a writer and `fstat` names it. `fstat` gives the kind, owner and size; its `struct stat` offsets are
@@ -68,8 +69,9 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
     mismatch is "could not be checked"). The two reads happen at two moments, so a mismatch counts only when the
     mode did not change during the check: on a mismatch `Describe` calls `fstat` again, and when that mode differs
     from the first one (another store or program narrowed the data folder to `0700` in between) it makes the
-    whole check again, at most 3 times in all (`NativeFile.DescribeTries`). A mismatch with an unchanged `fstat`
-    mode, or one left after the last try, is refused as before. `geteuid` gives the expected owner.
+    whole check again, at most 3 times in all (`NativeFile.DescribeTries`, the shared `UnixFile.StatTries`). A
+    mismatch with an unchanged `fstat` mode, or one left after the last try, is refused as before. `geteuid` gives
+    the expected owner.
   - Supported platforms: macOS (arm64 and x64), Linux x64 and Linux arm64 (glibc or musl), and Windows. On any
     other (Linux arm32, FreeBSD, any layout `NativeFile` does not know) it throws `PlatformNotSupportedException`
     before any native call, and `OwnerOnlyFile` maps that to the fixed `IdentityException` "… could not be
@@ -373,9 +375,10 @@ Context does with `Context.snk`:
   assembly, so the name is an identity, not a protection.
 - `VerdictPublicKey` in `Directory.Build.props` is the hex text of that file. Every `InternalsVisibleTo` names its
   friend with `Key="$(VerdictPublicKey)"`; a friend without the key no longer compiles.
-- `Verdict.Core`, `Verdict.Identity` and `Verdict.Outputs` build without `CS8002` (BouncyCastle is strong-named).
+- `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs` and `Verdict.Native` build without `CS8002` (BouncyCastle
+  is strong-named).
   Only `Verdict.Desktop` turns the warning off, for `Photino.Blazor` and `Photino.NET`, which have no strong name.
-- `StrongNameTests` check the token of the three libraries, the file's size and kind, and the friends' keys.
+- `StrongNameTests` check the token of the four libraries, the file's size and kind, and the friends' keys.
 
 ## Envelope (one message, one recipient)
 
