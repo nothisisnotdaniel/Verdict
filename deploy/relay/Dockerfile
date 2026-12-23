@@ -9,9 +9,13 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /app .
 # Inside the container the relay listens on all interfaces; compose.yaml publishes it on the host's loopback only.
-ENV ASPNETCORE_URLS=http://0.0.0.0:5480 \
+# The unprefixed Urls variable wins over appsettings.json's loopback Urls; the ASPNETCORE_ prefixed host variable
+# loses to it.
+ENV Urls=http://0.0.0.0:5480 \
     Relay__DataFolder=/data \
     Relay__BackupFolder=/data/backups
+# As root: the data folder belongs to the app user, so a fresh volume (which copies this folder) is writable.
+RUN mkdir -p /data && chown $APP_UID:$APP_UID /data
 VOLUME ["/data"]
 EXPOSE 5480
 USER $APP_UID

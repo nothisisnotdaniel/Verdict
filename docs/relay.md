@@ -252,6 +252,10 @@ inviter's mailbox.
 - **Windows**: `deploy/relay/install-windows-service.ps1` (`sc.exe create`, through `UseWindowsService()`).
 - **Docker**: `deploy/relay/Dockerfile` and `compose.yaml` (data volume, `restart: unless-stopped`, health check
   with `verdict-relay --health-check`). Docker is not installed on the build machine, so these files are untested.
+  The image sets the unprefixed `Urls=http://0.0.0.0:5480` (it wins over `appsettings.json`'s loopback `Urls`, which
+  `ASPNETCORE_URLS` did not) and creates `/data` owned by `$APP_UID` before `VOLUME` and `USER`, so the relay is
+  reachable from outside its container and can write its data folder. For a company server behind HTTPS on 443,
+  use `deploy/relay/work/` (setup 4, [relay-work.md](relay-work.md)).
 
 ## Setups
 
@@ -268,6 +272,9 @@ inviter's mailbox.
 3. **LAN only.** For one site: set `Urls` to `http://<lan address>:5480`; no TLS (the blobs are sealed, the
    signatures stop replays), `TrustForwardedFor` off.
    Without TLS, anyone on the LAN can still see the metadata: mailbox keys, sizes and polling times.
+4. **Work (Docker + company HTTPS).** For a company server: `deploy/relay/work/` runs the relay and Caddy with the
+   company's certificate on 443 in one network namespace (`TrustForwardedFor` on, updates off), reachable on the
+   internal network or VPN only. Untested until someone runs it; see [relay-work.md](relay-work.md).
 
 Keeping the host awake: the relay host must not sleep. On a Mac: `sudo pmset -a sleep 0 disksleep 0` (or
 "Prevent automatic sleeping" in Energy settings) and "Start up automatically after a power failure"; on Linux mask
