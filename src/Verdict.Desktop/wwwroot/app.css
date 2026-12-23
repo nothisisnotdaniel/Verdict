@@ -2151,6 +2151,29 @@ h2.decided-banner-title {
   font-size: var(--text-xs);
 }
 
+/* The author and the quote on one line: the li collapses the markup's line break after "<author>:" (more specific
+   than .wrap-text), and the quote keeps the line breaks of the reason itself. */
+li.decided-reason {
+  white-space: normal;
+}
+
+q.reason-text {
+  white-space: pre-line;
+}
+
+/* In a narrow window the Reopen row (which never wraps or shrinks) goes under the decision text, at the left, with
+   any refusal under it, so the left column keeps the banner's width. */
+@media (max-width: 760px) {
+  .decided-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .reopen-section {
+    align-items: flex-start;
+  }
+}
+
 .from-context {
   margin-bottom: var(--space-3);
 }
