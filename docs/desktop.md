@@ -361,7 +361,8 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   "This peer is not verified, because its name reads like your own or like a peer you know. Compare fingerprints
   before you trust it.", or, when a peer verified under the exact same name lost its flag by it, "This peer is not
   verified, and a peer you had verified under the same name is no longer verified either. Compare both
-  fingerprints before you trust them.". "Add a peer": one box to paste a peer's card or an invite code (the
+  fingerprints before you trust them.". "Add a peer": under the heading a muted hint line (`p#add-peer-hint.hint.helper-note`, "Paste a peer card or an
+  invite code.") that the box points to with `aria-describedby`; one box to paste a peer's card or an invite code (the
   placeholder names both). Text that
   starts with `verdict-invite-` after trimming goes to `AcceptInviteAsync` (an old v1 code and an unknown version
   so get "The invite code is not valid."), anything else to `AddPeerAsync`; while
@@ -552,7 +553,7 @@ What the app's screens show differently from the mockup's (behaviour and texts s
 - Peers: "Copy" instead of "Copy my card", the card text is shown at once, the list is headed "Your peers", and a
   verified peer has the "Remove verification" button instead of a menu. "Your card" also has the "Create invite
   code" button and, after a click, the invite code field with its Copy button and the "Valid until" note; the
-  "Add a peer" placeholder names the invite code too (job 743; the mockup has no invite code). They use the
+  "Add a peer" placeholder names the invite code too and the hint under the heading says the same (jobs 743, 816; the mockup has no invite code). They use the
   mockup's classes (`btn`, `textarea`, `textarea-mono`, `form-label`, `peer-action-row`, `helper-note`,
   `own-card-box`), with no new CSS rule.
 - Settings: Appearance and Language follow below Updates.
