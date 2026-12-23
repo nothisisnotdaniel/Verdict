@@ -516,8 +516,15 @@ restart; a value other than `system`, `en` or `de` is refused with `VerdictApp.L
   refusals, and the texts `VerdictApp` returns for an action or an inbound message. Literals in comments, in a `+`
   concatenation, in a comparison and in the arguments of another exception type do not count; any other exclusion is
   one entry with its reason in the test's `NotFixed` list (empty today). `Fixed.resx` may have no other name.
-- **Not translated**: texts built by concatenation with a file name in Identity (`<file> is a link.`,
-  `... is not valid.`), Core's `Outputs/` texts, `update.log` and other logs. The contrast warnings of a custom theme
+- **File messages of Identity** (job 827): `<file name> <ending>.` (`The theme file is a link.`) is built by
+  concatenation, so it is not in `Fixed.resx`. `Texts.Fixed` splits a German text into one of the file names in
+  `Texts.IdentityFileNames` and one of the endings in `Texts.IdentityEndings` and formats the ending key
+  (`IdentityEnding...`, text with `{0}`) with the file-name key (`IdentityFile...`) from `Strings.resx` and
+  `Strings.de.resx`; a whole sentence in `Fixed.resx` wins, and any other text (a peer's `Anna is a link.`, an
+  unknown file name) stays as it is. To add a file name or an ending, add its key to both resx files and its line to
+  the matching dictionary in `Texts`; `IdentityMessagesTests` reads Identity's sources and fails when a name or an
+  ending has no key.
+- **Not translated**: Core's `Outputs/` texts, `update.log` and other logs. The contrast warnings of a custom theme
   are translated ([themes.md](themes.md), "Contrast").
 
 ## Peer text
