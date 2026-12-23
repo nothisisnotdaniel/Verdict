@@ -375,6 +375,22 @@ public sealed class InviteReplyTests : IDisposable
     [InlineData("Bo\u2063b Doe", "Bob Doe", false)]
     [InlineData("Zoe\u0308 Doe", "Zo\u00EB Doe", false)]
     [InlineData("Alice\uFE0F Doe", "Alice Doe", true)]
+    // Job 825: the Mongolian free variation selectors, U+2800 and the reserved default-ignorables (U+E0001 is Cf
+    // already, a control row).
+    [InlineData("Bo\u180Bb Doe", "Bob Doe", false)]
+    [InlineData("Bo\u180Cb Doe", "Bob Doe", false)]
+    [InlineData("Bo\u180Db Doe", "Bob Doe", false)]
+    [InlineData("Bo\u180Fb Doe", "Bob Doe", false)]
+    [InlineData("Bo\u2800b Doe", "Bob Doe", false)]
+    [InlineData("Bo\u2065b Doe", "Bob Doe", false)]
+    [InlineData("Bo\uFFF0b Doe", "Bob Doe", false)]
+    [InlineData("Bo\uFFF8b Doe", "Bob Doe", false)]
+    [InlineData("Bo\U000E0001b Doe", "Bob Doe", false)]
+    [InlineData("Bo\U000E0080b Doe", "Bob Doe", false)]
+    [InlineData("Bo\U000E00FFb Doe", "Bob Doe", false)]
+    [InlineData("Bo\U000E01F0b Doe", "Bob Doe", false)]
+    [InlineData("Bo\U000E0FFFb Doe", "Bob Doe", false)]
+    [InlineData("Alice\u2800 Doe", "Alice Doe", true)]
     public async Task Reply_FromAKnownPeerWhoseNameReadsAsAnother_StaysUnverified(string name, string taken, bool own)
     {
         VerdictApp alice = net.Open("Alice", 1);
@@ -406,6 +422,67 @@ public sealed class InviteReplyTests : IDisposable
             Waits.Until(() => reopened.Peers.Count == 2, "Peers has two entries");
             Assert.False(reopened.Peers[1].Verified);
         }
+    }
+
+    // Job 825 AC-4: the name normaliser throws for the sender's name, the own name or a third peer's name: that
+    // name has no key, so the reply from a new sender whose name reads as no other is still taken, but the sender
+    // is added Unverified, the line says so, the invite is used and nothing is refused or thrown.
+    [Theory]
+    [InlineData("Bob")]
+    [InlineData("Alice")]
+    [InlineData("Carol")]
+    public async Task Reply_WhenANameHasNoKey_StaysUnverified(string throwsFor)
+    {
+        VerdictApp alice = net.Open("Alice", 1, nameNormalizer: input => ThrowFor(input, throwsFor));
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        Waits.Until(() => alice.Peers.Count == 2, "Peers has two entries");
+        Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
+        Assert.False(alice.Peers[1].Verified);
+        Assert.Equal("Bob", alice.InviteAcceptedBy);
+        Assert.Equal(VerdictApp.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
+        Assert.Null(alice.Invite);
+        Assert.Equal(0, alice.RefusedCount);
+    }
+
+    // Job 825 AC-4, the control: the same setup with the default normaliser marks the sender Verified.
+    [Fact]
+    public async Task Reply_WithTheDefaultNormalizer_MarksTheSenderVerified()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        Waits.Until(() => alice.Peers.Count == 2, "Peers has two entries");
+        Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
+        Assert.True(alice.Peers[1].Verified);
+        Assert.Equal("Bob", alice.InviteAcceptedBy);
+        Assert.Null(alice.InviteAcceptedWarning);
+        Assert.Null(alice.Invite);
+        Assert.Equal(0, alice.RefusedCount);
+    }
+
+    /// <summary>A name normaliser that throws <see cref="ArgumentException"/>, as <see cref="string.Normalize()"/>
+    /// can, for every input that contains <paramref name="name"/>, and otherwise normalises to NFKC.</summary>
+    private static string ThrowFor(string input, string name)
+    {
+        if (input.Contains(name, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("The name cannot be normalised.", nameof(input));
+        }
+
+        return input.Normalize(NormalizationForm.FormKC);
     }
 
     // AC-14 (round 3): a known peer the user verified by hand keeps its flag, and no line claims otherwise.
@@ -664,6 +741,135 @@ public sealed class InviteReplyTests : IDisposable
         Assert.True(peer.Verified);
         Assert.Null(alice.Invite);
         Assert.Empty(await net.ClientFor(KeysOf("Alice")).FetchAsync(CancellationToken.None));
+    }
+
+    // Job 824 AC-1, AC-5: once the reply is taken, the used invite's code is cleared.
+    [Fact]
+    public async Task Reply_Taken_ClearsTheUsedCode()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        List<InviteCode> codes = Collect(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        InviteCode code = Assert.Single(codes);
+        Assert.False(code.IsCleared);
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        await Network.PollAsync(bob, alice);
+
+        Assert.Equal(bob.OwnId, Assert.Single(alice.Peers).Id);
+        Assert.True(code.IsCleared);
+    }
+
+    // Job 824 AC-5: an invite dropped at its expiry is cleared when the next invite is made.
+    [Fact]
+    public async Task ExpiredInvite_IsClearedWhenItIsDropped()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        List<InviteCode> codes = Collect(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        net.Clock.Advance(VerdictApp.InviteLifetime - TimeSpan.FromSeconds(1));
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.False(codes[0].IsCleared);
+        net.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Equal(3, codes.Count);
+        Assert.True(codes[0].IsCleared);
+        Assert.False(codes[1].IsCleared);
+        Assert.False(codes[2].IsCleared);
+    }
+
+    // Job 824 AC-5: the 17th invite evicts the oldest, whose code is cleared; the others stay.
+    [Fact]
+    public async Task SeventeenInvites_TheEvictedCodeIsCleared()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        List<InviteCode> codes = Collect(alice);
+        for (int i = 0; i < VerdictApp.MaxOpenInvites + 1; i++)
+        {
+            Assert.Null(await alice.CreateInviteAsync());
+        }
+
+        Assert.Equal(17, codes.Count);
+        Assert.True(codes[0].IsCleared);
+        Assert.All(codes.Skip(1), code => Assert.False(code.IsCleared));
+    }
+
+    // Job 824 AC-5: a refused reply (the proof of another code) leaves the open code uncleared, and its valid reply
+    // is still taken.
+    [Fact]
+    public async Task Reply_Refused_LeavesTheOpenCodeUncleared()
+    {
+        (VerdictApp alice, VerdictApp bob) = await InviterWithAPeerAsync();
+        List<InviteCode> codes = Collect(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        InviteCode code = Assert.Single(codes);
+        InviteCode other = InviteCode.Create(new FixedRandomSource(77), Encoding.UTF8.GetBytes(alice.OwnCard!));
+        await PostReplyAsync(stranger, "Alice", ReplyOf(stranger, "Mallory", other));
+
+        await ExpectDroppedAsync(alice, NoMatch);
+
+        Assert.False(code.IsCleared);
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+        Assert.True(alice.Peers.Single(peer => peer.Id == bob.OwnId).Verified);
+        Assert.True(code.IsCleared);
+    }
+
+    // Job 824 AC-5: CreateInviteAsync returns a refusal (Full, NotOffered, an error status): its code is cleared.
+    [Theory]
+    [InlineData(429, VerdictApp.InviteRelayFull)]
+    [InlineData(404, VerdictApp.InviteNotOffered)]
+    [InlineData(500, VerdictApp.RelayUnreachable)]
+    public async Task Create_Refused_ClearsItsCode(int status, string expected)
+    {
+        using RelaySwitch relay = new() { Answers = (System.Net.HttpStatusCode)status };
+        VerdictApp alice = net.Open("Alice", 1, relaySwitch: relay);
+        List<InviteCode> codes = Collect(alice);
+
+        Assert.Equal(expected, await alice.CreateInviteAsync());
+
+        Assert.True(Assert.Single(codes).IsCleared);
+        Assert.Null(alice.Invite);
+    }
+
+    // Job 824 AC-5: the relay is down.
+    [Fact]
+    public async Task Create_RelayDown_ClearsItsCode()
+    {
+        using RelaySwitch relay = new() { Down = true };
+        VerdictApp alice = net.Open("Alice", 1, relaySwitch: relay);
+        List<InviteCode> codes = Collect(alice);
+
+        Assert.Equal(VerdictApp.RelayUnreachable, await alice.CreateInviteAsync());
+
+        Assert.True(Assert.Single(codes).IsCleared);
+    }
+
+    // Job 824 AC-6: Dispose clears every code that was still open.
+    [Fact]
+    public async Task Dispose_ClearsEveryOpenCode()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        List<InviteCode> codes = Collect(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.All(codes, code => Assert.False(code.IsCleared));
+
+        alice.Dispose();
+
+        Assert.Equal(2, codes.Count);
+        Assert.All(codes, code => Assert.True(code.IsCleared));
+    }
+
+    /// <summary>Every code <paramref name="app"/> makes or parses (job 824's seam), in order.</summary>
+    private static List<InviteCode> Collect(VerdictApp app)
+    {
+        List<InviteCode> codes = [];
+        app.InviteCodeMade = codes.Add;
+        return codes;
     }
 
     /// <summary>Alice with one Unverified peer (Carol), so <c>peers.json</c> exists for the byte compare, and

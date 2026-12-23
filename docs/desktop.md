@@ -86,6 +86,13 @@ Actions return null or a fixed text (never peer text):
   card's UTF-8 bytes. The reply is sent and retried like every other message. When it cannot be queued, the
   inviter stays added and Verified and the action returns "The inviter was added, but your card could not be sent
   back." (the user then sends the card by hand).
+  Invite reply keys (job 824, [identity.md](identity.md) "Invite code", `InviteCode.Clear`): the invitee clears
+  the code it parsed in a `finally` over the whole accept, so every return and exception after `Parse` clears it.
+  The inviter clears an open invite's code once it can take no more replies: when its reply is taken, when it is
+  dropped at its expiry or evicted as the 17th open one, when `CreateInviteAsync` ends without storing it (a
+  refusal, a failed upload, an exception; in a `finally`), and for every open invite on `Dispose` (under the state
+  lock). A refused reply clears nothing, so the invite still takes its one valid reply. `InviteCodeMade` is the
+  test seam that sees each code made or parsed.
 - `MarkPeerVerified(compared)` (job 822): marks Verified the peer of the compared `PeerView` (the card the user
   saw in the compare box) and saves `peers.json`, but only when the card saved there, read under the identity lock,
   still has the compared name (ordinal) and `Fingerprint.Of`. Otherwise it writes nothing and returns
@@ -330,16 +337,23 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   deadline" field is on one row with the Reopen button (`.reopen-row`: the label text, the field, then the button at
   the right; job 761). The label ("New deadline" / "Neue Frist", no hint, no tooltip) is one line in the form-label look (text-sm,
   weight 500, primary text colour; job 808), in `span.reopen-label-text` with `white-space: nowrap`, and the field
-  is 150 px wide, so the row is as tall as its 32 px button and about 320 px wide (estimated from the text sizes,
-  not measured in WKWebView; about 330 px in German). A banner without a reason is as tall as the mockup's (78.6 px); with a reason it is
-  taller, because each reason starts with its author on a line of its own and the quote has less room beside the
-  field. Limits of job 761: with the mockup's reason the banner is still 143 px tall against the mockup's 105 px,
-  as it was before the job, so the mockup's height holds only without a reason. The banner figures of job 761 were measured only in WKWebView (macOS) at
-  the default 1100 px window; Windows (WebView2) and Linux (WebKitGTK) are not measured. The row does not wrap and
-  does not shrink, and only the banner's left column gives way in a narrower window: its text still wraps, but
-  with the mockup's reason the banner is about 198 px tall at a 900 px window and 350 px at 800 px (162 px there
-  before the job), and the left column has no width left below about 720 px (about 760 px in German; about 540 px
-  before the job). There is no narrow-window layout yet.
+  is 150 px wide, so the row is as tall as its 32 px button and 340.47 px wide (361.34 px in German; measured in
+  WKWebView, macOS, 1100 x 760 view, job 829). Each reason reads "<author>: <quote>", and the author and the quote
+  share one line where the width allows (`li.decided-reason` has `white-space: normal`, more specific than
+  `.wrap-text`; `q.reason-text` has `white-space: pre-line`, so a line break inside the reason still shows; job 829).
+  A banner without a reason is as tall as the mockup's (78.58 px, measured in WKWebView, macOS, 1100 x 760 view).
+  With the mockup's reason the banner is 124.27 px
+  tall at the default window (measured in WKWebView, macOS, 1100 x 760 view; the mockup's 105.42 px, 143.11 px
+  before job 829): the quote takes two lines beside the row where the mockup's takes one. Below 760 px window
+  width (`@media (max-width: 760px)`, CSS px of the viewport, about the window width in Photino) the Reopen row
+  stacks under the decision text, at the left (`.decided-banner` becomes a column, `.reopen-section` is
+  `align-items: flex-start`), with any refusal under it; the row itself stays one line. With the mockup's reason
+  the banner is 221.38 px tall at an 800 px window, 331.53 px at 761 px and 172.27 px from 760 px down to 640 px
+  (126.58 px without a reason; measured in WKWebView, macOS, light and dark alike). The row does not wrap or
+  shrink, so below about 647 px window width (about 668 px in German) the stacked row is wider than the banner
+  (measured in WKWebView, macOS: the banner's content box is the window width less 306 px below the 1100 px
+  default); there is no minimum window size.
+  Windows (WebView2) and Linux (WebKitGTK) are not measured.
   A refusal shows under that row (`role="alert"`). Earlier rounds show as "Round N: <option title>, <date>".
   Options are cards:
   title, then one list (`ProConList`) with each pro as "+" and each con as "−" (the marker has `aria-label`
@@ -556,8 +570,15 @@ restart; a value other than `system`, `en` or `de` is refused with `VerdictApp.L
   refusals, and the texts `VerdictApp` returns for an action or an inbound message. Literals in comments, in a `+`
   concatenation, in a comparison and in the arguments of another exception type do not count; any other exclusion is
   one entry with its reason in the test's `NotFixed` list (empty today). `Fixed.resx` may have no other name.
-- **Not translated**: texts built by concatenation with a file name in Identity (`<file> is a link.`,
-  `... is not valid.`), Core's `Outputs/` texts, `update.log` and other logs. The contrast warnings of a custom theme
+- **File messages of Identity** (job 827): `<file name> <ending>.` (`The theme file is a link.`) is built by
+  concatenation, so it is not in `Fixed.resx`. `Texts.Fixed` splits a German text into one of the file names in
+  `Texts.IdentityFileNames` and one of the endings in `Texts.IdentityEndings` and formats the ending key
+  (`IdentityEnding...`, text with `{0}`) with the file-name key (`IdentityFile...`) from `Strings.resx` and
+  `Strings.de.resx`; a whole sentence in `Fixed.resx` wins, and any other text (a peer's `Anna is a link.`, an
+  unknown file name) stays as it is. To add a file name or an ending, add its key to both resx files and its line to
+  the matching dictionary in `Texts`; `IdentityMessagesTests` reads Identity's sources and fails when a name or an
+  ending has no key.
+- **Not translated**: Core's `Outputs/` texts, `update.log` and other logs. The contrast warnings of a custom theme
   are translated ([themes.md](themes.md), "Contrast").
 
 ## Peer text
@@ -614,9 +635,10 @@ What the app's screens show differently from the mockup's (behaviour and texts s
   the asker; the comment box says "Add a comment" and stays inside its card.
 - Request, decided: the asker's view (only the asker sees Reopen and the reasons), so the sidebar shows Alice and
   Sent is current; the "New deadline" field is on one row with the Reopen button, left of it, with its label text
-  on two lines, so a banner without a reason keeps the mockup's height; each reason names its author on a line of
-  its own, so with a reason the banner is taller than the mockup's; a decider's chip says "Answered"; no "Published
-  as ADR" line.
+  on two lines, so a banner without a reason keeps the mockup's height; each reason's author and quote share one
+  line, but the quote has less room beside the row, so with a reason the banner is taller than the mockup's
+  (124.27 px against 105.42 px, measured in WKWebView at 1100 px); below 760 px the row stacks under the decision
+  text; a decider's chip says "Answered"; no "Published as ADR" line.
 - Sent: the card's head also shows the rule and "N of M deciders answered".
 - Propose: the helper note under the preview says "Deciders get this request end-to-end encrypted and can comment
   before recording a verdict." instead of the mockup's "Deciders see encrypted options ...", because deciders see

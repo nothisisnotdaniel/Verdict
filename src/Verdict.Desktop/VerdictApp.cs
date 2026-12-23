@@ -70,6 +70,11 @@ internal sealed class VerdictAppOptions
     /// <summary>The intake folder; null: one on <see cref="Folder"/>. Tests pass one whose test hooks hold a scan
     /// or a delete (job 753).</summary>
     public IntakeFolder? Intake { get; init; }
+
+    /// <summary>A test seam (job 825): the NFKC normalisation of the invite-reply name key; null, the default and
+    /// the only value the app uses, means <see cref="string.Normalize(NormalizationForm)"/> with
+    /// <see cref="NormalizationForm.FormKC"/>. Tests pass one that throws, to reach the no-key branch.</summary>
+    internal Func<string, string>? NameNormalizer { get; init; }
 }
 
 /// <summary>
@@ -167,6 +172,7 @@ internal sealed partial class VerdictApp : IDisposable
     private readonly UpdateStatus updateStatus = new();
     private readonly StartupUpdate? updater;
     private readonly CultureInfo systemCulture;
+    private readonly Func<string, string>? nameNormalizer;
     private VerdictSettings settings;
     private PeerBook book;
     private List<StoredRequest> requests;
@@ -212,6 +218,7 @@ internal sealed partial class VerdictApp : IDisposable
         themeStore = new ThemeStore(options.Folder, ThemeTokens.BaseColours);
         settings = settingsStore.Load();
         systemCulture = options.SystemCulture;
+        nameNormalizer = options.NameNormalizer;
         texts = TextsFor(settings.Language);
         book = peerStore.Load(OwnIdentity(settings.Name));
         requests = requestStore.Load().ToList();
@@ -1456,6 +1463,10 @@ internal sealed partial class VerdictApp : IDisposable
     public void Dispose()
     {
         Stop();
+        lock (gate)
+        {
+            ClearOpenInvites();
+        }
     }
 
     /// <summary>The request <paramref name="draft"/> opens (id <paramref name="id"/>, the Context source of

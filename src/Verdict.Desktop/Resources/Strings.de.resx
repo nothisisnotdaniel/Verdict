@@ -951,4 +951,70 @@
   <data name="ChangeChangeCon" xml:space="preserve">
     <value>Das Contra „{1}“ von „{0}“ in „{2}“ ändern</value>
   </data>
+  <data name="IdentityFilePeer" xml:space="preserve">
+    <value>Die Kontaktdatei</value>
+  </data>
+  <data name="IdentityFileSettings" xml:space="preserve">
+    <value>Die Einstellungsdatei</value>
+  </data>
+  <data name="IdentityFileRequest" xml:space="preserve">
+    <value>Die Anfragedatei</value>
+  </data>
+  <data name="IdentityFileRequestCopy" xml:space="preserve">
+    <value>Die Kopie der Anfragedatei</value>
+  </data>
+  <data name="IdentityFileOutbox" xml:space="preserve">
+    <value>Die Postausgangsdatei</value>
+  </data>
+  <data name="IdentityFileTheme" xml:space="preserve">
+    <value>Die Designdatei</value>
+  </data>
+  <data name="IdentityFileLock" xml:space="preserve">
+    <value>Die Sperrdatei</value>
+  </data>
+  <data name="IdentityFileLog" xml:space="preserve">
+    <value>Die Protokolldatei</value>
+  </data>
+  <data name="IdentityFilePushed" xml:space="preserve">
+    <value>Die gesendete Datei</value>
+  </data>
+  <data name="IdentityFileKey" xml:space="preserve">
+    <value>Eine Schlüsseldatei</value>
+  </data>
+  <data name="IdentityFileFolder" xml:space="preserve">
+    <value>Der Ordner</value>
+  </data>
+  <data name="IdentityEndingLink" xml:space="preserve">
+    <value>{0} ist ein Link.</value>
+  </data>
+  <data name="IdentityEndingInvalid" xml:space="preserve">
+    <value>{0} ist ungültig.</value>
+  </data>
+  <data name="IdentityEndingMissing" xml:space="preserve">
+    <value>{0} fehlt.</value>
+  </data>
+  <data name="IdentityEndingNotRegular" xml:space="preserve">
+    <value>{0} ist keine reguläre Datei.</value>
+  </data>
+  <data name="IdentityEndingNotFolder" xml:space="preserve">
+    <value>{0} ist kein Ordner.</value>
+  </data>
+  <data name="IdentityEndingOtherOwner" xml:space="preserve">
+    <value>{0} gehört einem anderen Benutzer.</value>
+  </data>
+  <data name="IdentityEndingOpenToOthers" xml:space="preserve">
+    <value>{0} gewährt Gruppe oder anderen Zugriff.</value>
+  </data>
+  <data name="IdentityEndingNotOpened" xml:space="preserve">
+    <value>{0} konnte nicht geöffnet werden.</value>
+  </data>
+  <data name="IdentityEndingNotChecked" xml:space="preserve">
+    <value>{0} konnte nicht geprüft werden.</value>
+  </data>
+  <data name="IdentityEndingTooLarge" xml:space="preserve">
+    <value>{0} ist zu groß.</value>
+  </data>
+  <data name="IdentityEndingNot32" xml:space="preserve">
+    <value>{0} hat nicht 32 Bytes.</value>
+  </data>
 </root>

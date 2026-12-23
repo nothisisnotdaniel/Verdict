@@ -19,6 +19,42 @@ internal sealed class Texts
     private static readonly ResourceManager FixedManager =
         new("Verdict.Desktop.Resources.Fixed", typeof(Texts).Assembly);
 
+    /// <summary>The English file names Identity puts at the start of its messages, each with its
+    /// <c>Strings.resx</c> key (docs/desktop.md, "Language").</summary>
+    internal static readonly IReadOnlyDictionary<string, string> IdentityFileNames =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["The peer file"] = "IdentityFilePeer",
+            ["The settings file"] = "IdentityFileSettings",
+            ["The request file"] = "IdentityFileRequest",
+            ["The request file copy"] = "IdentityFileRequestCopy",
+            ["The outbox file"] = "IdentityFileOutbox",
+            ["The theme file"] = "IdentityFileTheme",
+            ["The lock file"] = "IdentityFileLock",
+            ["The log file"] = "IdentityFileLog",
+            ["The pushed file"] = "IdentityFilePushed",
+            ["A key file"] = "IdentityFileKey",
+            ["The folder"] = "IdentityFileFolder",
+        };
+
+    /// <summary>The English endings Identity adds to a file name, each with its <c>Strings.resx</c> key (the text
+    /// has <c>{0}</c> for the file name).</summary>
+    internal static readonly IReadOnlyDictionary<string, string> IdentityEndings =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["is a link"] = "IdentityEndingLink",
+            ["is not valid"] = "IdentityEndingInvalid",
+            ["is missing"] = "IdentityEndingMissing",
+            ["is not a regular file"] = "IdentityEndingNotRegular",
+            ["is not a folder"] = "IdentityEndingNotFolder",
+            ["is owned by another user"] = "IdentityEndingOtherOwner",
+            ["grants access to group or others"] = "IdentityEndingOpenToOthers",
+            ["could not be opened"] = "IdentityEndingNotOpened",
+            ["could not be checked"] = "IdentityEndingNotChecked",
+            ["is too large"] = "IdentityEndingTooLarge",
+            ["does not have 32 bytes"] = "IdentityEndingNot32",
+        };
+
     private readonly CultureInfo culture;
 
     /// <summary>Texts in <paramref name="culture"/>: German for any <c>de</c> culture, English for every other one;
@@ -72,7 +108,34 @@ internal sealed class Texts
             return text;
         }
 
-        return FixedManager.GetString(text, culture) ?? text;
+        return FixedManager.GetString(text, culture) ?? IdentityMessage(text) ?? text;
+    }
+
+    // "<known file name> <known ending>." (Identity's messages built by concatenation) in German; null for any
+    // other text, so a peer's text never matches.
+    private string? IdentityMessage(string text)
+    {
+        if (!text.EndsWith('.'))
+        {
+            return null;
+        }
+
+        string body = text[..^1];
+        foreach ((string name, string nameKey) in IdentityFileNames)
+        {
+            if (!body.StartsWith(name + " ", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string ending = body[(name.Length + 1)..];
+            if (IdentityEndings.TryGetValue(ending, out string? endingKey))
+            {
+                return Format(endingKey, Get(nameKey));
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The local time of <paramref name="time"/>'s zone in this culture's short date and short time

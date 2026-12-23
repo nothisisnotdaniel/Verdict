@@ -522,6 +522,125 @@ public sealed class InviteTests : IDisposable
         Assert.Equal(0, Volatile.Read(ref changes));
     }
 
+    // Job 824 AC-1, AC-4: the code the invitee parsed is cleared once the accept returns, on success too.
+    [Fact]
+    public async Task Accept_Succeeds_TheParsedCodeIsCleared()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(await alice.CreateInviteAsync());
+        List<InviteCode> parsed = Collect(bob);
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        InviteCode code = Assert.Single(parsed);
+        Assert.Equal(InviteCode.Parse(alice.Invite!.Code).Id, code.Id);
+        Assert.True(code.IsCleared);
+    }
+
+    // Job 824 AC-4: a used code (404 on the take) is cleared too.
+    [Fact]
+    public async Task Accept_NotFound_TheParsedCodeIsCleared()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(await alice.CreateInviteAsync());
+        string code = alice.Invite!.Code;
+        Assert.Null(await bob.AcceptInviteAsync(code));
+        List<InviteCode> parsed = Collect(carol);
+
+        Assert.Equal(VerdictApp.InviteNotFound, await carol.AcceptInviteAsync(code));
+
+        Assert.True(Assert.Single(parsed).IsCleared);
+    }
+
+    // Job 824 AC-4: a swapped card that fails Matches.
+    [Fact]
+    public async Task Accept_Mismatch_TheParsedCodeIsCleared()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        InviteCode code = CodeFor(Encoding.UTF8.GetBytes(alice.OwnCard!));
+        await PlantAsync(code.Id, Encoding.UTF8.GetBytes(carol.OwnCard!));
+        List<InviteCode> parsed = Collect(bob);
+
+        Assert.Equal(VerdictApp.InviteMismatch, await bob.AcceptInviteAsync(code.Text));
+
+        Assert.True(Assert.Single(parsed).IsCleared);
+    }
+
+    // Job 824 AC-4: the relay stopped.
+    [Fact]
+    public async Task Accept_RelayUnreachable_TheParsedCodeIsCleared()
+    {
+        using RelaySwitch relay = new();
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2, relaySwitch: relay);
+        Assert.Null(await alice.CreateInviteAsync());
+        relay.Down = true;
+        List<InviteCode> parsed = Collect(bob);
+
+        Assert.Equal(VerdictApp.RelayUnreachable, await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        Assert.True(Assert.Single(parsed).IsCleared);
+    }
+
+    // Job 824 AC-4: the inviter's own code gets the book refusal; the parsed copy is cleared, the open invite is not.
+    [Fact]
+    public async Task Accept_TheOwnInvite_TheParsedCodeIsCleared_TheOpenOneIsNot()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        List<InviteCode> codes = Collect(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Equal("A peer cannot use this instance's own key.", await alice.AcceptInviteAsync(alice.Invite!.Code));
+
+        Assert.Equal(2, codes.Count);
+        Assert.False(codes[0].IsCleared);
+        Assert.True(codes[1].IsCleared);
+    }
+
+    // Job 824 AC-4: the reply could not be queued.
+    [Fact]
+    public async Task Accept_ReplyNotSent_TheParsedCodeIsCleared()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(await alice.CreateInviteAsync());
+        string outboxFile = Path.Combine(net.FolderOf("Bob"), FileOutboxStore.FileName);
+        File.Delete(outboxFile);
+        Directory.CreateDirectory(outboxFile);
+        File.WriteAllText(Path.Combine(outboxFile, "in-the-way"), "x");
+        List<InviteCode> parsed = Collect(bob);
+
+        Assert.Equal(VerdictApp.InviteReplyNotSent, await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        Assert.True(Assert.Single(parsed).IsCleared);
+        Directory.Delete(outboxFile, recursive: true);
+    }
+
+    // Job 824 AC-4: a code that fails Parse reaches no seam.
+    [Fact]
+    public async Task Accept_ABadCode_ReachesNoSeam()
+    {
+        VerdictApp bob = net.Open("Bob", 2);
+        List<InviteCode> parsed = Collect(bob);
+
+        Assert.Equal("The invite code is not valid.", await bob.AcceptInviteAsync("verdict-invite-v2.short.short"));
+
+        Assert.Empty(parsed);
+    }
+
+    /// <summary>Every code <paramref name="app"/> makes or parses (job 824's seam), in order.</summary>
+    private static List<InviteCode> Collect(VerdictApp app)
+    {
+        List<InviteCode> codes = [];
+        app.InviteCodeMade = codes.Add;
+        return codes;
+    }
+
     private string PeersFile(string name)
     {
         return Path.Combine(net.FolderOf(name), PeerStore.FileName);

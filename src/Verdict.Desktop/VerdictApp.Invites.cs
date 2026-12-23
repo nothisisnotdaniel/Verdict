@@ -70,6 +70,10 @@ internal sealed partial class VerdictApp
         }
     }
 
+    /// <summary>Test seam: called with each code that <see cref="CreateInviteAsync"/> makes or
+    /// <see cref="AcceptInviteAsync"/> parses, so a test can see when its reply key is cleared.</summary>
+    internal Action<InviteCode>? InviteCodeMade { get; set; }
+
     /// <summary>The name of the peer whose invite reply was taken last in this run (the name the peer book holds:
     /// peer text), or null when none was or a newer invite was made since.</summary>
     public string? InviteAcceptedBy
@@ -101,7 +105,8 @@ internal sealed partial class VerdictApp
     /// for its one reply until it expires (at most <see cref="MaxOpenInvites"/> at once). Returns null, or the
     /// refusal: <see cref="InviteNeedsName"/> and <see cref="InviteNeedsRelay"/> (nothing is uploaded),
     /// <see cref="InviteRelayFull"/>, <see cref="InviteNotOffered"/> or <see cref="RelayUnreachable"/>. The request
-    /// runs outside the state lock.</summary>
+    /// runs outside the state lock. A code that is not stored as open has its reply key cleared before this
+    /// returns or throws.</summary>
     public async Task<string?> CreateInviteAsync()
     {
         RelayClient client;
@@ -126,30 +131,47 @@ internal sealed partial class VerdictApp
             expiresAt = time.GetUtcNow() + InviteLifetime;
         }
 
-        RelayInviteOutcome outcome = await client.PutInviteAsync(code.Id, card, CancellationToken.None);
-        if (outcome != RelayInviteOutcome.Stored)
+        InviteCodeMade?.Invoke(code);
+        bool opened = false;
+        try
         {
-            return outcome switch
+            RelayInviteOutcome outcome = await client.PutInviteAsync(code.Id, card, CancellationToken.None);
+            if (outcome != RelayInviteOutcome.Stored)
             {
-                RelayInviteOutcome.Full => InviteRelayFull,
-                RelayInviteOutcome.NotOffered => InviteNotOffered,
-                _ => RelayUnreachable,
-            };
-        }
-
-        lock (gate)
-        {
-            DropExpiredInvites();
-            if (openInvites.Count >= MaxOpenInvites)
-            {
-                openInvites.RemoveAt(0);
+                return outcome switch
+                {
+                    RelayInviteOutcome.Full => InviteRelayFull,
+                    RelayInviteOutcome.NotOffered => InviteNotOffered,
+                    _ => RelayUnreachable,
+                };
             }
 
-            shownInvite = new OpenInvite(code, expiresAt);
-            openInvites.Add(shownInvite);
-            invite = new InviteView { Code = code.Text, ExpiresAt = expiresAt };
-            inviteAcceptedBy = null;
-            inviteAcceptedWarning = null;
+            lock (gate)
+            {
+                DropExpiredInvites();
+                if (openInvites.Count >= MaxOpenInvites)
+                {
+                    // The oldest takes no more replies: its reply key goes with it.
+                    OpenInvite evicted = openInvites[0];
+                    openInvites.RemoveAt(0);
+                    evicted.Code.Clear();
+                }
+
+                shownInvite = new OpenInvite(code, expiresAt);
+                openInvites.Add(shownInvite);
+                opened = true;
+                invite = new InviteView { Code = code.Text, ExpiresAt = expiresAt };
+                inviteAcceptedBy = null;
+                inviteAcceptedWarning = null;
+            }
+        }
+        finally
+        {
+            // Never stored as open (refused, failed upload, an exception): no reply can use it.
+            if (!opened)
+            {
+                code.Clear();
+            }
         }
 
         RaiseChanged();
@@ -167,7 +189,8 @@ internal sealed partial class VerdictApp
     /// error or timeout only), <see cref="FolderInUse"/> or <see cref="SaveFailed"/>.
     /// <see cref="InviteReplyNotSent"/> means the inviter was added and saved but the reply could not be queued. The
     /// request runs outside the state lock, and so does the wait for the identity lock (on the thread pool while
-    /// another program holds it); the reply is queued under it afterwards.</summary>
+    /// another program holds it); the reply is queued under it afterwards. On every return and exception after
+    /// the code parsed, its reply key is cleared.</summary>
     public async Task<string?> AcceptInviteAsync(string code)
     {
         ArgumentNullException.ThrowIfNull(code);
@@ -181,6 +204,21 @@ internal sealed partial class VerdictApp
             return error.Message;
         }
 
+        InviteCodeMade?.Invoke(parsed);
+        try
+        {
+            return await AcceptParsedAsync(parsed);
+        }
+        finally
+        {
+            parsed.Clear();
+        }
+    }
+
+    /// <summary>The rest of <see cref="AcceptInviteAsync"/> once <paramref name="parsed"/> is read; the caller clears
+    /// the code in a <c>finally</c>.</summary>
+    private async Task<string?> AcceptParsedAsync(InviteCode parsed)
+    {
         RelayClient client;
         lock (gate)
         {
@@ -321,14 +359,17 @@ internal sealed partial class VerdictApp
 
     /// <summary>The key two names are compared by for the decision to mark an invite reply's sender Verified, and
     /// for nothing else: <see cref="SafeText.OneLine"/>, then without every invisible code point
-    /// (<see cref="IsInvisible"/>), every Unicode noncharacter (U+FFFE, U+FFFF and the others, which
-    /// <see cref="string.Normalize()"/> may refuse) as U+FFFD, normalised to NFKC (so a composed and a decomposed
-    /// letter, and a letter and its compatibility forms, are one), every Unicode white space a space, runs of
-    /// spaces one space, and trimmed.
-    /// Names the pages show alike so get the same key; letters of other scripts that look alike (homoglyphs) do
-    /// not, they stay with the fingerprint compare. Null when the name still cannot be normalised: the caller
-    /// then takes the safe side. The name is a peer's text, so this never throws.</summary>
-    private static string? NameKey(string name)
+    /// (<see cref="IsInvisible"/>: Cf, the variation selectors, the Mongolian free variation selectors, U+2800,
+    /// the reserved default-ignorables and the others listed there), every Unicode noncharacter (U+FFFE, U+FFFF
+    /// and the others, which <see cref="string.Normalize()"/> may refuse) as U+FFFD, normalised to NFKC (through
+    /// <see cref="nameNormalizer"/> when a test set one; so a composed and a decomposed letter, and a letter and
+    /// its compatibility forms, are one), every Unicode white space a space, runs of spaces one space, and
+    /// trimmed.
+    /// Two names that differ only in these ways get the same key; every other difference, letters of other
+    /// scripts that look alike (homoglyphs) among them, gives another key and stays with the fingerprint compare.
+    /// Null when the name still cannot be normalised (the normaliser threw <see cref="ArgumentException"/>): the
+    /// caller then takes the safe side. The name is a peer's text, so this never throws.</summary>
+    private string? NameKey(string name)
     {
         // Invisible code points go first, so a letter and its combining mark with one of them in between still
         // compose; EnumerateRunes reads a lone surrogate as U+FFFD, so Normalize never sees one.
@@ -348,7 +389,8 @@ internal sealed partial class VerdictApp
         string normalised;
         try
         {
-            normalised = visible.ToString().Normalize(NormalizationForm.FormKC);
+            string text = visible.ToString();
+            normalised = nameNormalizer is null ? text.Normalize(NormalizationForm.FormKC) : nameNormalizer(text);
         }
         catch (ArgumentException)
         {
@@ -390,28 +432,53 @@ internal sealed partial class VerdictApp
         return (value >= 0xFDD0 && value <= 0xFDEF) || (value & 0xFFFE) == 0xFFFE;
     }
 
-    /// <summary>True for a code point a page shows as nothing: the Unicode category Format (Cf: the soft hyphen,
-    /// the zero-width joiners, U+061C, U+180E, U+2061 to U+2064, the tag characters and more), the combining
-    /// grapheme joiner (U+034F), the Khmer inherent vowels (U+17B4, U+17B5), the Hangul fillers (U+115F, U+1160,
-    /// U+3164, U+FFA0), the variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF) and the whole tag block
-    /// (U+E0000 to U+E007F).</summary>
+    /// <summary>True for a code point a page shows as nothing, or as a blank: the Unicode category Format (Cf: the
+    /// soft hyphen, the zero-width joiners, U+061C, U+180E, U+2061 to U+2064, the tag characters and more), the
+    /// combining grapheme joiner (U+034F), the Khmer inherent vowels (U+17B4, U+17B5), the Mongolian free
+    /// variation selectors (U+180B to U+180F), the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0), the Braille
+    /// pattern blank (U+2800), the variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF), the reserved
+    /// default-ignorables U+2065 and U+FFF0 to U+FFF8, and the whole range U+E0000 to U+E0FFF (the tag block, the
+    /// variation selectors there and the reserved default-ignorables U+E0000, U+E0002 to U+E001F, U+E0080 to
+    /// U+E00FF and U+E01F0 to U+E0FFF).</summary>
     private static bool IsInvisible(Rune rune)
     {
         int value = rune.Value;
         return Rune.GetUnicodeCategory(rune) == System.Globalization.UnicodeCategory.Format
-            || value == 0x034F || value == 0x180E
+            || value == 0x034F
             || value == 0x17B4 || value == 0x17B5
+            || (value >= 0x180B && value <= 0x180F)
             || value == 0x115F || value == 0x1160 || value == 0x3164 || value == 0xFFA0
-            || (value >= 0x2061 && value <= 0x2064)
+            || value == 0x2800
+            || (value >= 0x2061 && value <= 0x2065)
             || (value >= 0xFE00 && value <= 0xFE0F)
-            || (value >= 0xE0000 && value <= 0xE007F)
-            || (value >= 0xE0100 && value <= 0xE01EF);
+            || (value >= 0xFFF0 && value <= 0xFFF8)
+            || (value >= 0xE0000 && value <= 0xE0FFF);
     }
 
     private void DropExpiredInvites()
     {
         DateTimeOffset now = time.GetUtcNow();
-        openInvites.RemoveAll(open => now >= open.ExpiresAt);
+        openInvites.RemoveAll(open =>
+        {
+            if (now < open.ExpiresAt)
+            {
+                return false;
+            }
+
+            // Expired: it takes no more replies, so its reply key goes with it.
+            open.Code.Clear();
+            return true;
+        });
+    }
+
+    /// <summary>Clears the reply key of every open invite (the app is closing). Called under the state
+    /// lock.</summary>
+    private void ClearOpenInvites()
+    {
+        foreach (OpenInvite open in openInvites)
+        {
+            open.Code.Clear();
+        }
     }
 
     /// <summary>The <c>invite-reply</c> in a blob that <see cref="Envelope.Open"/> refused, when an invite is open
@@ -532,6 +599,8 @@ internal sealed partial class VerdictApp
         }
 
         openInvites.Remove(used);
+        // Used up: its reply key goes with it.
+        used.Code.Clear();
         if (ReferenceEquals(used, shownInvite))
         {
             invite = null;

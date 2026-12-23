@@ -178,6 +178,59 @@ public sealed class InviteCodeTests
         Assert.False(InviteCode.IsId(id));
     }
 
+    // Job 824 AC-1, AC-3: a fresh code is not cleared; Clear zeroes the reply key, and a cleared code proves and
+    // makes no reply while its id, text and card check stay.
+    [Fact]
+    public void Clear_ZeroesTheReplyKey_AndAClearedCodeProvesNothing()
+    {
+        byte[] card = Encoding.ASCII.GetBytes("card");
+        byte[] reply = Encoding.ASCII.GetBytes("reply");
+        InviteCode made = InviteCode.Create(new FixedRandomSource(7), card);
+        InviteCode parsed = InviteCode.Parse(made.Text);
+        Assert.False(made.IsCleared);
+        Assert.False(parsed.IsCleared);
+        byte[] proof = made.ReplyProof(reply);
+        Assert.True(parsed.ProvesReply(reply, proof));
+        string id = parsed.Id;
+        string text = parsed.Text;
+
+        parsed.Clear();
+
+        Assert.True(parsed.IsCleared);
+        Assert.False(parsed.ProvesReply(reply, proof));
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => parsed.ReplyProof(reply));
+        Assert.Equal("The invite code was cleared.", error.Message);
+        Assert.Equal(id, parsed.Id);
+        Assert.Equal(text, parsed.Text);
+        Assert.True(parsed.Matches(card));
+        Assert.False(parsed.Matches(reply));
+        Assert.False(made.IsCleared);
+        Assert.True(made.ProvesReply(reply, proof));
+    }
+
+    // Job 824 AC-3: a second Clear does nothing more and does not throw.
+    [Fact]
+    public void Clear_Twice_DoesNotThrow()
+    {
+        InviteCode code = InviteCode.Create(new FixedRandomSource(7), Card);
+
+        code.Clear();
+        code.Clear();
+
+        Assert.True(code.IsCleared);
+    }
+
+    // Job 824 AC-3: the proof of an all-zero key is refused too, so a cleared code cannot be forged against.
+    [Fact]
+    public void ProvesReply_OfACleared_RefusesTheZeroKeyProof()
+    {
+        byte[] reply = Encoding.ASCII.GetBytes("reply");
+        InviteCode code = InviteCode.Create(new FixedRandomSource(7), Card);
+        code.Clear();
+
+        Assert.False(code.ProvesReply(reply, HMACSHA256.HashData(new byte[32], reply)));
+    }
+
     /// <summary>Gives the bytes 0, 1, 2, … (the secret of the spec's vectors).</summary>
     private sealed class CountingRandomSource : IRandomSource
     {
