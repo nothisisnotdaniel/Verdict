@@ -78,7 +78,7 @@ public sealed class RequestCopyFailureTests : IDisposable
 
     // AC-2, AC-3: a comment returns CopyFailed (not SaveFailed) with the request, the file and the outbox
     // unchanged; with the block gone the same comment is saved, the copy holds the old bytes and the file is
-    // version 5.
+    // the current version.
     [Fact]
     public async Task Comment_CopyBlocked_ReturnsCopyFailedThenSavesOnceUnblocked()
     {
@@ -225,6 +225,9 @@ public sealed class RequestCopyFailureTests : IDisposable
         file["version"] = Older;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
+            // Job 826: suggestions and argumentsChangedAt came with version 6.
+            Assert.True(entry!["record"]!.AsObject().Remove("suggestions"));
+            Assert.True(entry["record"]!.AsObject().Remove("argumentsChangedAt"));
             Assert.True(entry!.AsObject().Remove("reopened"));
         }
 

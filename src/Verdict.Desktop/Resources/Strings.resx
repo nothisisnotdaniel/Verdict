@@ -825,4 +825,130 @@
   <data name="PeerFileUnreadable" xml:space="preserve">
     <value>Your peer list can't be read, so new mail isn't received. Check the data folder or restore peers.json.</value>
   </data>
+  <data name="SuggestChange" xml:space="preserve">
+    <value>Suggest a change</value>
+  </data>
+  <data name="SuggestRename" xml:space="preserve">
+    <value>Rename</value>
+  </data>
+  <data name="SuggestDrop" xml:space="preserve">
+    <value>Drop</value>
+  </data>
+  <data name="SuggestAddPro" xml:space="preserve">
+    <value>Add pro</value>
+  </data>
+  <data name="SuggestAddCon" xml:space="preserve">
+    <value>Add con</value>
+  </data>
+  <data name="SuggestChangeItem" xml:space="preserve">
+    <value>Change</value>
+  </data>
+  <data name="SuggestRenameLabel" xml:space="preserve">
+    <value>Suggest renaming {0}</value>
+  </data>
+  <data name="SuggestDropLabel" xml:space="preserve">
+    <value>Suggest dropping {0}</value>
+  </data>
+  <data name="SuggestAddProLabel" xml:space="preserve">
+    <value>Suggest a pro for {0}</value>
+  </data>
+  <data name="SuggestAddConLabel" xml:space="preserve">
+    <value>Suggest a con for {0}</value>
+  </data>
+  <data name="SuggestChangeProLabel" xml:space="preserve">
+    <value>Suggest changing the pro {0}</value>
+  </data>
+  <data name="SuggestDropProLabel" xml:space="preserve">
+    <value>Suggest dropping the pro {0}</value>
+  </data>
+  <data name="SuggestChangeConLabel" xml:space="preserve">
+    <value>Suggest changing the con {0}</value>
+  </data>
+  <data name="SuggestDropConLabel" xml:space="preserve">
+    <value>Suggest dropping the con {0}</value>
+  </data>
+  <data name="SuggestOption" xml:space="preserve">
+    <value>Suggest an option</value>
+  </data>
+  <data name="SuggestNewTitle" xml:space="preserve">
+    <value>New title</value>
+  </data>
+  <data name="SuggestNewPro" xml:space="preserve">
+    <value>New pro</value>
+  </data>
+  <data name="SuggestNewCon" xml:space="preserve">
+    <value>New con</value>
+  </data>
+  <data name="SuggestChangedText" xml:space="preserve">
+    <value>Changed text</value>
+  </data>
+  <data name="SendSuggestion" xml:space="preserve">
+    <value>Send suggestion</value>
+  </data>
+  <data name="SuggestionsHeading" xml:space="preserve">
+    <value>Suggestions</value>
+  </data>
+  <data name="OwnSuggestionsHeading" xml:space="preserve">
+    <value>Your suggestions</value>
+  </data>
+  <data name="SuggestionWaiting" xml:space="preserve">
+    <value>Waiting</value>
+  </data>
+  <data name="SuggestionAccepted" xml:space="preserve">
+    <value>Accepted</value>
+  </data>
+  <data name="SuggestionRejected" xml:space="preserve">
+    <value>Rejected</value>
+  </data>
+  <data name="SuggestionReason" xml:space="preserve">
+    <value>Reason: {0}</value>
+  </data>
+  <data name="SuggestionNote" xml:space="preserve">
+    <value>Note: {0}</value>
+  </data>
+  <data name="NoteOptional" xml:space="preserve">
+    <value>Note (optional)</value>
+  </data>
+  <data name="AcceptSuggestion" xml:space="preserve">
+    <value>Accept</value>
+  </data>
+  <data name="RejectSuggestion" xml:space="preserve">
+    <value>Reject</value>
+  </data>
+  <data name="AcceptSuggestionLabel" xml:space="preserve">
+    <value>Accept the suggestion of {0}</value>
+  </data>
+  <data name="RejectSuggestionLabel" xml:space="preserve">
+    <value>Reject the suggestion of {0}</value>
+  </data>
+  <data name="ArgumentsChanged" xml:space="preserve">
+    <value>The proposer changed the arguments on {0}.</value>
+  </data>
+  <data name="ChangeAddOption" xml:space="preserve">
+    <value>Add the option “{0}”</value>
+  </data>
+  <data name="ChangeDropOption" xml:space="preserve">
+    <value>Drop the option “{0}”</value>
+  </data>
+  <data name="ChangeRenameOption" xml:space="preserve">
+    <value>Rename “{0}” to “{1}”</value>
+  </data>
+  <data name="ChangeAddPro" xml:space="preserve">
+    <value>Add the pro “{1}” to “{0}”</value>
+  </data>
+  <data name="ChangeAddCon" xml:space="preserve">
+    <value>Add the con “{1}” to “{0}”</value>
+  </data>
+  <data name="ChangeDropPro" xml:space="preserve">
+    <value>Drop the pro “{1}” of “{0}”</value>
+  </data>
+  <data name="ChangeDropCon" xml:space="preserve">
+    <value>Drop the con “{1}” of “{0}”</value>
+  </data>
+  <data name="ChangeChangePro" xml:space="preserve">
+    <value>Change the pro “{1}” of “{0}” to “{2}”</value>
+  </data>
+  <data name="ChangeChangeCon" xml:space="preserve">
+    <value>Change the con “{1}” of “{0}” to “{2}”</value>
+  </data>
 </root>

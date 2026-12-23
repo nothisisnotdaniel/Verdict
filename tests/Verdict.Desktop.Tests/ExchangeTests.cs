@@ -77,7 +77,7 @@ public sealed class ExchangeTests : IDisposable
 
         string path = Path.Combine(trio.Net.FolderOf("Alice"), RequestStore.FileName);
         JsonObject file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(5, (int)file["version"]!);
+        Assert.Equal(RequestStore.Version, (int)file["version"]!);
         JsonObject record = file["requests"]![0]!["record"]!.AsObject();
         Assert.Equal(trio.A.OwnId, (string)record["asker"]!);
     }

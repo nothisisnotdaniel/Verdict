@@ -12,6 +12,8 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
 | `update` | asker to each participant | `{"requestId","revision","status","decidedOption","decidedAt","comments":[{"author","at","text"}],"answered":[ids],"escalatedAt","decidedByAsker","round","deadline","pastRounds":[{"round","decidedOption","decidedAt"}]}` | The update payload is not valid. |
 | `reminder` | asker to each decider without a verdict | `{"requestId"}` | The reminder payload is not valid. |
 | `verdict` | decider to asker | `SignedVerdicts`: `{"requestId","round","optionId","reason"}` | see identity.md |
+| `suggestion` | decider or consulted person to asker | `{"requestId","suggestionId","change","optionId","index","old","text","pros":[],"cons":[],"reason"}` | The suggestion payload is not valid. |
+| `suggestion-answer` | asker to the suggestion's author | `{"requestId","suggestionId","accepted","note"}` | The suggestion answer payload is not valid. |
 | `invite-reply` | invitee to inviter | `{"card","proof"}` | The invite reply payload is not valid. |
 
 - `request`: `RequestMessages.Read(asker, payload, time)` gives the participant's copy: open, no comments or verdicts,
@@ -40,6 +42,20 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
   characters), `proof` the 43 base64url characters of `InviteCode.ReplyProof` over the card's UTF-8 bytes (32
   bytes, canonical). It is the only kind the desktop app reads from a sender outside its peer book, and only
   while an invite is open ([desktop.md](desktop.md), "Inbound rules"; [identity.md](identity.md), "Invite code").
+- `suggestion` (job 826, `SuggestionMessages`): `change` is a `SuggestionChange` name; the other edit fields must fit
+  it as `SuggestionEdit` requires ([model.md](model.md), "Suggestions"): for example `optionId` set on `AddOption`,
+  `index` null on `DropPro`, a negative index, or `pros` on anything but `AddOption` is refused. `reason` is a string
+  or null. The author is the envelope's sender, never a field; the asker takes each suggestion id once.
+- `suggestion-answer` (job 826, `SuggestionAnswerMessages`): `accepted` is a boolean, `note` a string or null and
+  null when `accepted` is true.
+- `update` (job 826): once a suggestion of the request has been accepted, the asker adds `"options"` (as in
+  `request`), `"recommendation"` and `"argumentsChangedAt"` after `pastRounds`; before that it writes the shape
+  above, so peers without job 826 keep reading its updates. Both shapes are read strictly. An update of the
+  first shape keeps the copy's options and recommendation; one of the second replaces them and
+  `ArgumentsChangedAt`. An update in the copy's round whose option ids differ from the copy's is refused ("The
+  update changes the options without a new round."); a later round may change them (an accepted option change).
+- Upgrade (job 826): an instance before job 826 refuses `suggestion` and `suggestion-answer` as unknown kinds and
+  the second `update` shape as not valid; upgrade the group before anyone accepts a suggestion.
 - `reminder`: one per decider and request, sent by the asker at the reminder time; the decider only notes it
   ([desktop.md](desktop.md)).
 
@@ -52,7 +68,11 @@ reads a record as JSON (`requests.json` uses it), with the same strict reader ("
 A record has `escalatedAt`, `decidedByAsker` and `contextSource` (`{"note","question"}` or null, strict like the
 rest). Since job 709 a record ends with `"round"`, `"pastRounds":[{"round","decidedOption","decidedAt",
 "verdicts":[{"decider","optionId","at","reason"}]}]` and `"supersedes"` (`{"id","round"}` or null).
-`RequestRecords.ReadVersion3` reads the shape before the rounds (round 1, no past rounds, null), for `requests.json`
+Since job 826 it ends with `"suggestions":[{"id","author","at","change","optionId","index","old","text","pros",
+"cons","reason","status","note"}]` (the edit fields as in the `suggestion` payload, `status` a `SuggestionStatus`
+name) and `"argumentsChangedAt"` (a time or null); `RequestRecords.ReadVersion5` reads the shape before them (no
+suggestions, null), for `requests.json` versions 4 and 5. `RequestRecords.ReadVersion3` reads the shape before the
+rounds (round 1, no past rounds, null), for `requests.json`
 version 3; `ReadVersion2` also without `contextSource` (no source), for version 2; `ReadVersion1` also without
 `escalatedAt` and `decidedByAsker` (null and false), for version 1. A round below 1, a past round below 1 or with a
 blank option, and a bad `supersedes` are refused. `StrictJson` allows a depth of 10 (a past round's verdict is 8 deep

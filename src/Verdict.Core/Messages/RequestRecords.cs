@@ -11,7 +11,8 @@ namespace Verdict.Core.Messages;
 /// <c>contextSource</c>, <c>round</c>, <c>pastRounds</c> and <c>supersedes</c>), <see cref="ReadVersion2"/> one as
 /// version 2 wrote it (without <c>contextSource</c>, <c>round</c>, <c>pastRounds</c> and <c>supersedes</c>), and
 /// <see cref="ReadVersion3"/> one as version 3 wrote it (without <c>round</c>, <c>pastRounds</c> and
-/// <c>supersedes</c>).</summary>
+/// <c>supersedes</c>), and <see cref="ReadVersion5"/> one as versions 4 and 5 wrote it (without <c>suggestions</c> and
+/// <c>argumentsChangedAt</c>, job 826).</summary>
 public static class RequestRecords
 {
     public const string Error = "The request record is not valid.";
@@ -20,14 +21,21 @@ public static class RequestRecords
     [
         "id", "asker", "status", "question", "context", "options", "recommendation", "deciders", "consulted", "rule",
         "deadline", "outcome", "comments", "verdicts", "decidedOption", "decidedAt", "escalatedAt", "decidedByAsker",
-        "contextSource", "round", "pastRounds", "supersedes",
+        "contextSource", "round", "pastRounds", "supersedes", "suggestions", "argumentsChangedAt",
     ];
 
-    private static readonly string[] Version3Names = Names[..^3];
+    private static readonly string[] Version5Names = Names[..^2];
 
-    private static readonly string[] Version2Names = Names[..^4];
+    private static readonly string[] Version3Names = Names[..^5];
 
-    private static readonly string[] Version1Names = Names[..^6];
+    private static readonly string[] Version2Names = Names[..^6];
+
+    private static readonly string[] Version1Names = Names[..^8];
+
+    private static readonly string[] SuggestionNames =
+    [
+        "id", "author", "at", "change", "optionId", "index", "old", "text", "pros", "cons", "reason", "status", "note",
+    ];
 
     public static void Write(Utf8JsonWriter writer, RequestRecord record)
     {
@@ -78,6 +86,22 @@ public static class RequestRecords
 
         writer.WriteEndArray();
         WriteRef(writer, "supersedes", record.Supersedes);
+        writer.WriteStartArray("suggestions");
+        foreach (Suggestion suggestion in record.Suggestions)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", suggestion.Id);
+            writer.WriteString("author", suggestion.Author.Value);
+            StrictJson.WriteTime(writer, "at", suggestion.At);
+            SuggestionMessages.WriteEdit(writer, suggestion.Edit);
+            StrictJson.WriteStringOrNull(writer, "reason", suggestion.Reason);
+            writer.WriteString("status", suggestion.Status.ToString());
+            StrictJson.WriteStringOrNull(writer, "note", suggestion.Note);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        StrictJson.WriteTime(writer, "argumentsChangedAt", record.ArgumentsChangedAt);
         writer.WriteEndObject();
     }
 
@@ -111,7 +135,14 @@ public static class RequestRecords
     /// <summary>Reads one record object (shape and types only).</summary>
     public static RequestRecord Read(JsonElement element)
     {
-        return Read(element, 4);
+        return Read(element, 6);
+    }
+
+    /// <summary>Reads one record object without <c>suggestions</c> and <c>argumentsChangedAt</c> (as
+    /// <c>requests.json</c> versions 4 and 5 wrote it): no suggestions, arguments not changed.</summary>
+    public static RequestRecord ReadVersion5(JsonElement element)
+    {
+        return Read(element, 5);
     }
 
     /// <summary>Reads one record object without <c>escalatedAt</c>, <c>decidedByAsker</c>, <c>contextSource</c>,
@@ -140,7 +171,14 @@ public static class RequestRecords
     private static RequestRecord Read(JsonElement element, int version)
     {
         StrictJson json = StrictJson.Object(
-            element, Error, version switch { 1 => Version1Names, 2 => Version2Names, 3 => Version3Names, _ => Names });
+            element, Error, version switch
+            {
+                1 => Version1Names,
+                2 => Version2Names,
+                3 => Version3Names,
+                5 => Version5Names,
+                _ => Names,
+            });
         List<DecisionRound> pastRounds = [];
         if (version >= 4)
         {
@@ -188,7 +226,33 @@ public static class RequestRecords
             Round = round,
             PastRounds = pastRounds,
             Supersedes = version >= 4 ? ReadRef(json, "supersedes", Error) : null,
+            Suggestions = version >= 6 ? ReadSuggestions(json) : [],
+            ArgumentsChangedAt = version >= 6 ? json.TimeOrNull("argumentsChangedAt") : null,
         };
+    }
+
+    private static List<Suggestion> ReadSuggestions(StrictJson json)
+    {
+        List<Suggestion> suggestions = [];
+        foreach (JsonElement item in json.Array("suggestions"))
+        {
+            StrictJson suggestion = StrictJson.Object(item, Error, SuggestionNames);
+            string id = suggestion.Id("id");
+            ParticipantId author = suggestion.ParticipantOf("author");
+            DateTimeOffset at = suggestion.Time("at");
+            SuggestionEdit edit = SuggestionMessages.ReadEdit(suggestion, Error);
+            string? reason = suggestion.StringOrNull("reason");
+            SuggestionStatus status = suggestion.Enum<SuggestionStatus>("status");
+            string? note = suggestion.StringOrNull("note");
+            if (note is not null && status != SuggestionStatus.Rejected)
+            {
+                throw new IdentityException(Error);
+            }
+
+            suggestions.Add(new Suggestion(id, author, at, edit, reason, status, note));
+        }
+
+        return suggestions;
     }
 
     private static ContextSource? ReadSource(JsonElement element)
