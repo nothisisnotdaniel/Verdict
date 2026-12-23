@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using Verdict.Core.Identity;
 using Verdict.Identity;
@@ -11,6 +12,14 @@ namespace Verdict.Core.Tests.Identity;
 public sealed class PeerStoreSharingTests : IDisposable
 {
     private const int Writers = 8;
+
+    /// <summary>Job 817: how long the test waits for the seven writers to finish once the lock is free (a failure
+    /// limit only; seven writes take well under a second).</summary>
+    private static readonly TimeSpan WritersFinishLimit = TimeSpan.FromSeconds(60);
+
+    /// <summary>Job 817: how long each writer waits for the lock; longer than both of the test's own failure limits
+    /// (<see cref="Waits.BackgroundWorkLimit"/> and <see cref="WritersFinishLimit"/>) together.</summary>
+    private static readonly TimeSpan WriterLockWait = TimeSpan.FromMinutes(10);
 
     private static readonly PublicIdentity Own = new("own", Instances.Bytes(1), Instances.Bytes(2));
     private static readonly PublicIdentity Ann = new("Ann", Instances.Bytes(11), Instances.Bytes(12));
@@ -106,49 +115,74 @@ public sealed class PeerStoreSharingTests : IDisposable
         Assert.Equal(new[] { Ann, Bob }, store.Change(Own, book => book.Add(Bob)).Peers);
     }
 
-    // AC-12: eight stores, each adding its own peer at the same time, lose none.
+    // AC-12: eight stores, each adding its own peer at the same time, lose none. Job 817: the contention is set up
+    // through observable state, not timing. Store 0 holds the lock while the seven others call Change; it lets go
+    // only once each of them has found the lock held (LockBusyCount above 0), so all seven really wait.
     [Fact]
-    public async Task StoresThatAddPeersAtTheSameTimeLoseNone()
+    public void StoresThatAddPeersAtTheSameTimeLoseNone()
     {
         PublicIdentity[] peers = Enumerable.Range(0, Writers)
             .Select(i => new PublicIdentity(
                 "peer-" + i, Instances.Bytes((byte)(40 + (i * 10))), Instances.Bytes((byte)(45 + (i * 10)))))
             .ToArray();
+
+        // The writers wait for the lock far longer than this test waits for them (Waits.BackgroundWorkLimit plus
+        // WritersFinishLimit), so a slow machine fails the test with a message that names the wait, never with
+        // "The data folder is in use by another program." from a writer that gave up first.
+        PeerStore[] stores = peers
+            .Select(_ => new PeerStore(
+                temp.Path, NativeFile.EffectiveUser(), NativePlatform.Current, WriterLockWait))
+            .ToArray();
         Exception?[] errors = new Exception?[Writers];
-        using Barrier start = new(Writers);
         Thread[] threads = new Thread[Writers];
-        for (int i = 0; i < Writers; i++)
+
+        using (PeerStore.PeerLock held = stores[0].LockForChange(TimeSpan.Zero))
         {
-            int index = i;
-            threads[i] = new Thread(() =>
+            for (int i = 1; i < Writers; i++)
             {
-                try
+                int index = i;
+                threads[i] = new Thread(() =>
                 {
-                    PeerStore store = new(temp.Path);
-                    start.SignalAndWait(Waits.BackgroundWorkLimit);
-                    store.Change(Own, book => book.Add(peers[index]));
-                }
-                catch (Exception error)
+                    try
+                    {
+                        stores[index].Change(Own, book => book.Add(peers[index]));
+                    }
+                    catch (Exception error)
+                    {
+                        errors[index] = error;
+                    }
+                })
                 {
-                    errors[index] = error;
-                }
-            });
-            threads[i].Start();
+                    IsBackground = true,
+                };
+                threads[i].Start();
+            }
+
+            // A writer that failed before it waited ends its thread; it is reported below, not as this wait.
+            Waits.Until(
+                () => Enumerable.Range(1, Writers - 1)
+                    .All(i => stores[i].LockBusyCount > 0 || !threads[i].IsAlive),
+                "the seven writers wait for the lock");
+            stores[0].Change(held, Own, book => book.Add(peers[0]));
         }
 
-        await Waits.Within(
-            () =>
+        // Thread.Join on this thread: no pool thread is needed to join the writers.
+        Stopwatch watch = Stopwatch.StartNew();
+        for (int i = 1; i < Writers; i++)
+        {
+            TimeSpan left = WritersFinishLimit - watch.Elapsed;
+            if (!threads[i].Join(left > TimeSpan.Zero ? left : TimeSpan.Zero))
             {
-                foreach (Thread thread in threads)
-                {
-                    thread.Join();
-                }
+                Assert.Fail($"Timed out after {WritersFinishLimit.TotalSeconds} s waiting for writer {i} to finish.");
+            }
+        }
 
-                return Task.FromResult(true);
-            },
-            "the eight writers");
-
-        Assert.All(errors, Assert.Null);
+        string[] failures = errors
+            .Select((error, index) => error is null ? null : $"writer {index}: {error.GetType().Name}: {error.Message}")
+            .OfType<string>()
+            .ToArray();
+        Assert.True(failures.Length == 0, "Writers failed: " + string.Join("; ", failures));
+        Assert.All(stores.Skip(1), store => Assert.True(store.LockBusyCount > 0));
         PeerBook onDisk = new PeerStore(temp.Path).Load(Own);
         Assert.Equal(
             peers.Select(peer => peer.Name).Order(StringComparer.Ordinal),
