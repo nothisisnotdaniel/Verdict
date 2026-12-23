@@ -1,0 +1,7 @@
+# Decision records
+
+Lasting decisions from `/factory grill`, one file each; read the records whose item or topic your job touches.
+
+| Record | Title | Status | Item |
+|---|---|---|---|
+| [001](001-native-file-calls-in-verdict-native.md) | Native file calls live in Verdict.Native | accepted | #31 |
