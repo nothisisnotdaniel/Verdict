@@ -364,7 +364,7 @@ public sealed class InvitePageTests : IDisposable
         VerdictApp carol = net.Open("Carol", 3);
         Assert.Null(carol.SaveSettings("Bob", net.RelayUrl.AbsoluteUri));
         Assert.Null(alice.AddPeer(carol.OwnCard!));
-        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        Assert.Null(alice.MarkVerified(carol.OwnId));
         Assert.Null(alice.SetLanguage(language));
         IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
         Assert.Null(await alice.CreateInviteAsync());

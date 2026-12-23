@@ -79,7 +79,7 @@ public sealed class PeerLockWaitTests : IDisposable
         Task<string?> verifying;
         using (net.HoldLock("Alice"))
         {
-            verifying = alice.SetPeerVerifiedAsync(bob.OwnId, true);
+            verifying = alice.MarkVerifiedAsync(bob.OwnId);
 
             Assert.False(verifying.IsCompleted);
             AssertStateLockFree(alice);
@@ -110,14 +110,14 @@ public sealed class PeerLockWaitTests : IDisposable
         Assert.Null(await adding);
         Assert.Equal(1, Volatile.Read(ref changes));
 
-        Task<string?> verifying = alice.SetPeerVerifiedAsync(bob.OwnId, true);
+        Task<string?> verifying = alice.MarkVerifiedAsync(bob.OwnId);
 
         Assert.True(verifying.IsCompleted);
         Assert.Null(await verifying);
         Assert.True(Assert.Single(alice.Peers).Verified);
         Assert.Equal(2, Volatile.Read(ref changes));
 
-        Task<string?> unknown = alice.SetPeerVerifiedAsync(alice.OwnId, true);
+        Task<string?> unknown = alice.MarkVerifiedAsync(alice.OwnId);
         Task<string?> bad = alice.AddPeerAsync("not a card");
 
         Assert.True(unknown.IsCompleted);
@@ -145,8 +145,8 @@ public sealed class PeerLockWaitTests : IDisposable
         {
             Assert.Equal(VerdictApp.FolderInUse, bob.AddPeer(dave.OwnCard!));
             Assert.Equal(VerdictApp.FolderInUse, await bob.AddPeerAsync(dave.OwnCard!));
-            Assert.Equal(VerdictApp.FolderInUse, bob.SetPeerVerified(carol.OwnId, true));
-            Assert.Equal(VerdictApp.FolderInUse, await bob.SetPeerVerifiedAsync(carol.OwnId, true));
+            Assert.Equal(VerdictApp.FolderInUse, bob.MarkVerified(carol.OwnId));
+            Assert.Equal(VerdictApp.FolderInUse, await bob.MarkVerifiedAsync(carol.OwnId));
             Assert.Equal(VerdictApp.FolderInUse, await bob.AcceptInviteAsync(alice.Invite!.Code));
         }
 
@@ -176,7 +176,7 @@ public sealed class PeerLockWaitTests : IDisposable
         }
 
         Assert.Equal(VerdictApp.SaveFailed, await alice.AddPeerAsync(carol.OwnCard!));
-        Assert.Equal(VerdictApp.SaveFailed, await alice.SetPeerVerifiedAsync(bob.OwnId, true));
+        Assert.Equal(VerdictApp.SaveFailed, await alice.MarkVerifiedAsync(bob.OwnId));
         Assert.Equal(VerdictApp.SaveFailed, alice.AddPeer(carol.OwnCard!));
 
         PeerView only = Assert.Single(alice.Peers);
@@ -291,7 +291,7 @@ public sealed class PeerLockWaitTests : IDisposable
         VerdictApp alice = net.Open("Alice", 1, peerStore: net.PatientPeers("Alice"));
         VerdictApp bob = net.Open("Bob", 2);
         Assert.Null(alice.AddPeer(bob.OwnCard!));
-        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        Assert.Null(alice.MarkVerified(bob.OwnId));
         IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
 
         using (net.HoldLock("Alice"))
@@ -378,7 +378,7 @@ public sealed class PeerLockWaitTests : IDisposable
         VerdictApp alice = net.Open("Alice", 1, peerStore: net.ImpatientPeers("Alice"));
         VerdictApp bob = net.Open("Bob", 2);
         Assert.Null(alice.AddPeer(bob.OwnCard!));
-        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        Assert.Null(alice.MarkVerified(bob.OwnId));
         IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
 
         using (net.HoldLock("Alice"))

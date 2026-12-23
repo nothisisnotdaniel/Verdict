@@ -18,6 +18,29 @@ internal static class Wait
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
 }
 
+/// <summary>Marks a peer Verified the way the Peers page does: with the card the app shows for it now.</summary>
+internal static class PeerMarks
+{
+    /// <summary><see cref="VerdictApp.MarkPeerVerified"/> with the shown card of <paramref name="id"/>, or, for an
+    /// id the app does not list (unknown, the own id), a card with that id and nothing else.</summary>
+    public static string? MarkVerified(this VerdictApp app, string id)
+    {
+        return app.MarkPeerVerified(Shown(app, id));
+    }
+
+    /// <summary>As <see cref="MarkVerified"/>, with <see cref="VerdictApp.MarkPeerVerifiedAsync"/>.</summary>
+    public static Task<string?> MarkVerifiedAsync(this VerdictApp app, string id)
+    {
+        return app.MarkPeerVerifiedAsync(Shown(app, id));
+    }
+
+    public static PeerView Shown(VerdictApp app, string id)
+    {
+        return app.Peers.FirstOrDefault(peer => peer.Id == id)
+            ?? new PeerView { Id = id, Name = "", Fingerprint = "", Verified = false };
+    }
+}
+
 /// <summary>A random source that records the 16-byte draws (the ids <see cref="VerdictApp"/> makes).</summary>
 internal sealed class RecordingRandomSource : IRandomSource
 {

@@ -384,7 +384,7 @@ public sealed class InviteReplyTests : IDisposable
         Assert.Null(bob.SaveSettings(name, net.RelayUrl.AbsoluteUri));
         Assert.Null(alice.AddPeer(carol.OwnCard!));
         Assert.Null(alice.AddPeer(bob.OwnCard!));
-        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        Assert.Null(alice.MarkVerified(carol.OwnId));
         bool carolVerified = alice.Peers[0].Verified;
         Assert.Null(await alice.CreateInviteAsync());
 
@@ -419,7 +419,7 @@ public sealed class InviteReplyTests : IDisposable
         Assert.Null(bob.SaveSettings("Bob  Doe", net.RelayUrl.AbsoluteUri));
         Assert.Null(alice.AddPeer(carol.OwnCard!));
         Assert.Null(alice.AddPeer(bob.OwnCard!));
-        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        Assert.Null(alice.MarkVerified(bob.OwnId));
         Assert.Null(await alice.CreateInviteAsync());
 
         Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
@@ -479,7 +479,7 @@ public sealed class InviteReplyTests : IDisposable
         VerdictApp carol = net.Open("Carol", 3);
         Assert.Null(carol.SaveSettings("Bob", net.RelayUrl.AbsoluteUri));
         Assert.Null(alice.AddPeer(carol.OwnCard!));
-        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        Assert.Null(alice.MarkVerified(carol.OwnId));
         Assert.Null(await alice.CreateInviteAsync());
 
         Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
@@ -553,7 +553,7 @@ public sealed class InviteReplyTests : IDisposable
         Assert.Null((own ? alice : carol).SaveSettings(taken, net.RelayUrl.AbsoluteUri));
         Assert.Null(bob.SaveSettings(name, net.RelayUrl.AbsoluteUri));
         Assert.Null(alice.AddPeer(carol.OwnCard!));
-        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        Assert.Null(alice.MarkVerified(carol.OwnId));
         Assert.Null(await alice.CreateInviteAsync());
 
         Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));

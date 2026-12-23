@@ -97,6 +97,10 @@ internal sealed partial class VerdictApp : IDisposable
         "The backup copy of the request file could not be written, so the change was not saved.";
     public const string LanguageRefused = "The language is not known.";
     public const string PeerUnknown = "The peer is not known.";
+
+    /// <summary>Marking Verified found a saved card with another name or fingerprint than the one compared.</summary>
+    public const string PeerCardChanged =
+        "The peer's card changed while you compared. Compare the fingerprints again.";
     public const string ConsultPending =
         "The owner can decide only after every consulted person has commented or the deadline has passed.";
     public const string VerdictGiven = "Your verdict is already given.";
@@ -522,17 +526,45 @@ internal sealed partial class VerdictApp : IDisposable
         return null;
     }
 
-    /// <summary>Marks the peer <paramref name="id"/> Verified or Unverified in the peers.json on disk
+    /// <summary>Marks the peer of the <paramref name="compared"/> card Verified in the peers.json on disk
+    /// (<see cref="PeerStore.Change(PublicIdentity, Action{PeerBook})"/>, so a peer another program added there is
+    /// kept) and takes that book, but only when the card saved there under the lock still has the compared name
+    /// (ordinal) and fingerprint: null, <see cref="PeerUnknown"/> (no such peer, or the own id),
+    /// <see cref="PeerCardChanged"/> (the saved card differs: nothing written, and the book on disk is taken into
+    /// memory, so the page can show the new card), <see cref="FolderInUse"/> when another program holds the identity
+    /// lock past the wait, or <see cref="SaveFailed"/>; the file unchanged on a refusal (also when peers.json is gone
+    /// since this app read or wrote it: no new file is written). The wait for the lock runs on the caller's thread
+    /// but outside the state lock; the pages call <see cref="MarkPeerVerifiedAsync"/>.</summary>
+    public string? MarkPeerVerified(PeerView compared)
+    {
+        ArgumentNullException.ThrowIfNull(compared);
+        string? refusal = ChangePeers(Verify(compared), peerStore.LockWait);
+        RaiseChangedAfter(refusal);
+        return refusal;
+    }
+
+    /// <summary>As <see cref="MarkPeerVerified"/>, but only one try for the identity lock runs on the caller's
+    /// thread: with the lock free the task is completed on return; while another program holds it, the wait runs
+    /// on the thread pool and the task completes when the change ends.</summary>
+    public async Task<string?> MarkPeerVerifiedAsync(PeerView compared)
+    {
+        ArgumentNullException.ThrowIfNull(compared);
+        string? refusal = await ChangePeersAsync(Verify(compared));
+        RaiseChangedAfter(refusal);
+        return refusal;
+    }
+
+    /// <summary>Clears the Verified flag of the peer <paramref name="id"/> in the peers.json on disk
     /// (<see cref="PeerStore.Change(PublicIdentity, Action{PeerBook})"/>, so a peer another program added there is
     /// kept) and takes that book: null, <see cref="PeerUnknown"/>, <see cref="FolderInUse"/> when another program
     /// holds the identity lock past the wait, or <see cref="SaveFailed"/>; book and file unchanged on a refusal
-    /// (also when peers.json is gone since this app read or wrote it: no new file is written). The wait for the
-    /// lock runs on the caller's thread but outside the state lock; the pages call
-    /// <see cref="SetPeerVerifiedAsync"/>.</summary>
-    public string? SetPeerVerified(string id, bool verified)
+    /// (also when peers.json is gone since this app read or wrote it: no new file is written). Marking Verified
+    /// always needs a compared card (<see cref="MarkPeerVerified"/>). The wait for the lock runs on the caller's
+    /// thread but outside the state lock; the pages call <see cref="RemovePeerVerificationAsync"/>.</summary>
+    public string? RemovePeerVerification(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
-        string? refusal = ChangePeers(Verify(id, verified), peerStore.LockWait);
+        string? refusal = ChangePeers(Unverify(id), peerStore.LockWait);
         if (refusal is null)
         {
             RaiseChanged();
@@ -541,13 +573,13 @@ internal sealed partial class VerdictApp : IDisposable
         return refusal;
     }
 
-    /// <summary>As <see cref="SetPeerVerified"/>, but only one try for the identity lock runs on the caller's
+    /// <summary>As <see cref="RemovePeerVerification"/>, but only one try for the identity lock runs on the caller's
     /// thread: with the lock free the task is completed on return; while another program holds it, the wait runs
     /// on the thread pool and the task completes when the change ends.</summary>
-    public Task<string?> SetPeerVerifiedAsync(string id, bool verified)
+    public Task<string?> RemovePeerVerificationAsync(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
-        return RaiseChangedOnSuccess(ChangePeersAsync(Verify(id, verified)));
+        return RaiseChangedOnSuccess(ChangePeersAsync(Unverify(id)));
     }
 
     /// <summary>Saves the update settings (docs/update.md). Refuses an interval outside 1 to 168 hours
@@ -639,21 +671,46 @@ internal sealed partial class VerdictApp : IDisposable
         return RaiseChangedOnSuccess(ChangePeersAsync(current => current.Add(peer)));
     }
 
-    /// <summary>The change that marks the peer <paramref name="id"/>; it throws <see cref="PeerUnknown"/> for an
-    /// unknown one.</summary>
-    private static Action<PeerBook> Verify(string id, bool verified)
+    /// <summary>The change that clears the Verified flag of the peer <paramref name="id"/>; it throws
+    /// <see cref="PeerUnknown"/> for an unknown one.</summary>
+    private static Action<PeerBook> Unverify(string id)
+    {
+        return current => current.SetVerified(Known(current, id).SigningKey, false);
+    }
+
+    /// <summary>The change that marks the peer of the <paramref name="compared"/> card Verified; it throws
+    /// <see cref="PeerUnknown"/> for an unknown one and <see cref="PeerCardChanged"/> when the card in the book
+    /// (read under the identity lock) has another name or fingerprint than the compared one.</summary>
+    private static Action<PeerBook> Verify(PeerView compared)
     {
         return current =>
         {
-            PublicIdentity? peer = current.Peers.FirstOrDefault(known => string.Equals(
-                ParticipantId.FromSigningKey(known.SigningKey).Value, id, StringComparison.Ordinal));
-            if (peer is null)
+            PublicIdentity peer = Known(current, compared.Id);
+            if (!string.Equals(peer.Name, compared.Name, StringComparison.Ordinal)
+                || !string.Equals(Fingerprint.Of(peer), compared.Fingerprint, StringComparison.Ordinal))
             {
-                throw new IdentityException(PeerUnknown);
+                throw new IdentityException(PeerCardChanged);
             }
 
-            current.SetVerified(peer.SigningKey, verified);
+            current.SetVerified(peer.SigningKey, true);
         };
+    }
+
+    private static PublicIdentity Known(PeerBook current, string id)
+    {
+        PublicIdentity? peer = current.Peers.FirstOrDefault(known => string.Equals(
+            ParticipantId.FromSigningKey(known.SigningKey).Value, id, StringComparison.Ordinal));
+        return peer ?? throw new IdentityException(PeerUnknown);
+    }
+
+    /// <summary>Raises <see cref="Changed"/> after a mark: on success, and on <see cref="PeerCardChanged"/>, which
+    /// took the book on disk into memory.</summary>
+    private void RaiseChangedAfter(string? refusal)
+    {
+        if (refusal is null || string.Equals(refusal, PeerCardChanged, StringComparison.Ordinal))
+        {
+            RaiseChanged();
+        }
     }
 
     private async Task<string?> RaiseChangedOnSuccess(Task<string?> change)
@@ -744,6 +801,13 @@ internal sealed partial class VerdictApp : IDisposable
             }
             catch (Exception error) when (IsStoreError(error))
             {
+                if (string.Equals(refusal, PeerCardChanged, StringComparison.Ordinal))
+                {
+                    // Nothing was written; the book on disk (with the changed card) is taken into memory, so the
+                    // page shows the card the user must compare now.
+                    ReloadPeers();
+                }
+
                 return PeerRefusal(error, refusal);
             }
         }
