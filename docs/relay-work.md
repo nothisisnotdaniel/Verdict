@@ -43,7 +43,7 @@ relay's user. For the bind mount `./data` here, IT still gives the host folder t
 
 1. On the VM: clone the repo, `cd deploy/relay/work`, `mkdir certs data`.
 2. Put `relay.crt` (PEM, full chain, server certificate first) and `relay.key` (PEM, no password, mode 600) in
-   `certs/`; `sudo chown 1654:1654 data && sudo chmod 700 data`.
+   `certs/`; `sudo chown 1654:1654 data && sudo chmod 700 data` (1654 is the aspnet image's app user, the Dockerfile's `$APP_UID`).
 3. `cp .env.example .env` and set `RELAY_HOST` to the internal DNS name.
 4. `docker compose up -d --build`; both services run and `relay` turns healthy.
 5. Test from the internal network: `curl -sS https://<name>/health` without `-k`; then two Verdict apps with the
