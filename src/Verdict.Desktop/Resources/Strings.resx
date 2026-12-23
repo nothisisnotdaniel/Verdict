@@ -825,4 +825,70 @@
   <data name="PeerFileUnreadable" xml:space="preserve">
     <value>Your peer list can't be read, so new mail isn't received. Check the data folder or restore peers.json.</value>
   </data>
+  <data name="IdentityFilePeer" xml:space="preserve">
+    <value>The peer file</value>
+  </data>
+  <data name="IdentityFileSettings" xml:space="preserve">
+    <value>The settings file</value>
+  </data>
+  <data name="IdentityFileRequest" xml:space="preserve">
+    <value>The request file</value>
+  </data>
+  <data name="IdentityFileRequestCopy" xml:space="preserve">
+    <value>The request file copy</value>
+  </data>
+  <data name="IdentityFileOutbox" xml:space="preserve">
+    <value>The outbox file</value>
+  </data>
+  <data name="IdentityFileTheme" xml:space="preserve">
+    <value>The theme file</value>
+  </data>
+  <data name="IdentityFileLock" xml:space="preserve">
+    <value>The lock file</value>
+  </data>
+  <data name="IdentityFileLog" xml:space="preserve">
+    <value>The log file</value>
+  </data>
+  <data name="IdentityFilePushed" xml:space="preserve">
+    <value>The pushed file</value>
+  </data>
+  <data name="IdentityFileKey" xml:space="preserve">
+    <value>A key file</value>
+  </data>
+  <data name="IdentityFileFolder" xml:space="preserve">
+    <value>The folder</value>
+  </data>
+  <data name="IdentityEndingLink" xml:space="preserve">
+    <value>{0} is a link.</value>
+  </data>
+  <data name="IdentityEndingInvalid" xml:space="preserve">
+    <value>{0} is not valid.</value>
+  </data>
+  <data name="IdentityEndingMissing" xml:space="preserve">
+    <value>{0} is missing.</value>
+  </data>
+  <data name="IdentityEndingNotRegular" xml:space="preserve">
+    <value>{0} is not a regular file.</value>
+  </data>
+  <data name="IdentityEndingNotFolder" xml:space="preserve">
+    <value>{0} is not a folder.</value>
+  </data>
+  <data name="IdentityEndingOtherOwner" xml:space="preserve">
+    <value>{0} is owned by another user.</value>
+  </data>
+  <data name="IdentityEndingOpenToOthers" xml:space="preserve">
+    <value>{0} grants access to group or others.</value>
+  </data>
+  <data name="IdentityEndingNotOpened" xml:space="preserve">
+    <value>{0} could not be opened.</value>
+  </data>
+  <data name="IdentityEndingNotChecked" xml:space="preserve">
+    <value>{0} could not be checked.</value>
+  </data>
+  <data name="IdentityEndingTooLarge" xml:space="preserve">
+    <value>{0} is too large.</value>
+  </data>
+  <data name="IdentityEndingNot32" xml:space="preserve">
+    <value>{0} does not have 32 bytes.</value>
+  </data>
 </root>
