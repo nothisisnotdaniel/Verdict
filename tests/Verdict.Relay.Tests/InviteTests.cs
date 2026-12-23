@@ -464,6 +464,27 @@ public sealed class InviteTests : IDisposable
         Assert.Equal(3, host.Store.InviteCount);
     }
 
+    // Job 820, AC-1 and AC-5: a 6to4 address shares the network bucket of the IPv4 /24 embedded in it.
+    [Fact]
+    public async Task Post_WhenA6to4AddressAndItsEmbeddedIpv4Share24_Is429ForThat24()
+    {
+        using RelayHost host = new(folder, Relays.Clock(), Caps(1000, 20, networkMaxInvites: 2));
+        using HttpResponseMessage first = await PutAsync(host.Client, Id(1), Card, "198.51.100.1");
+        using HttpResponseMessage second = await PutAsync(host.Client, Id(2), Card, "2002:c633:6402::1");
+
+        using HttpResponseMessage third = await PutAsync(host.Client, Id(3), Card, "2002:c633:6403:5::1");
+        int countAfterRefusal = host.Store.InviteCount;
+        using HttpResponseMessage other = await PutAsync(host.Client, Id(3), Card, "2002:c633:6501::1");
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+        Assert.Equal("network full", await third.Content.ReadAsStringAsync());
+        Assert.Equal(2, countAfterRefusal);
+        Assert.Equal(HttpStatusCode.Created, other.StatusCode);
+        Assert.Equal(3, host.Store.InviteCount);
+    }
+
     // Job 747, AC-3: client full wins over network full, network full over an id that exists.
     [Fact]
     public async Task Post_ChecksTheClientThenTheNetworkThenTheId()
@@ -569,6 +590,11 @@ public sealed class InviteTests : IDisposable
     [InlineData("198.51.100.7", "198.51.100.7", "198.51.100.0/24")]
     [InlineData("::ffff:198.51.100.7", "198.51.100.7", "198.51.100.0/24")]
     [InlineData("unknown", "unknown", "unknown")]
+    // Job 820, AC-4 and AC-6: a 6to4 address counts by its embedded IPv4 /24; outside 2002::/16 the /48 stays.
+    [InlineData("2002:c633:6407:1:2:3:4:5", "2002:c633:6407:1::/64", "198.51.100.0/24")]
+    [InlineData("2002:c633:64ff::1", "2002:c633:64ff::/64", "198.51.100.0/24")]
+    [InlineData("2002:c633:6401:1:2:3:4:5", "2002:c633:6401:1::/64", "198.51.100.0/24")]
+    [InlineData("2003:c633:6401::1", "2003:c633:6401::/64", "2003:c633:6401::/48")]
     public void Prefixes_AreThe64AndThe48_OrTheAddressAndThe24(string client, string prefix, string network)
     {
         Assert.Equal(prefix, ClientShare.PrefixOf(client));
