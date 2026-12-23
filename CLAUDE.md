@@ -74,6 +74,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Decision model](docs/model.md): `DecisionRequest` and its types, the decision rules, transitions and refused actions.
 - [Relay](docs/relay.md): the mailbox relay and its client: protocol, endpoints, settings, quotas, retention, backup,
   install, setups and self-update.
+- [Relay at work](docs/relay-work.md): `deploy/relay/work/`, the relay in Docker behind Caddy with a company
+  certificate on 443: files, why Caddy shares the relay's network, the image fixes, setup (untested).
 - [Identity](docs/identity.md): instance keys on disk, peer cards and the peer book, the sealed and signed envelope,
   refusals, signed verdicts.
 - [Desktop app](docs/desktop.md): the Photino.Blazor app: data folder and its files, `VerdictApp`, inbound rules,

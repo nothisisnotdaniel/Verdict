@@ -24,6 +24,8 @@
   <ItemGroup>
     <!-- One shared copy of the temp folder delete with a bounded retry (relay.db may stay locked on Windows). -->
     <Compile Include="..\Shared\TempFolders.cs" Link="TempFolders.cs" />
+    <!-- The deploy file tests (job 830) read the committed Docker files. -->
+    <Compile Include="..\Verdict.Core.Tests\RepoFiles.cs" Link="Shared\RepoFiles.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,41 @@
+# The Verdict relay at work behind Caddy with the company's certificate (docs/relay-work.md). Untested until someone
+# runs it. From deploy/relay/work/, with certs/, data/ and .env in place: docker compose up -d --build
+services:
+  relay:
+    build:
+      context: ../../..
+      dockerfile: deploy/relay/Dockerfile
+    image: verdict-relay
+    restart: unless-stopped
+    environment:
+      # Listen on loopback only; Caddy reaches it there (overrides the image's 0.0.0.0 setting).
+      Urls: "http://127.0.0.1:5480"
+      # Caddy shares this container's network namespace, so its forwarded client address comes from loopback.
+      Relay__TrustForwardedFor: "true"
+      Relay__UpdatesEnabled: "false"
+    volumes:
+      - ./data:/data
+    # The pair's only open port. Caddy listens on it; the relay itself is never published.
+    ports:
+      - "443:443"
+    healthcheck:
+      test: ["CMD", "dotnet", "verdict-relay.dll", "--health-check"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    network_mode: "service:relay"
+    depends_on:
+      - relay
+    environment:
+      RELAY_HOST: ${RELAY_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - caddy-data:/data
+
+volumes:
+  caddy-data:
