@@ -57,15 +57,13 @@ public sealed class InviteCode
     {
         get
         {
+            byte acc = 0;
             foreach (byte b in replyKey)
             {
-                if (b != 0)
-                {
-                    return false;
-                }
+                acc |= b;
             }
 
-            return true;
+            return acc == 0;
         }
     }
 
