@@ -135,8 +135,8 @@ A warning is built by `ThemeTokens.Warnings(theme, maps, texts)` from resource s
 (`ThemeTokens.Label(token, texts)`: `Token-<name>`, or for a status pill `TokenStatusText` / `TokenStatusPill` with
 `TokenStatus-<key>`) and the two ratios in the culture's number format (`1,0:1` in German). A German label is the
 editor's field for the token where one exists (`Text der Seitenleiste`, `Badge-Hintergrund`). The overloads without
-`Texts` give the English texts; `--accent-primary-hover` has no English label and shows as its token name in
-English, as before, and as `Akzentfarbe (Hover)` in German. The editor keeps the maps of its last preview and builds
+`Texts` give the English texts; `--accent-primary-hover` is `Accent hover` in English and
+`Akzentfarbe (Hover)` in German. The editor keeps the maps of its last preview and builds
 the warnings on every render, so both languages list the same pairs in the same order.
 
 Changes to the mockup palette (`app.css` and the Verdict table alike) so Verdict meets them:
