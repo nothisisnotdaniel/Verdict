@@ -186,7 +186,7 @@ internal static class Scenes
         SceneWorld world = new(new DateTimeOffset(2026, 2, 20, 8, 5, 0, TimeSpan.Zero));
         try
         {
-            Assert.Null(world.B.SetPeerVerified(world.A.OwnId, true));
+            Assert.Null(world.B.MarkVerified(world.A.OwnId));
             world.Ask(world.C, new SceneRequest
             {
                 Question = "Fallback relay host when primary fails",
@@ -291,7 +291,7 @@ internal static class Scenes
         SceneWorld world = new(Now);
         try
         {
-            Assert.Null(world.A.SetPeerVerified(world.B.OwnId, true));
+            Assert.Null(world.A.MarkVerified(world.B.OwnId));
             string key = await world.AskDatabaseAsync();
             world.Ask(world.B, new SceneRequest
             {

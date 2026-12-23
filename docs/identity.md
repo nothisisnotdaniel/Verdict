@@ -338,7 +338,8 @@ programs until both are updated; nothing else breaks, and no message is refused.
 `peers.json` with the book it loaded at its start, which drops a peer the other app added since. Update Verdict
 before Context shares its data folder.
 
-The desktop app uses `Change` for `AddPeer` and `SetPeerVerified` and `LoadIfChanged` before each received message
+The desktop app uses `Change` for `AddPeer`, `MarkPeerVerified` and `RemovePeerVerification` (the mark checks,
+inside the change, that the saved card still has the compared name and fingerprint, job 822) and `LoadIfChanged` before each received message
 ([desktop.md](desktop.md)). Since job 814 it waits for the lock (`LockForChange`) outside its state lock, off the
 UI thread for the pages' calls, and only then takes the state lock for `Change(held, …)`; a peer change that times
 out says "The data folder is in use by another program.". A received `invite-reply` is taken under the state

@@ -153,6 +153,9 @@
   <data name="The peer is not known." xml:space="preserve">
     <value>Der Kontakt ist nicht bekannt.</value>
   </data>
+  <data name="The peer's card changed while you compared. Compare the fingerprints again." xml:space="preserve">
+    <value>Die Kontaktkarte hat sich geändert, während Sie verglichen haben. Vergleichen Sie die Fingerabdrücke noch einmal.</value>
+  </data>
   <data name="The proposer has too many open requests here." xml:space="preserve">
     <value>Die vorschlagende Person hat hier zu viele offene Anfragen.</value>
   </data>
