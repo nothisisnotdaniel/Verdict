@@ -243,8 +243,26 @@ public sealed class PeerFileBannerTests : IDisposable
 
     private static void Show(IRenderedComponent<App> cut, string label)
     {
-        cut.FindAll("nav.nav button").Single(button => button.TextContent.Contains(label, StringComparison.Ordinal))
-            .Click();
+        // A render between the find and the click (peers-file check, banner) replaces the button: find it again.
+        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        bool clicked = false;
+        while (!clicked)
+        {
+            IElement? button = null;
+            cut.WaitForAssertion(
+                () => button = cut.FindAll("nav.nav button").Single(item => item.TextContent.Contains(
+                    label, StringComparison.Ordinal)),
+                Wait.Limit);
+            try
+            {
+                button!.Click();
+                clicked = true;
+            }
+            catch (Bunit.Rendering.UnknownEventHandlerIdException) when (watch.Elapsed < Wait.Limit)
+            {
+            }
+        }
+
         cut.WaitForAssertion(() => Assert.Equal(label, cut.Find("h1.page-title").TextContent), Wait.Limit);
     }
 }
