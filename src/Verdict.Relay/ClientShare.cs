@@ -53,9 +53,9 @@ internal sealed class ClientShare
         return new IPAddress(bytes).ToString() + "/64";
     }
 
-    /// <summary>The network an invite also counts for: <c>a.b.c.0/24</c> for IPv4 (also IPv4-mapped IPv6),
-    /// <c>prefix::/48</c> for IPv6, the text itself when it is no address. Messages and the rate limit do not use
-    /// it.</summary>
+    /// <summary>The network an invite also counts for: <c>a.b.c.0/24</c> for IPv4 (also IPv4-mapped IPv6, and a
+    /// 6to4 address in <c>2002::/16</c>, by the IPv4 address in its bytes 2 to 5), <c>prefix::/48</c> for other
+    /// IPv6, the text itself when it is no address. Messages and the rate limit do not use it.</summary>
     internal static string NetworkPrefixOf(string client)
     {
         if (!IPAddress.TryParse(client, out IPAddress? address))
@@ -73,6 +73,11 @@ internal sealed class ClientShare
         {
             bytes[3] = 0;
             return new IPAddress(bytes).ToString() + "/24";
+        }
+
+        if (bytes[0] == 0x20 && bytes[1] == 0x02)
+        {
+            return new IPAddress([bytes[2], bytes[3], bytes[4], 0]).ToString() + "/24";
         }
 
         Array.Clear(bytes, 6, 10);
