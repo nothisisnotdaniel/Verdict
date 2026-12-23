@@ -1,0 +1,341 @@
+using AngleSharp.Dom;
+using Bunit;
+using Verdict.Core;
+using Verdict.Identity;
+
+namespace Verdict.Desktop.Tests;
+
+/// <summary>Job 826 AC-2, AC-12 to AC-14: the suggest controls on a participant's Request page, the proposer's
+/// Suggestions section, the arguments-changed notice, cleaned peer text and the German texts. A proposes (SQLite:
+/// small, no server / one writer; Postgres: many writers / a server to run), B decides, C is consulted.</summary>
+public sealed class SuggestionPageTests : IDisposable
+{
+    private readonly Trio trio = new();
+    private readonly Pages pages = new();
+
+    public void Dispose()
+    {
+        pages.Dispose();
+        trio.Dispose();
+    }
+
+    /// <summary>The nine changes: the control (in the slot of option 0 or 1, the n-th match), the text typed (null
+    /// for none) and what the stored suggestion then holds.</summary>
+    public static TheoryData<string, string, int, int, string?> Controls => new()
+    {
+        { nameof(SuggestionChange.AddOption), "button.suggest-add-option", -1, 0, "MySQL" },
+        { nameof(SuggestionChange.DropOption), "button.suggest-drop", 1, 0, null },
+        { nameof(SuggestionChange.RenameOption), "button.suggest-rename", 0, 0, "SQLite 3" },
+        { nameof(SuggestionChange.AddPro), "button.suggest-add-pro", 0, 0, "fast" },
+        { nameof(SuggestionChange.AddCon), "button.suggest-add-con", 1, 0, "costly" },
+        { nameof(SuggestionChange.DropPro), "button.suggest-drop-pro", 0, 1, null },
+        { nameof(SuggestionChange.DropCon), "button.suggest-drop-con", 0, 0, null },
+        { nameof(SuggestionChange.ChangePro), "button.suggest-change-pro", 1, 0, "many readers" },
+        { nameof(SuggestionChange.ChangeCon), "button.suggest-change-con", 1, 0, "a server" },
+    };
+
+    // AC-2, AC-12: the consulted person sends each change through its control and inline form (with a reason);
+    // the page has no select, and the suggestion is listed as Waiting under Your suggestions.
+    [Theory]
+    [MemberData(nameof(Controls))]
+    public async Task Participant_SendsEachChange(string name, string control, int slot, int nth, string? text)
+    {
+        SuggestionChange change = Enum.Parse<SuggestionChange>(name);
+        string key = await trio.AskAsync();
+        IRenderedComponent<RequestPage> cut = Render(trio.C, key);
+        Assert.Equal(2, cut.FindAll(".option-slot").Count);
+        Assert.Empty(cut.FindAll("select"));
+        Assert.Empty(cut.FindAll("section.own-suggestions"));
+
+        IElement scope = slot < 0 ? cut.Find(".suggest-new-option") : cut.FindAll(".option-slot")[slot];
+        scope.QuerySelectorAll(control)[nth].Click();
+        IElement form = cut.Find(".suggest-form");
+        Assert.Equal("group", form.GetAttribute("role"));
+        if (change is SuggestionChange.RenameOption)
+        {
+            Assert.Equal("SQLite", cut.Find(".suggest-form input.suggest-text").GetAttribute("value"));
+        }
+
+        if (text is not null)
+        {
+            cut.Find(".suggest-form input.suggest-text").Change(text);
+        }
+        else
+        {
+            Assert.Empty(cut.FindAll(".suggest-form input.suggest-text"));
+        }
+
+        if (change is SuggestionChange.AddOption)
+        {
+            cut.Find(".suggest-form textarea.suggest-pros").Change("known\nfree");
+        }
+
+        cut.Find(".suggest-form input.suggest-reason").Change("because");
+        Assert.Empty(cut.FindAll("select"));
+        cut.Find("button.send-suggestion").Click();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("li.own-suggestion")), Wait.Limit);
+        Assert.Empty(cut.FindAll(".suggest-form"));
+        Assert.Equal("Waiting", cut.Find("li.own-suggestion .suggestion-status").TextContent);
+        Assert.Equal("Your suggestions", cut.Find("section.own-suggestions h2").TextContent);
+        SuggestionView stored = Assert.Single(trio.C.Find(key)!.Suggestions);
+        Assert.Equal((change, "because"), (stored.Change, stored.Reason));
+        Assert.Equal(text, stored.Text);
+        if (change is SuggestionChange.AddOption)
+        {
+            Assert.Equal(["known", "free"], stored.Pros);
+        }
+
+        Assert.Equal(1, trio.C.Undelivered);
+    }
+
+    // AC-12: every card has Rename, Drop, Add pro and Add con, every pro and con has Change and Drop, below the
+    // cards is Suggest an option; the proposer's own page has none of them.
+    [Fact]
+    public async Task Participant_HasEveryControl_ProposerNone()
+    {
+        string key = await trio.AskAsync();
+        IRenderedComponent<RequestPage> cut = Render(trio.B, key);
+
+        foreach (IElement slot in cut.FindAll(".option-slot"))
+        {
+            Assert.Equal(
+                ["Rename", "Drop", "Add pro", "Add con"],
+                slot.QuerySelectorAll(".suggest-actions button").Select(button => button.TextContent));
+            foreach (IElement argument in slot.QuerySelectorAll("li.suggest-argument"))
+            {
+                Assert.Equal(
+                    ["Change", "Drop"], argument.QuerySelectorAll("button").Select(button => button.TextContent));
+            }
+        }
+
+        Assert.Equal(3, cut.FindAll(".option-slot")[0].QuerySelectorAll("li.suggest-argument").Length);
+        Assert.Equal(
+            "Suggest renaming SQLite", cut.Find(".option-slot button.suggest-rename").GetAttribute("aria-label"));
+        Assert.Equal("Suggest an option", cut.Find("button.suggest-add-option").TextContent);
+
+        IRenderedComponent<RequestPage> atA = Render(trio.A, key);
+        Assert.Empty(atA.FindAll(".option-slot"));
+        Assert.Empty(atA.FindAll(".suggest-tools"));
+        Assert.Empty(atA.FindAll("button.suggest-add-option"));
+        Assert.Empty(atA.FindAll("section.suggestions"));
+    }
+
+    // AC-5, AC-12: a blank text is refused with the model's text (role=alert) and the form stays open.
+    [Fact]
+    public async Task Participant_BlankText_RefusedFormKept()
+    {
+        string key = await trio.AskAsync();
+        IRenderedComponent<RequestPage> cut = Render(trio.C, key);
+        cut.Find(".option-slot button.suggest-add-pro").Click();
+        cut.Find("button.send-suggestion").Click();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.suggest-error")), Wait.Limit);
+        Assert.Equal("alert", cut.Find("p.suggest-error").GetAttribute("role"));
+        Assert.Equal("A suggestion needs text.", cut.Find("p.suggest-error").TextContent);
+        Assert.Single(cut.FindAll(".suggest-form"));
+        Assert.Empty(trio.C.Find(key)!.Suggestions);
+
+        cut.Find("button.cancel-suggestion").Click();
+        Assert.Empty(cut.FindAll(".suggest-form"));
+    }
+
+    // AC-2, AC-13: the proposer sees each suggestion with its author, verified mark, change line and reason; an
+    // acceptable one has Accept and Reject; one that would leave a single option has Accept disabled with the
+    // refusal (role=status). Accept applies it; Reject with a note records the note.
+    [Fact]
+    public async Task Proposer_AcceptsAndRejects()
+    {
+        string key = await trio.AskAsync();
+        Assert.Null(trio.C.Suggest(key, new SuggestionDraft
+        {
+            Change = SuggestionChange.AddPro, OptionId = "o1", Text = "fast", Reason = "Benchmarks.",
+        }));
+        Assert.Null(trio.B.Suggest(key, new SuggestionDraft
+        {
+            Change = SuggestionChange.DropOption, OptionId = "o2", Old = "Postgres",
+        }));
+        await Network.PollAsync(trio.C, trio.B, trio.A);
+        Assert.Null(trio.A.MarkVerified(trio.C.OwnId));
+
+        IRenderedComponent<RequestPage> cut = Render(trio.A, key);
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("article.suggestion").Count), Wait.Limit);
+        Assert.Equal("Suggestions", cut.Find("section.suggestions h2").TextContent);
+        IElement carol = Article(cut, "Carol");
+        Assert.NotNull(carol.QuerySelector(".verified"));
+        Assert.Equal("Add the pro “fast” to “SQLite”", carol.QuerySelector(".change-line")!.TextContent);
+        Assert.Equal("Reason: Benchmarks.", carol.QuerySelector(".suggestion-reason")!.TextContent);
+        Assert.False(carol.QuerySelector("button.accept-suggestion")!.HasAttribute("disabled"));
+        Assert.Equal("Accept", carol.QuerySelector("button.accept-suggestion")!.TextContent);
+        Assert.Equal("Reject", carol.QuerySelector("button.reject-suggestion")!.TextContent);
+        Assert.Null(carol.QuerySelector(".suggestion-refusal"));
+        IElement bob = Article(cut, "Bob");
+        Assert.True(bob.QuerySelector("button.accept-suggestion")!.HasAttribute("disabled"));
+        IElement refusal = bob.QuerySelector("p.suggestion-refusal")!;
+        Assert.Equal("status", refusal.GetAttribute("role"));
+        Assert.Equal("A request needs at least two options.", refusal.QuerySelector("span")!.TextContent);
+
+        Article(cut, "Carol").QuerySelector("button.accept-suggestion")!.Click();
+        cut.WaitForAssertion(
+            () => Assert.Equal("Accepted", Article(cut, "Carol").QuerySelector(".suggestion-status")!.TextContent),
+            Wait.Limit);
+        Assert.Equal(["small", "no server", "fast"], trio.A.Find(key)!.Options[0].Pros);
+
+        Article(cut, "Bob").QuerySelector("input.suggestion-note")!.Change("We need both.");
+        Article(cut, "Bob").QuerySelector("button.reject-suggestion")!.Click();
+        cut.WaitForAssertion(
+            () => Assert.Equal("Rejected", Article(cut, "Bob").QuerySelector(".suggestion-status")!.TextContent),
+            Wait.Limit);
+        Assert.Equal("Note: We need both.", Article(cut, "Bob").QuerySelector(".suggestion-note-text")!.TextContent);
+        Assert.Empty(cut.FindAll("button.accept-suggestion"));
+        Assert.Empty(cut.FindAll("p.suggestion-error"));
+
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+        IRenderedComponent<RequestPage> atB = Render(trio.B, key);
+        Assert.Equal("Rejected", atB.Find("li.own-suggestion .suggestion-status").TextContent);
+        Assert.Equal("Note: We need both.", atB.Find("li.own-suggestion .suggestion-note-text").TextContent);
+    }
+
+    // AC-13: an answer that cannot be saved shows its refusal (role=alert) on that suggestion.
+    [Fact]
+    public async Task Proposer_AnswerRefused_ShowsAlert()
+    {
+        string key = await trio.AskAsync();
+        Assert.Null(trio.C.Suggest(
+            key, new SuggestionDraft { Change = SuggestionChange.AddCon, OptionId = "o1", Text = "slow" }));
+        await Network.PollAsync(trio.C, trio.A);
+        IRenderedComponent<RequestPage> cut = Render(trio.A, key);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("article.suggestion")), Wait.Limit);
+        string blocker = Path.Combine(trio.Net.FolderOf("Alice"), RequestStore.FileName + ".new");
+        Directory.CreateDirectory(blocker);
+
+        cut.Find("button.accept-suggestion").Click();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.suggestion-error")), Wait.Limit);
+        Assert.Equal("alert", cut.Find("p.suggestion-error").GetAttribute("role"));
+        Assert.Equal(VerdictApp.SaveFailed, cut.Find("p.suggestion-error").TextContent);
+        Directory.Delete(blocker);
+        Assert.Equal(SuggestionStatus.Pending, Assert.Single(trio.A.Find(key)!.Suggestions).Status);
+    }
+
+    // AC-13: peer text in a suggestion (title, argument, reason, note) is shown cleaned: no bidi override reaches
+    // the page.
+    [Fact]
+    public async Task PeerText_Cleaned()
+    {
+        string key = await trio.AskAsync();
+        const string Evil = "fast\u202Eevil";
+        Assert.Null(trio.C.Suggest(key, new SuggestionDraft
+        {
+            Change = SuggestionChange.AddOption, Text = "My\u202ESQL", Pros = Evil, Reason = "why\u202Enot",
+        }));
+        await Network.PollAsync(trio.C, trio.A);
+
+        IRenderedComponent<RequestPage> cut = Render(trio.A, key);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("article.suggestion")), Wait.Limit);
+        IElement article = cut.Find("article.suggestion");
+
+        Assert.DoesNotContain('\u202E', article.TextContent);
+        Assert.Contains(SafeText.OneLine("My\u202ESQL"), article.QuerySelector(".change-line")!.TextContent);
+        Assert.Equal(
+            "Reason: " + SafeText.Clean("why\u202Enot"), article.QuerySelector(".suggestion-reason")!.TextContent);
+        Assert.Contains(SafeText.Clean(Evil), article.TextContent);
+
+        string id = Assert.Single(trio.A.Find(key)!.Suggestions).Id;
+        Assert.Null(trio.A.RejectSuggestion(key, id, "no\u202Ethanks"));
+        await Network.PollAsync(trio.A, trio.C);
+        IRenderedComponent<RequestPage> atC = Render(trio.C, key);
+        Assert.DoesNotContain('\u202E', atC.Find("section.own-suggestions").TextContent);
+        Assert.Equal(
+            "Note: " + SafeText.Clean("no\u202Ethanks"),
+            atC.Find("li.own-suggestion .suggestion-note-text").TextContent);
+    }
+
+    // AC-12: after an accepted pro change the participants see "The proposer changed the arguments on <date>."
+    // (role=status); the proposer does not.
+    [Fact]
+    public async Task ArgumentsChanged_NoticeOnParticipants()
+    {
+        string key = await trio.AskAsync();
+        Assert.Null(trio.B.Suggest(key, new SuggestionDraft
+        {
+            Change = SuggestionChange.DropCon, OptionId = "o2", Index = 0, Old = "a server to run",
+        }));
+        await Network.PollAsync(trio.B, trio.A);
+        DateTimeOffset at = trio.Net.Clock.GetUtcNow();
+        Assert.Null(trio.A.AcceptSuggestion(key, Assert.Single(trio.A.Find(key)!.Suggestions).Id));
+        await Network.PollAsync(trio.A, trio.B, trio.C);
+
+        foreach (VerdictApp app in new[] { trio.B, trio.C })
+        {
+            IRenderedComponent<RequestPage> cut = Render(app, key);
+            IElement notice = cut.Find("p.arguments-changed");
+            Assert.Equal("status", notice.GetAttribute("role"));
+            Assert.Equal(
+                $"The proposer changed the arguments on {app.Texts.Date(at, app.Time)}.", notice.TextContent);
+        }
+
+        Assert.Empty(Render(trio.A, key).FindAll("p.arguments-changed"));
+        Assert.Equal("Accepted", Render(trio.B, key).Find("li.own-suggestion .suggestion-status").TextContent);
+    }
+
+    // AC-14: in German the participant's controls, own list and notice and the proposer's section show the German
+    // texts.
+    [Fact]
+    public async Task German_Texts()
+    {
+        foreach (VerdictApp app in new[] { trio.A, trio.B })
+        {
+            Assert.Null(app.SetLanguage(VerdictSettings.LanguageGerman));
+        }
+
+        string key = await trio.AskAsync();
+        IRenderedComponent<RequestPage> atB = Render(trio.B, key);
+        Assert.Equal(
+            ["Umbenennen", "Entfernen", "Pro hinzufügen", "Contra hinzufügen"],
+            atB.FindAll(".option-slot")[0].QuerySelectorAll(".suggest-actions button").Select(b => b.TextContent));
+        Assert.Equal("Ändern", atB.Find("li.suggest-argument button").TextContent);
+        Assert.Equal("Option vorschlagen", atB.Find("button.suggest-add-option").TextContent);
+        atB.Find(".option-slot button.suggest-rename").Click();
+        Assert.Equal("Vorschlag senden", atB.Find("button.send-suggestion").TextContent);
+        atB.Find(".suggest-form input.suggest-text").Change("SQLite 3");
+        atB.Find("button.send-suggestion").Click();
+        atB.WaitForAssertion(() => Assert.Single(atB.FindAll("li.own-suggestion")), Wait.Limit);
+        Assert.Equal("Ihre Vorschläge", atB.Find("section.own-suggestions h2").TextContent);
+        Assert.Equal("Wartet", atB.Find("li.own-suggestion .suggestion-status").TextContent);
+        Assert.Equal("„SQLite“ in „SQLite 3“ umbenennen", atB.Find("li.own-suggestion .change-line").TextContent);
+
+        await Network.PollAsync(trio.B, trio.A);
+        IRenderedComponent<RequestPage> atA = Render(trio.A, key);
+        atA.WaitForAssertion(() => Assert.Single(atA.FindAll("article.suggestion")), Wait.Limit);
+        Assert.Equal("Vorschläge", atA.Find("section.suggestions h2").TextContent);
+        Assert.Equal("Annehmen", atA.Find("button.accept-suggestion").TextContent);
+        Assert.Equal("Ablehnen", atA.Find("button.reject-suggestion").TextContent);
+        atA.Find("button.reject-suggestion").Click();
+        atA.WaitForAssertion(
+            () => Assert.Equal("Abgelehnt", atA.Find("article.suggestion .suggestion-status").TextContent), Wait.Limit);
+
+        Assert.Null(trio.B.Suggest(
+            key, new SuggestionDraft { Change = SuggestionChange.AddPro, OptionId = "o2", Text = "x" }));
+        await Network.PollAsync(trio.B, trio.A);
+        DateTimeOffset at = trio.Net.Clock.GetUtcNow();
+        Assert.Null(trio.A.AcceptSuggestion(key, trio.A.Find(key)!.Suggestions[^1].Id));
+        await Network.PollAsync(trio.A, trio.B);
+        Assert.Equal(
+            $"Die vorschlagende Person hat die Argumente am {trio.B.Texts.Date(at, trio.B.Time)} geändert.",
+            Render(trio.B, key).Find("p.arguments-changed").TextContent);
+    }
+
+    private IRenderedComponent<RequestPage> Render(VerdictApp app, string key)
+    {
+        IRenderedComponent<RequestPage> cut = pages.Render<RequestPage>(app, p => p.Add(x => x.Key, key));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("article.request-detail")), Wait.Limit);
+        return cut;
+    }
+
+    private static IElement Article(IRenderedComponent<RequestPage> cut, string author)
+    {
+        return cut.FindAll("article.suggestion")
+            .Single(article => article.QuerySelector(".suggestion-author")!.TextContent == author);
+    }
+}

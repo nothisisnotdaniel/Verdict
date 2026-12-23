@@ -191,6 +191,61 @@ internal sealed class RequestView
     /// names the decided option, or the proposer when it decided as proposer. Empty for a participant (the update does
     /// not carry the verdicts) and while the request is not decided.</summary>
     public required IReadOnlyList<DecidedByView> DecidedBy { get; init; }
+
+    /// <summary>The suggestions (job 826): every one on the proposer's instance, only this instance's own on a
+    /// participant's copy; oldest first.</summary>
+    public required IReadOnlyList<SuggestionView> Suggestions { get; init; }
+
+    /// <summary>True when this instance decides or is consulted (not the proposer) and the request is open: the page
+    /// shows the suggest controls.</summary>
+    public required bool CanSuggest { get; init; }
+
+    /// <summary>True when this instance proposed the request and it is open: the page offers Accept and Reject on
+    /// each pending suggestion.</summary>
+    public required bool CanAnswerSuggestions { get; init; }
+
+    /// <summary>When the proposer last accepted a pro or con change in this round, or null.</summary>
+    public required DateTimeOffset? ArgumentsChangedAt { get; init; }
+}
+
+/// <summary>One suggestion of a shown request (job 826). Titles, arguments, reason and note are peer text.</summary>
+internal sealed class SuggestionView
+{
+    public required string Id { get; init; }
+
+    public required string AuthorName { get; init; }
+
+    /// <summary>True when the author is a peer marked Verified (never this instance).</summary>
+    public required bool AuthorVerified { get; init; }
+
+    public required DateTimeOffset At { get; init; }
+
+    public required SuggestionChange Change { get; init; }
+
+    /// <summary>The current title of the option the change is about, else <see cref="SuggestionEdit.Old"/> for a
+    /// drop or rename, else null (a new option, or an option that is gone).</summary>
+    public required string? OptionTitle { get; init; }
+
+    /// <summary>The option title, pro or con the participant saw (drop, rename, change), or null.</summary>
+    public required string? Old { get; init; }
+
+    /// <summary>The new title, pro or con, or null for a drop.</summary>
+    public required string? Text { get; init; }
+
+    public required IReadOnlyList<string> Pros { get; init; }
+
+    public required IReadOnlyList<string> Cons { get; init; }
+
+    public required string? Reason { get; init; }
+
+    public required SuggestionStatus Status { get; init; }
+
+    /// <summary>The proposer's note on a rejection, or null.</summary>
+    public required string? Note { get; init; }
+
+    /// <summary>On the proposer's instance, why Accept is refused for this pending suggestion
+    /// (<see cref="DecisionRequest.CheckSuggestion"/>), or null when it can be accepted.</summary>
+    public required string? Refusal { get; init; }
 }
 
 /// <summary>One person who decided a request, as the proposer sees it. Name and reason are peer text.</summary>
@@ -299,4 +354,26 @@ internal sealed class OptionDraft
     public string Pros { get; set; } = "";
 
     public string Cons { get; set; } = "";
+}
+
+/// <summary>What the suggest form of the Request page sends (job 826): the change, the option and pro or con it is
+/// about (with the text shown, so a stale suggestion is refused), the new text, a new option's pros and cons one per
+/// line, and an optional reason. Fields the change does not use are left as they are and ignored.</summary>
+internal sealed class SuggestionDraft
+{
+    public SuggestionChange Change { get; set; }
+
+    public string? OptionId { get; set; }
+
+    public int? Index { get; set; }
+
+    public string? Old { get; set; }
+
+    public string Text { get; set; } = "";
+
+    public string Pros { get; set; } = "";
+
+    public string Cons { get; set; } = "";
+
+    public string Reason { get; set; } = "";
 }

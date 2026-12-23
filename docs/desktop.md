@@ -25,7 +25,7 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `settings.json` | `SettingsStore` | `{"version":4,"name","relayUrl","updates":{"enabled","channel","intervalHours"},"appearance":{"theme"},"language"}`; `language` is `system`, `en` or `de` (any other value refuses the file as not valid); no file: no name, no relay, update defaults, theme `verdict`, language `system`; version 3 (without `language`) loads with language `system`, version 2 (also without `appearance`) with theme `verdict`, version 1 (also without `updates`) with the update defaults as well, and the next save first keeps the older file as `settings.v3.json`, `settings.v2.json` or `settings.v1.json`, byte for byte, owner-only, never overwriting an existing copy ([update.md](update.md), [themes.md](themes.md), [Language](#language)) |
 | `themes/` | `ThemeStore` | custom themes, one `<slug>.json` each, in Context's format ([themes.md](themes.md)) |
 | `update.log` | `UpdateLog` | one line per update check, the newest 100 ([update.md](update.md)) |
-| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant `reminded` (when the reminder was sent or taken, else null) and `reopened` (asker only: when the asker reopened the request into its current round, else null; job 724); version 5 (version 4, without `reopened`, loads with no reopen time; version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 5, after it first keeps the older file as it is in `requests.v4.json`, `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy; when that copy cannot be written the save stops with `RequestCopyException` before `requests.json` is touched, and the copy is tried again on the next save; a `requests.json` that cannot be read for the copy keeps its own error); at most 64 MiB, and a received change is saved only while the file stays within the inbound byte budget (`Save(requests, maxBytes)` refuses a larger file with `RequestFileFullException` before writing anything) |
+| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant `reminded` (when the reminder was sent or taken, else null) and `reopened` (asker only: when the asker reopened the request into its current round, else null; job 724; also set when an accepted suggestion starts a new round, job 826); version 6 (version 5, without the record's `suggestions` and `argumentsChangedAt`, loads with no suggestions; version 4, also without `reopened`, loads with no reopen time as well; version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 6, after it first keeps the older file as it is in `requests.v5.json`, `requests.v4.json`, `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy; when that copy cannot be written the save stops with `RequestCopyException` before `requests.json` is touched, and the copy is tried again on the next save; a `requests.json` that cannot be read for the copy keeps its own error); at most 64 MiB, and a received change is saved only while the file stays within the inbound byte budget (`Save(requests, maxBytes)` refuses a larger file with `RequestFileFullException` before writing anything) |
 | `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
 
@@ -156,6 +156,29 @@ Actions return null or a fixed text (never peer text):
   asked, `Decided`, still in that round, else "The superseded decision has changed; choose it again." and nothing is
   sent. The ref stays on this instance (for the outputs); participants do not get it.
 
+### Suggestions (job 826)
+
+- `Suggest(key, SuggestionDraft)` on a participant (decider or consulted person, request open): the model checks the
+  suggestion on the copy ([model.md](model.md), "Suggestions"; its refusals come back as their text), one sealed
+  `suggestion` goes to the asker, and the copy stores the suggestion as pending. A sealed suggestion over 65536
+  bytes is refused ("The suggestion is too large to send.") and nothing is stored or sent. The draft's `Pros` and
+  `Cons` (for `AddOption`) are one argument per line; a blank reason is none.
+- A copy holds only this instance's own suggestions, and they are kept across updates (an update never carries
+  suggestions); the asker's copy holds every suggestion it took.
+- `CheckSuggestion(key, id)` on the asker: the model's `CheckSuggestion`, null when Accept would succeed.
+- `AcceptSuggestion(key, id)`: a due deadline is applied first, as for comments. The change is saved and sent as an
+  update (with the options, [messages.md](messages.md)) to every participant, and a `suggestion-answer` goes to the
+  author. An option change (`AddOption`, `DropOption`, `RenameOption`) starts a new round, so it also stores the
+  accept time as `reopened` and clears `reminded`; a participant taking that update clears its own verdict choice
+  and its reminder and can give a verdict again, and a verdict for the old round is dropped ("The verdict is for
+  another round."). A pro or con change keeps the round and the verdicts and sets `argumentsChangedAt`.
+- `RejectSuggestion(key, id, note)`: a due deadline is applied first; the answer (with the optional note) is saved
+  and only the `suggestion-answer` is sent; the request does not change, so no update goes out.
+- `RequestView` adds `Suggestions` (`SuggestionView`: author name and verified flag, time, change, option title,
+  old and new text, the new option's arguments, reason, status, note and, on the asker for a pending one, the
+  `CheckSuggestion` refusal), `CanSuggest` (a decider or consulted person on an open request), `CanAnswerSuggestions`
+  (the asker on an open request) and `ArgumentsChangedAt`.
+
 ## Deadlines and reminders
 
 `CheckDeadlines()` (the deadline loop calls it; tests call it directly) looks at every open request this instance
@@ -169,9 +192,10 @@ asked that has a deadline:
   sent, it seals one `reminder` to each decider without a verdict who is not this instance and stores
   `reminded`. Later checks send nothing; consulted people never get one.
 
-A due deadline the loop has not applied yet is applied first whenever the asker takes a comment or verdict (received
-or its own) or decides: so after a `CloseUndecided` deadline they are refused ("The request is not open.") and the
-update still goes out; after an `Escalate` deadline they are taken on the escalated request.
+A due deadline the loop has not applied yet is applied first whenever the asker takes a comment, verdict or
+suggestion (received or its own), answers a suggestion or decides: so after a `CloseUndecided` deadline they are
+refused ("The request is not open.") and the update still goes out; after an `Escalate` deadline they are taken on the
+escalated request.
 `DecideAsAsker(key, option)` decides an escalated request the asker holds and sends the update.
 
 ## Inbound rules
@@ -233,6 +257,13 @@ state lock), and the first read that succeeds, there or in `Receive`, clears it,
   is for a request that is not open."), this instance has not sent its verdict ("The reminder is for a request this
   instance already gave a verdict on.") and no reminder was taken before ("The reminder was already taken."). It
   sets only `reminded`; a reminder taken before the verdict stays stored;
+- `suggestion` (job 826): it is for a request this instance asked ("The suggestion is for a request this instance did
+  not propose."), its id is new ("The suggestion was already taken.", so a replay is dropped), the request is open
+  and the sender a decider or consulted person, with an option and argument that exist (the model's texts), and the
+  file has room in the inbound byte budget. It is stored as pending; nothing is sent until the asker answers;
+- `suggestion-answer` (job 826): it comes from the asker of a known request ("The suggestion answer is for an
+  unknown request."), for a suggestion of this instance's copy ("The suggestion is not known.") that is still pending
+  ("The suggestion was already answered."), within the asker's share. It records the status and note on the copy;
 - any other kind is refused.
 
 Every other blob is dropped: it changes nothing, is never answered, is deleted from the relay (accepted, so 100
@@ -250,9 +281,10 @@ verified envelope, never a payload field:
   `Open` is dropped with "Too many open requests are waiting here."; requests this instance asked count toward
   neither cap, and a request that is decided, undecided or withdrawn frees its place;
 - `InboundStoreBytes` (default 48 MiB): every change `Receive` takes (`request`, `update`, `comment`, `verdict`,
-  `reminder`) is saved only while `requests.json` stays within it; a larger one is dropped with "The request file has
-  no room for received messages." and the file is left byte-for-byte as it was. The rest of the 64 MiB file cap stays
-  free for the user's own Send, Comment and Verdict, which save up to 64 MiB;
+  `reminder`, `suggestion`, `suggestion-answer`) is saved only while `requests.json` stays within it; a larger one
+  is dropped with "The request file has no room for received messages." and the file is left byte-for-byte as it
+  was. The rest of the 64 MiB file cap stays free for the user's own Send, Comment and Verdict, which save up to
+  64 MiB;
 - `InboundBytesPerAsker` (default 8 MiB, job 738): an asker's share is the saved bytes of every stored request that
   asker proposed, open or closed, each entry measured exactly as `requests.json` writes it
   (`RequestStore.EntryBytes`). A new `request` that would make the share larger than the limit is dropped with "The
@@ -340,6 +372,21 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   name with the verified mark, role, and for a decider "Answered" or "Waiting"; for a consulted person "N comments",
   "1 comment", to the asker only) under "N of M deciders answered" and a native `<progress>` (value N, max M; no
   width style, the CSP forbids inline styles). Comments and the comment box follow.
+- **Request, suggestions** (job 826): on a participant (`CanSuggest`) every option card sits in an `.option-slot` with
+  a `.suggest-tools` group below it: "Rename", "Drop", "Add pro" and "Add con" (each with an `aria-label` naming
+  the option, for example "Suggest renaming SQLite"), then each pro and con with "Change" and "Drop". Below the
+  cards, "Suggest an option" opens a form with the title and the pros and cons, one per line. Every control opens one
+  inline form (`div.suggest-form`, `role="group"`): the text field its change needs (Rename and Change start with the
+  old text; a drop has none), an optional reason, "Send suggestion" and "Cancel"; a refusal shows in
+  `p.suggest-error` (`role="alert"`) and the form stays. The page has no `<select>`. "Your suggestions" lists this
+  instance's own suggestions: a line describing the change, the status pill "Waiting", "Accepted" or "Rejected" and
+  the asker's note. While `ArgumentsChangedAt` is set a participant sees "The proposer changed the arguments on
+  <date>." (`p.arguments-changed`, `role="status"`) above the options. On the asker a "Suggestions" section lists
+  each suggestion (`article.suggestion`): the author with the verified mark, the time, the change line, the new
+  option's arguments and "Reason: …"; a pending one has an optional note, "Accept" and "Reject". Accept is disabled
+  while `CheckSuggestion` refuses, with that text below (`p.suggestion-refusal`, `role="status"`); a refused answer
+  shows in `p.suggestion-error` (`role="alert"`); an answered one shows its status pill and note. Every peer text
+  (titles, arguments, reasons, notes, names) goes through `SafeText.Clean` or `OneLine` ("Peer text").
 - **Drafts**: drafts pushed from Context, newest first: the question, "From Context: <note>", Open (the Propose page
   filled from the draft, showing "From Context: <note> (?d <key>)"; Send opens that draft) and Discard. Inbox and
   Sent list no drafts. The Request page of a request with a source shows the same "From Context" line. No drafts:

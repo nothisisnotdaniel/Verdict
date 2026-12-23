@@ -14,7 +14,7 @@ public sealed class DesktopStoreTests : IDisposable
 {
     private const UnixFileMode OwnerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
-    private static readonly Regex Version = new("\"version\":\\s*[1-5]", RegexOptions.None, TimeSpan.FromSeconds(1));
+    private static readonly Regex Version = new("\"version\":\\s*[1-6]", RegexOptions.None, TimeSpan.FromSeconds(1));
 
     private readonly TempFolder temp = new();
 
@@ -100,7 +100,7 @@ public sealed class DesktopStoreTests : IDisposable
         store.Save([first, second]);
 
         byte[] written = File.ReadAllBytes(path);
-        byte[] prefix = Encoding.UTF8.GetBytes("{\"version\":5,\"requests\":[");
+        byte[] prefix = Encoding.UTF8.GetBytes("{\"version\":" + RequestStore.Version + ",\"requests\":[");
         byte[] suffix = Encoding.UTF8.GetBytes("]}");
         long firstBytes = RequestStore.EntryBytes(first);
         long secondBytes = RequestStore.EntryBytes(second);
@@ -142,7 +142,7 @@ public sealed class DesktopStoreTests : IDisposable
         string good = File.ReadAllText(path);
         foreach (string bad in new[]
         {
-            Version.Replace(good, file == RequestStore.FileName ? "\"version\":6" : "\"version\":5", 1),
+            Version.Replace(good, file == RequestStore.FileName ? "\"version\":7" : "\"version\":5", 1),
             Version.Replace(good, "$0,\"extra\":true", 1),
             Version.Replace(good, "\"version\":\"1\"", 1),
             "[]",

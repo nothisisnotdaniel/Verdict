@@ -186,7 +186,15 @@ public sealed class ProposeInputTests : IDisposable
         int start = source.IndexOf("private string? FindOpenFailure(", StringComparison.Ordinal);
         Assert.True(start >= 0, "FindOpenFailure was not found");
         int end = source.IndexOf("return null;", start, StringComparison.Ordinal);
-        List<string> returned = LocalisationTests.FixedSentences(source[start..end]);
+        // The option checks live in FindOptionsFailure, which FindOpenFailure and accepting a suggestion share.
+        int optionsStart = source.IndexOf("private static string? FindOptionsFailure(", StringComparison.Ordinal);
+        Assert.True(optionsStart >= 0, "FindOptionsFailure was not found");
+        int optionsEnd = source.IndexOf("return null;", optionsStart, StringComparison.Ordinal);
+        List<string> returned =
+        [
+            .. LocalisationTests.FixedSentences(source[start..end]),
+            .. LocalisationTests.FixedSentences(source[optionsStart..optionsEnd]),
+        ];
         Dictionary<string, string> german = LocalisationTests.Resx("Fixed.de.resx");
 
         Assert.Equal(11, returned.Count);

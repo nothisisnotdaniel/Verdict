@@ -42,13 +42,57 @@ first) and `Supersedes` (the `DecisionRef` of an earlier decision this request r
   options, participants, the rule and the deadline outcome stay. The new round is decided under the usual rules.
 - `SetSupersedes(DecisionRef?)` is a draft edit; a ref with the request's own id is refused ("A request cannot
   supersede itself."). Only the asker's own decided requests are offered ([desktop.md](desktop.md)).
-- `FromRecord` refuses ("The request record is not valid.") a round below 1, `PastRounds` not numbered 1 to
-  `Round - 1` in order, a past round naming an unknown option, a past verdict by a non-decider, for an unknown option
+- `FromRecord` refuses ("The request record is not valid.") a round below 1, `PastRounds` that are not strictly
+  rising, start below 1 or reach `Round` (since job 826 a round may end without a decision, so round 4 with past
+  rounds 1 and 2 loads), a past round naming an unknown option, a past verdict by a non-decider, for an unknown option
   or a second one by the same decider, a draft with past rounds, and `Supersedes` naming the request itself.
 
 `ToRecord()` gives a `RequestRecord` with every field, `ContextSource` included, and `FromRecord` carries it back,
 so a pushed draft keeps its source through a restart and the send ([intake.md](intake.md)); the source is never
 sent to peers.
+
+## Suggestions (job 826)
+
+A decider or consulted person can suggest a change of an open request's options and arguments; the asker accepts
+or rejects it. `Suggestion` holds the id (16 random bytes, base64url, from the author), the author, the time, a
+`SuggestionEdit`, an optional reason, the `SuggestionStatus` (`Pending`, `Accepted`, `Rejected`) and the asker's
+optional note (only on a reject). `SuggestionEdit` is one of nine `SuggestionChange`s:
+
+| Change | `OptionId` | `Index` | `Old` | `Text` | `Pros`, `Cons` |
+|--------|-----------|---------|-------|--------|----------------|
+| `AddOption` | null | null | null | the title | the new option's arguments |
+| `DropOption` | the option | null | its title | null | empty |
+| `RenameOption` | the option | null | its title | the new title | empty |
+| `AddPro`, `AddCon` | the option | null | null | the argument | empty |
+| `DropPro`, `DropCon` | the option | the argument's index | its text | null | empty |
+| `ChangePro`, `ChangeCon` | the option | the argument's index | its text | the new text | empty |
+
+Any other combination throws `ArgumentException`.
+
+- `Suggest(author, id, edit, reason)` works only on an `Open` request ("The request is not open."), from a decider or
+  consulted person other than the asker ("Only a decider or a consulted person can suggest a change."), with an id
+  no suggestion of the request has yet ("The suggestion was already taken."), a title or argument that is not blank
+  ("A suggestion needs text.") and an option and argument that exist and still hold `Old` ("The suggestion names an
+  unknown option or argument."). It is stored as `Pending`. Each refusal is a `DecisionException` and changes
+  nothing.
+- `AcceptSuggestion(asker, id)` and `RejectSuggestion(asker, id, note)`: only the asker ("Only the asker can answer a
+  suggestion."), on an open request, for a known ("The suggestion is not known.") and pending ("The suggestion was
+  already answered.") suggestion. Accept is refused, and nothing changes, when the option or argument no longer holds
+  `Old` ("The suggestion no longer matches the request."), when it would drop an option a past round decided ("The
+  option was decided in an earlier round."), or when the options would break `Open`'s rules (at least two options,
+  a title each, titles unique as `Open` compares them). `CheckSuggestion(asker, id)` returns that text or null and
+  changes nothing.
+- Accepting `AddOption` adds the option with the next free id `o<n>` (one above the highest `o<n>` in use, else
+  `o1`); `DropOption` also clears a recommendation of that option. `AddOption`, `DropOption` and `RenameOption`
+  start a new round: `Round` rises by 1 and `Verdicts` are cleared, but the round ended without a decision, so no past
+  round is added; pending suggestions, comments, the deadline and escalation stay. A pro or con change keeps `Round`
+  and `Verdicts` and sets `ArgumentsChangedAt` to the clock's now; every new round (and `Reopen`) clears it.
+- `RecordAnswer(id, accepted, note)` keeps the asker's answer on a participant's copy: only for a known, pending
+  suggestion ("The suggestion is not known.", "The suggestion was already answered.").
+- `FromRecord` refuses suggestions with a duplicate id, an author who is not a decider or consulted person, a note
+  on a pending or accepted one, or any suggestion on a draft.
+- `DecisionRecord.From` of a round 2 or later supersedes the request's last past round; with no past round (a
+  new round after an accepted option change) it takes the request's own `Supersedes`.
 
 ## Draft edits
 

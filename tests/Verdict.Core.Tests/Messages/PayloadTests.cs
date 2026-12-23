@@ -486,6 +486,113 @@ public sealed class PayloadTests
         return "\"deadline\":" + JsonSerializer.Serialize(deadline.ToString("O", CultureInfo.InvariantCulture));
     }
 
+    /// <summary>Job 826: the asker's open majority request (Ann, Bob, Cid; Eve consulted) and a participant's copy of
+    /// it.</summary>
+    private (DecisionRequest Asker, DecisionRequest Copy) SuggestionPair()
+    {
+        DecisionRequest asker = Requests.Open(
+            clock, DecisionRule.Majority, [Requests.Ann, Requests.Bob, Requests.Cid], [Requests.Eve]);
+        DecisionRequest copy = RequestMessages.Read(Requests.Asker, RequestMessages.Payload(asker), clock);
+        return (asker, copy);
+    }
+
+    private static string[] NamesOf(byte[] payload)
+    {
+        using JsonDocument document = JsonDocument.Parse(payload);
+        return [.. document.RootElement.EnumerateObject().Select(property => property.Name)];
+    }
+
+    // Job 826 AC-9: before any accept the asker writes the current update shape, even with a pending or rejected
+    // suggestion, and a current-shape update keeps the copy's options and recommendation.
+    [Fact]
+    public void Update_BeforeAnAccept_CurrentShapeKeepsTheCopysOptions()
+    {
+        (DecisionRequest asker, DecisionRequest copy) = SuggestionPair();
+        asker.Suggest(Requests.Bob, "s1", new SuggestionEdit(SuggestionChange.AddPro, "a", null, null, "x"), null);
+        asker.Suggest(Requests.Eve, "s2", new SuggestionEdit(SuggestionChange.AddPro, "b", null, null, "y"), null);
+        asker.RejectSuggestion(Requests.Asker, "s2", null);
+
+        byte[] payload = UpdateMessages.Payload(asker, 2);
+        UpdatePayload update = UpdateMessages.Read(payload);
+        DecisionRequest applied = update.ApplyTo(copy, clock);
+
+        Assert.DoesNotContain("options", NamesOf(payload));
+        Assert.Equal(12, NamesOf(payload).Length);
+        Assert.Null(update.Options);
+        Assert.Equal(
+            copy.Options.Select(option => option.Id + option.Title + string.Join(",", option.Pros)),
+            applied.Options.Select(option => option.Id + option.Title + string.Join(",", option.Pros)));
+        Assert.Equal("a", applied.Recommendation);
+        Assert.Null(applied.ArgumentsChangedAt);
+    }
+
+    // Job 826 AC-7, AC-9: once a suggestion was accepted the update carries options, recommendation and
+    // argumentsChangedAt; an option change applies as a new round with the verdicts cleared, a pro change in the
+    // same round keeps the copy's answered verdicts and sets argumentsChangedAt.
+    [Fact]
+    public void Update_AfterAnAccept_NewShapeCarriesTheOptions()
+    {
+        (DecisionRequest asker, DecisionRequest copy) = SuggestionPair();
+        asker.Suggest(
+            Requests.Bob, "s1", new SuggestionEdit(SuggestionChange.ChangePro, "b", 0, "cheap", "free"), null);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        asker.AcceptSuggestion(Requests.Asker, "s1");
+
+        byte[] payload = UpdateMessages.Payload(asker, 2);
+        Assert.Equal(["options", "recommendation", "argumentsChangedAt"], NamesOf(payload)[^3..]);
+        DecisionRequest applied = UpdateMessages.Read(payload).ApplyTo(copy, clock);
+        Assert.Equal(["free"], applied.Options[1].Pros);
+        Assert.Equal(1, applied.Round);
+        Assert.Equal(Requests.Start.AddMinutes(10), applied.ArgumentsChangedAt);
+
+        asker.Suggest(
+            Requests.Eve, "s2", new SuggestionEdit(SuggestionChange.DropOption, "a", null, "Option A", null), null);
+        asker.AcceptSuggestion(Requests.Asker, "s2");
+        DecisionRequest second = UpdateMessages.Read(UpdateMessages.Payload(asker, 3)).ApplyTo(applied, clock);
+
+        Assert.Equal(["b", "c"], second.Options.Select(option => option.Id));
+        Assert.Null(second.Recommendation);
+        Assert.Equal(2, second.Round);
+        Assert.Empty(second.PastRounds);
+        Assert.Null(second.ArgumentsChangedAt);
+    }
+
+    // Job 826 AC-9: an update in the copy's round whose option ids differ from the copy's is refused.
+    [Fact]
+    public void Update_SameRoundOtherOptionIds_Refused()
+    {
+        (DecisionRequest asker, DecisionRequest copy) = SuggestionPair();
+        asker.Suggest(Requests.Bob, "s1", new SuggestionEdit(SuggestionChange.AddCon, "c", null, null, "new"), null);
+        asker.AcceptSuggestion(Requests.Asker, "s1");
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(asker, 2));
+        Assert.Contains("\"id\":\"c\"", json, StringComparison.Ordinal);
+        byte[] payload = Encoding.UTF8.GetBytes(
+            json.Replace("\"id\":\"c\"", "\"id\":\"o9\"", StringComparison.Ordinal));
+        UpdatePayload update = UpdateMessages.Read(payload);
+        byte[] before = RequestRecords.ToBytes(copy.ToRecord());
+
+        DecisionException error = Assert.Throws<DecisionException>(() => update.ApplyTo(copy, clock));
+
+        Assert.Equal("The update changes the options without a new round.", error.Message);
+        Assert.Equal(before, RequestRecords.ToBytes(copy.ToRecord()));
+    }
+
+    // Job 826 AC-9: the new shape is read strictly: a missing or extra field of it is refused.
+    [Theory]
+    [InlineData(",\"recommendation\":\"a\"", "")]
+    [InlineData(",\"argumentsChangedAt\":", ",\"argumentsChangedAt\":1,\"x\":")]
+    public void Update_NewShapeBroken_Refused(string valid, string broken)
+    {
+        (DecisionRequest asker, _) = SuggestionPair();
+        asker.Suggest(Requests.Bob, "s1", new SuggestionEdit(SuggestionChange.AddCon, "c", null, null, "new"), null);
+        asker.AcceptSuggestion(Requests.Asker, "s1");
+        string json = Encoding.UTF8.GetString(UpdateMessages.Payload(asker, 2));
+        Assert.Contains(valid, json, StringComparison.Ordinal);
+
+        Refused(UpdateMessages.Error, () => UpdateMessages.Read(
+            Encoding.UTF8.GetBytes(json.Replace(valid, broken, StringComparison.Ordinal))));
+    }
+
     private static void Refused(string expected, Action read)
     {
         IdentityException error = Assert.Throws<IdentityException>(read);

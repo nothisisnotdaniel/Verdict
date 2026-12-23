@@ -48,7 +48,8 @@ public sealed class RequestRecord
     /// <summary>The current decision round: 1 for a new request, raised by each reopen.</summary>
     public int Round { get; init; } = 1;
 
-    /// <summary>The decided rounds before <see cref="Round"/>, numbered 1 to Round - 1 in order.</summary>
+    /// <summary>The decided rounds before <see cref="Round"/>, in strictly rising order, each from 1 to Round - 1 (a
+    /// round that ended without a decision has none).</summary>
     public IReadOnlyList<DecisionRound> PastRounds { get; init; } = [];
 
     /// <summary>The earlier decision this request supersedes, or null.</summary>
@@ -57,4 +58,10 @@ public sealed class RequestRecord
     /// <summary>The Context note and <c>?d</c> question the request came from, or null. Kept on this instance only:
     /// the <c>request</c> message to peers does not carry it.</summary>
     public ContextSource? ContextSource { get; init; }
+
+    /// <summary>The suggestions taken for the request (job 826), oldest first; none in a draft.</summary>
+    public IReadOnlyList<Suggestion> Suggestions { get; init; } = [];
+
+    /// <summary>When the asker last accepted a pro or con change in the current round, or null.</summary>
+    public DateTimeOffset? ArgumentsChangedAt { get; init; }
 }

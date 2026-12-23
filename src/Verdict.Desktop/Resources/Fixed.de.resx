@@ -405,4 +405,49 @@
   <data name="The verdict is for a request this instance did not propose." xml:space="preserve">
     <value>Das Votum gilt einer Anfrage, die diese Instanz nicht vorgeschlagen hat.</value>
   </data>
+  <data name="The suggestion is not known." xml:space="preserve">
+    <value>Der Vorschlag ist nicht bekannt.</value>
+  </data>
+  <data name="The suggestion was already answered." xml:space="preserve">
+    <value>Der Vorschlag wurde schon beantwortet.</value>
+  </data>
+  <data name="Only a decider or a consulted person can suggest a change." xml:space="preserve">
+    <value>Nur Entscheider oder konsultierte Personen können eine Änderung vorschlagen.</value>
+  </data>
+  <data name="A suggestion needs text." xml:space="preserve">
+    <value>Ein Vorschlag braucht Text.</value>
+  </data>
+  <data name="The suggestion names an unknown option or argument." xml:space="preserve">
+    <value>Der Vorschlag nennt eine unbekannte Option oder ein unbekanntes Argument.</value>
+  </data>
+  <data name="The suggestion was already taken." xml:space="preserve">
+    <value>Der Vorschlag wurde schon übernommen.</value>
+  </data>
+  <data name="Only the asker can answer a suggestion." xml:space="preserve">
+    <value>Nur die fragende Person kann einen Vorschlag beantworten.</value>
+  </data>
+  <data name="The option was decided in an earlier round." xml:space="preserve">
+    <value>Die Option wurde in einer früheren Runde entschieden.</value>
+  </data>
+  <data name="The suggestion no longer matches the request." xml:space="preserve">
+    <value>Der Vorschlag passt nicht mehr zur Anfrage.</value>
+  </data>
+  <data name="The update changes the options without a new round." xml:space="preserve">
+    <value>Die Aktualisierung ändert die Optionen ohne neue Runde.</value>
+  </data>
+  <data name="The suggestion payload is not valid." xml:space="preserve">
+    <value>Der Inhalt des Vorschlags ist ungültig.</value>
+  </data>
+  <data name="The suggestion answer payload is not valid." xml:space="preserve">
+    <value>Der Inhalt der Antwort auf den Vorschlag ist ungültig.</value>
+  </data>
+  <data name="The suggestion is too large to send." xml:space="preserve">
+    <value>Der Vorschlag ist zu groß zum Senden.</value>
+  </data>
+  <data name="The suggestion is for a request this instance did not propose." xml:space="preserve">
+    <value>Der Vorschlag gilt einer Anfrage, die diese Instanz nicht vorgeschlagen hat.</value>
+  </data>
+  <data name="The suggestion answer is for an unknown request." xml:space="preserve">
+    <value>Die Antwort auf den Vorschlag gilt einer unbekannten Anfrage.</value>
+  </data>
 </root>

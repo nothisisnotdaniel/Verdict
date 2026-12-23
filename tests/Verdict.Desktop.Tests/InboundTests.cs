@@ -624,6 +624,19 @@ public sealed class InboundCapTests : IDisposable
         Assert.Equal(RequestStatus.Open, alice.Find(key)!.Status);
     }
 
+    // Job 826 AC-11: a suggestion to the asker over the budget is dropped.
+    [Fact]
+    public async Task Suggestion_OverByteBudget_Dropped()
+    {
+        string key = await AskAsync(alice, bob);
+        Tighten();
+        Assert.Null(bob.Suggest(
+            key, new SuggestionDraft { Change = SuggestionChange.AddPro, OptionId = "o1", Text = "fast" }));
+
+        await ExpectOverBudgetAsync(() => Network.PollAsync(bob));
+        Assert.Empty(alice.Find(key)!.Suggestions);
+    }
+
     // AC-5, AC-7 (reminder): a reminder from the asker over the budget is dropped.
     [Fact]
     public async Task Reminder_OverByteBudget_Dropped()

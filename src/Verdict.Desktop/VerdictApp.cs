@@ -1359,6 +1359,8 @@ internal sealed partial class VerdictApp : IDisposable
             SignedVerdicts.Kind => ReceiveVerdict(sender, opened),
             ReminderMessages.Kind => ReceiveReminder(sender, opened.Payload),
             InviteReplyMessages.Kind => ReceiveInviteReply(opened.Sender.SigningKey, opened.Payload),
+            SuggestionMessages.Kind => ReceiveSuggestion(sender, opened.Payload),
+            SuggestionAnswerMessages.Kind => ReceiveSuggestionAnswer(sender, opened.Payload),
             _ => "The message kind is not known.",
         };
     }
@@ -1947,14 +1949,15 @@ internal sealed partial class VerdictApp : IDisposable
     }
 
     /// <summary>The proposer's change of one of its requests: the next revision, stored, plus an update to every
-    /// participant other than this instance. A received change passes the inbound byte budget as
-    /// <paramref name="maxBytes"/> (see <see cref="Commit"/>).</summary>
+    /// participant other than this instance, then <paramref name="extra"/> (a suggestion answer). A received change
+    /// passes the inbound byte budget as <paramref name="maxBytes"/> (see <see cref="Commit"/>).</summary>
     private string? CommitChange(
         StoredRequest stored,
         DecisionRequest request,
         CommentKey? newKey,
         DateTimeOffset? reopened = null,
-        long? maxBytes = null)
+        long? maxBytes = null,
+        IReadOnlyList<OutboxItem>? extra = null)
     {
         long revision = stored.Revision + 1;
         byte[] payload = UpdateMessages.Payload(request, revision);
@@ -1971,6 +1974,7 @@ internal sealed partial class VerdictApp : IDisposable
             items.Add(item);
         }
 
+        items.AddRange(extra ?? []);
         StoredRequest next = With(
             stored, request.ToRecord(), revision, stored.Answered, stored.OwnVerdict, newKey, reopened);
         return Commit(Replace(stored, next), items, maxBytes);
@@ -2319,6 +2323,10 @@ internal sealed partial class VerdictApp : IDisposable
             DecidedBy = mine ? DecidedBy(request) : [],
             ContextNote = request.ContextSource?.Note,
             ContextKey = request.ContextSource?.QuestionKey,
+            Suggestions = request.Suggestions.Select(suggestion => SuggestionViewOf(request, suggestion)).ToList(),
+            CanSuggest = open && !mine && (isDecider || request.Consulted.Contains(own)),
+            CanAnswerSuggestions = open && mine,
+            ArgumentsChangedAt = request.ArgumentsChangedAt,
         };
     }
 

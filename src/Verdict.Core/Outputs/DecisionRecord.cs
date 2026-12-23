@@ -86,8 +86,9 @@ public sealed class DecisionRecord
     /// <summary>The decision round of the request this record publishes (1 unless the request was reopened).</summary>
     public int Round { get; }
 
-    /// <summary>The decision this one supersedes: for round N of 2 or more the request's own round N - 1, for round
-    /// 1 the request's <see cref="DecisionRequest.Supersedes"/>; null for none.</summary>
+    /// <summary>The decision this one supersedes: for round 2 or more the request's own last past round (a round
+    /// that ended without a decision has none), else the request's <see cref="DecisionRequest.Supersedes"/>; null for
+    /// none.</summary>
     public DecisionRef? Supersedes { get; }
 
     /// <summary>The id this round is published under: <see cref="Id"/> for round 1, <c>&lt;id&gt;@&lt;N&gt;</c> for
@@ -120,7 +121,9 @@ public sealed class DecisionRecord
             request.DecidedAt.Value,
             request.ContextSource,
             request.Round,
-            request.Round >= 2 ? new DecisionRef(request.Id, request.Round - 1) : request.Supersedes);
+            request.Round >= 2 && request.PastRounds.Count > 0
+                ? new DecisionRef(request.Id, request.PastRounds[^1].Round)
+                : request.Supersedes);
     }
 
     private static IReadOnlyList<T> Copy<T>(IEnumerable<T> items, string name)

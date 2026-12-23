@@ -825,6 +825,132 @@
   <data name="PeerFileUnreadable" xml:space="preserve">
     <value>Ihre Kontaktliste kann nicht gelesen werden, daher wird keine neue Post empfangen. Prüfen Sie den Datenordner oder stellen Sie peers.json wieder her.</value>
   </data>
+  <data name="SuggestChange" xml:space="preserve">
+    <value>Änderung vorschlagen</value>
+  </data>
+  <data name="SuggestRename" xml:space="preserve">
+    <value>Umbenennen</value>
+  </data>
+  <data name="SuggestDrop" xml:space="preserve">
+    <value>Entfernen</value>
+  </data>
+  <data name="SuggestAddPro" xml:space="preserve">
+    <value>Pro hinzufügen</value>
+  </data>
+  <data name="SuggestAddCon" xml:space="preserve">
+    <value>Contra hinzufügen</value>
+  </data>
+  <data name="SuggestChangeItem" xml:space="preserve">
+    <value>Ändern</value>
+  </data>
+  <data name="SuggestRenameLabel" xml:space="preserve">
+    <value>Umbenennen von {0} vorschlagen</value>
+  </data>
+  <data name="SuggestDropLabel" xml:space="preserve">
+    <value>Entfernen von {0} vorschlagen</value>
+  </data>
+  <data name="SuggestAddProLabel" xml:space="preserve">
+    <value>Ein Pro für {0} vorschlagen</value>
+  </data>
+  <data name="SuggestAddConLabel" xml:space="preserve">
+    <value>Ein Contra für {0} vorschlagen</value>
+  </data>
+  <data name="SuggestChangeProLabel" xml:space="preserve">
+    <value>Änderung des Pros {0} vorschlagen</value>
+  </data>
+  <data name="SuggestDropProLabel" xml:space="preserve">
+    <value>Entfernen des Pros {0} vorschlagen</value>
+  </data>
+  <data name="SuggestChangeConLabel" xml:space="preserve">
+    <value>Änderung des Contras {0} vorschlagen</value>
+  </data>
+  <data name="SuggestDropConLabel" xml:space="preserve">
+    <value>Entfernen des Contras {0} vorschlagen</value>
+  </data>
+  <data name="SuggestOption" xml:space="preserve">
+    <value>Option vorschlagen</value>
+  </data>
+  <data name="SuggestNewTitle" xml:space="preserve">
+    <value>Neuer Titel</value>
+  </data>
+  <data name="SuggestNewPro" xml:space="preserve">
+    <value>Neues Pro</value>
+  </data>
+  <data name="SuggestNewCon" xml:space="preserve">
+    <value>Neues Contra</value>
+  </data>
+  <data name="SuggestChangedText" xml:space="preserve">
+    <value>Geänderter Text</value>
+  </data>
+  <data name="SendSuggestion" xml:space="preserve">
+    <value>Vorschlag senden</value>
+  </data>
+  <data name="SuggestionsHeading" xml:space="preserve">
+    <value>Vorschläge</value>
+  </data>
+  <data name="OwnSuggestionsHeading" xml:space="preserve">
+    <value>Ihre Vorschläge</value>
+  </data>
+  <data name="SuggestionWaiting" xml:space="preserve">
+    <value>Wartet</value>
+  </data>
+  <data name="SuggestionAccepted" xml:space="preserve">
+    <value>Angenommen</value>
+  </data>
+  <data name="SuggestionRejected" xml:space="preserve">
+    <value>Abgelehnt</value>
+  </data>
+  <data name="SuggestionReason" xml:space="preserve">
+    <value>Begründung: {0}</value>
+  </data>
+  <data name="SuggestionNote" xml:space="preserve">
+    <value>Notiz: {0}</value>
+  </data>
+  <data name="NoteOptional" xml:space="preserve">
+    <value>Notiz (optional)</value>
+  </data>
+  <data name="AcceptSuggestion" xml:space="preserve">
+    <value>Annehmen</value>
+  </data>
+  <data name="RejectSuggestion" xml:space="preserve">
+    <value>Ablehnen</value>
+  </data>
+  <data name="AcceptSuggestionLabel" xml:space="preserve">
+    <value>Den Vorschlag von {0} annehmen</value>
+  </data>
+  <data name="RejectSuggestionLabel" xml:space="preserve">
+    <value>Den Vorschlag von {0} ablehnen</value>
+  </data>
+  <data name="ArgumentsChanged" xml:space="preserve">
+    <value>Die vorschlagende Person hat die Argumente am {0} geändert.</value>
+  </data>
+  <data name="ChangeAddOption" xml:space="preserve">
+    <value>Die Option „{0}“ hinzufügen</value>
+  </data>
+  <data name="ChangeDropOption" xml:space="preserve">
+    <value>Die Option „{0}“ entfernen</value>
+  </data>
+  <data name="ChangeRenameOption" xml:space="preserve">
+    <value>„{0}“ in „{1}“ umbenennen</value>
+  </data>
+  <data name="ChangeAddPro" xml:space="preserve">
+    <value>Das Pro „{1}“ zu „{0}“ hinzufügen</value>
+  </data>
+  <data name="ChangeAddCon" xml:space="preserve">
+    <value>Das Contra „{1}“ zu „{0}“ hinzufügen</value>
+  </data>
+  <data name="ChangeDropPro" xml:space="preserve">
+    <value>Das Pro „{1}“ von „{0}“ entfernen</value>
+  </data>
+  <data name="ChangeDropCon" xml:space="preserve">
+    <value>Das Contra „{1}“ von „{0}“ entfernen</value>
+  </data>
+  <data name="ChangeChangePro" xml:space="preserve">
+    <value>Das Pro „{1}“ von „{0}“ in „{2}“ ändern</value>
+  </data>
+  <data name="ChangeChangeCon" xml:space="preserve">
+    <value>Das Contra „{1}“ von „{0}“ in „{2}“ ändern</value>
+  </data>
   <data name="IdentityFilePeer" xml:space="preserve">
     <value>Die Kontaktdatei</value>
   </data>
