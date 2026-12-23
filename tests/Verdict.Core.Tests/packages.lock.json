@@ -497,13 +497,18 @@
         "type": "Project",
         "dependencies": {
           "BouncyCastle.Cryptography": "[2.6.2, )",
-          "Verdict.Core": "[1.0.0, )"
+          "Verdict.Core": "[1.0.0, )",
+          "Verdict.Native": "[1.0.0, )"
         }
+      },
+      "verdict.native": {
+        "type": "Project"
       },
       "verdict.outputs": {
         "type": "Project",
         "dependencies": {
-          "Verdict.Core": "[1.0.0, )"
+          "Verdict.Core": "[1.0.0, )",
+          "Verdict.Native": "[1.0.0, )"
         }
       }
     }

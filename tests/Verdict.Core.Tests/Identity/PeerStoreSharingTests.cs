@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.Versioning;
 using Verdict.Core.Identity;
 using Verdict.Identity;
+using Verdict.Native;
 using Verdict.Tests.Shared;
 
 namespace Verdict.Core.Tests.Identity;

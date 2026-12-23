@@ -16,7 +16,7 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   `packages.lock.json` (`RestoreLockedMode` when `CI=true`, so CI fails on a stale lock file; a local restore
   updates it). `nuget.config` allows nuget.org only. Every assembly is public-signed with `Verdict.snk` (a public
   key only), so every `InternalsVisibleTo` needs `Key="$(VerdictPublicKey)"`; no `NoWarn` of `CS8002` in
-  `Verdict.Core`, `Verdict.Identity` or `Verdict.Outputs` (docs/identity.md, "Strong name").
+  `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs` or `Verdict.Native` (docs/identity.md, "Strong name").
 - **Test command:** `dotnet test` from the repo root (runs `Verdict.slnx`). Agents run it in the foreground, one run at a time, with a time limit (for .NET, add --blame-hang --blame-hang-timeout 120s); the TestResults/ folder is not committed (keep this note free of backticks: the first backticked text on this line is the command).
 - **Layout:**
   - `src/Verdict.Core/`: the model, the relay client (`Relay/`: `RelayClient`, `RelayOutbox`, `RelayPoller`),
@@ -30,9 +30,12 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
     `BouncyCurve25519`, Core's `ICurve25519` on BouncyCastle (the one crypto package outside the relay). See
     docs/identity.md.
   - `src/Verdict.Outputs/`: the output channels that touch files, processes and the network (the ADR-in-git,
-    Context drop-folder and webhook channels, the config file, the JSON queue store); references Core only, no
-    packages. The interface and queue are in
+    Context drop-folder and webhook channels, the config file, the JSON queue store); references Core and Native
+    only, no packages. The interface and queue are in
     `src/Verdict.Core/Outputs/`. See docs/outputs.md.
+  - `src/Verdict.Native/`: the one copy of the native file calls (open flags, `struct stat` layouts, `fstat` and
+    its fallbacks, `flock`, `geteuid`, the libc resolver, the kernel32 imports) that Identity and Outputs
+    reference; internal types, no references, the only `AllowUnsafeBlocks`. See docs/native.md.
   - `src/Verdict.Relay/`: the self-hosted mailbox relay (ASP.NET minimal API, SQLite, BouncyCastle Ed25519 in
     `Ed25519Verifier` only). `public partial class Program` for `WebApplicationFactory`. See docs/relay.md.
   - `src/Verdict.Desktop/`: the Photino.Blazor desktop app: `VerdictApp` (state, actions, inbound rules), the
@@ -83,6 +86,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Intake](docs/intake.md): questions pushed from Context: the `intake/` drop folder, the file format, how Context
   writes a file, the scan and its refusals, drafts.
 - [Messages](docs/messages.md): the request, comment and update payloads, strict readers, decision records.
+- [Native file calls](docs/native.md): `src/Verdict.Native/`, shared by Identity and Outputs: the open flags,
+  `struct stat` layouts, `fstat` fallbacks, the libc resolver, the kernel32 imports and the layout guard's retry.
 - [Outputs](docs/outputs.md): output channels: the queue and retries, the config file, the ADR layout, numbering and
   git behaviour, the decision JSON, the Context drop folder and `!d` text, the signed webhook.
 - [CI](docs/ci.md): the GitHub Actions workflow `ci.yml`: triggers, steps, limits and pinned actions.

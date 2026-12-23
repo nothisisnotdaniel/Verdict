@@ -5,7 +5,8 @@ using Verdict.Identity;
 
 namespace Verdict.Core.Tests;
 
-/// <summary>Job 745, AC-16: Verdict.Core, Verdict.Identity and Verdict.Outputs are public-signed with the public key
+/// <summary>Job 745, AC-16 (job 848: and Verdict.Native): Verdict.Core, Verdict.Identity and Verdict.Outputs are
+/// public-signed with the public key
 /// in <c>Verdict.snk</c>, so that a strong-named app (Context) can reference them without <c>CS8002</c>. An
 /// architecture test, like <see cref="CoreDependencyTests"/>.</summary>
 public sealed class StrongNameTests
@@ -19,13 +20,14 @@ public sealed class StrongNameTests
         typeof(PublicIdentity).Assembly,
         typeof(KeyStore).Assembly,
         typeof(global::Verdict.Outputs.JsonOutputStore).Assembly,
+        typeof(global::Verdict.Native.NativePlatform).Assembly,
     ];
 
     [Fact]
-    public void LibrariesAreTheThreeExpectedAssemblies()
+    public void LibrariesAreTheFourExpectedAssemblies()
     {
         Assert.Equal(
-            new[] { "Verdict.Core", "Verdict.Identity", "Verdict.Outputs" },
+            new[] { "Verdict.Core", "Verdict.Identity", "Verdict.Outputs", "Verdict.Native" },
             Libraries.Select(assembly => assembly.GetName().Name));
     }
 
@@ -69,6 +71,7 @@ public sealed class StrongNameTests
     [InlineData("Verdict.Core")]
     [InlineData("Verdict.Identity")]
     [InlineData("Verdict.Outputs")]
+    [InlineData("Verdict.Native")]
     public void LibraryProjectsSuppressNoStrongNameWarning(string project)
     {
         string text = RepoFiles.ReadText("src", project, project + ".csproj");

@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 using Verdict.Core.Tests.Identity;
+using Verdict.Native;
 using Verdict.Outputs;
 using Verdict.Tests.Shared;
 
@@ -13,9 +15,15 @@ namespace Verdict.Core.Tests.Outputs;
 /// a FIFO or a socket is refused with <see cref="IOException"/>, with and without <c>noFollow</c>, and never
 /// blocks. Job 752: on Windows <c>noFollow</c> opens the entry itself and checks the opened handle, never the
 /// path. Job 754: the relative-path test runs on every OS in a <see cref="CurrentFolderScratch"/>
-/// folder.</summary>
+/// folder. Job 848: a mode that changes between the <c>fstat</c> and the .NET read of <c>OpenRead</c> is checked
+/// again (the fake mode readers change the file's mode at exactly that point, so no thread or delay is involved);
+/// a steady mismatch is still refused.</summary>
 public sealed class RegularFileTests : IDisposable
 {
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    private const UnixFileMode Shared = OwnerOnly | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+
     private readonly DirectoryInfo temp = Directory.CreateTempSubdirectory("verdict-regular-file-");
 
     public void Dispose()
@@ -244,20 +252,109 @@ public sealed class RegularFileTests : IDisposable
     [InlineData(@"\\.\NUL", @"\\.\NUL")]
     public void WindowsLongPath_PrefixesFullPath(string fullPath, string expected)
     {
-        Assert.Equal(expected, RegularFile.WindowsLongPath(fullPath));
+        Assert.Equal(expected, WindowsFile.WindowsLongPath(fullPath));
     }
 
-    // Job 752 AC-6
+    // Job 752 AC-6, job 848 AC-10
     [Fact]
     public void Source_HasNoPathBasedLinkCheck()
     {
-        string source = RepoFiles.ReadText("src", "Verdict.Outputs", "RegularFile.cs");
+        string native = string.Concat(
+            Directory.GetFiles(RepoFiles.PathOf("src", "Verdict.Native"), "*.cs", SearchOption.AllDirectories)
+                .Order(StringComparer.Ordinal)
+                .Select(File.ReadAllText));
 
-        Assert.DoesNotContain("LinkTarget", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("FileAttributes.ReparsePoint", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("IsLink", source, StringComparison.Ordinal);
-        Assert.Contains("CreateFileW", source, StringComparison.Ordinal);
-        Assert.Contains("GetFileInformationByHandle", source, StringComparison.Ordinal);
+        foreach (string source in new[] { RepoFiles.ReadText("src", "Verdict.Outputs", "RegularFile.cs"), native })
+        {
+            Assert.DoesNotContain("LinkTarget", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("FileAttributes.ReparsePoint", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("IsLink", source, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("CreateFileW", native, StringComparison.Ordinal);
+        Assert.Contains("GetFileInformationByHandle", native, StringComparison.Ordinal);
+    }
+
+    // Job 848 AC-2
+    [UnixTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [UnsupportedOSPlatform("windows")]
+    public void AModeNarrowedBetweenTheTwoReadsIsCheckedAgainAndOpens(bool noFollow)
+    {
+        string file = SharedFile("0001-narrowed.md", "narrowed");
+        int calls = 0;
+
+        using SafeFileHandle handle = RegularFile.OpenRead(file, noFollow, opened =>
+        {
+            calls++;
+            if (calls == 1)
+            {
+                File.SetUnixFileMode(file, OwnerOnly);
+            }
+
+            return File.GetUnixFileMode(opened);
+        });
+
+        Assert.False(handle.IsInvalid);
+        Assert.Equal("narrowed", ReadAll(handle));
+        Assert.Equal(2, calls);
+        Assert.Equal(OwnerOnly, File.GetUnixFileMode(file));
+    }
+
+    // Job 848 AC-7
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void AMismatchWhileTheModeStaysTheSameIsRefusedAfterOneRead()
+    {
+        string file = SharedFile("0001-unchanged.md", "unchanged");
+        int calls = 0;
+        SafeFileHandle? seen = null;
+
+        IOException refused = Assert.Throws<IOException>(() => RegularFile.OpenRead(file, false, opened =>
+        {
+            calls++;
+            seen = opened;
+            return OwnerOnly;
+        }));
+
+        Assert.Equal("stat layout mismatch", refused.Message);
+        Assert.Equal(1, calls);
+        Assert.True(seen?.IsClosed);
+        Assert.Equal(Shared, File.GetUnixFileMode(file));
+        File.Delete(file);
+        Assert.False(File.Exists(file));
+    }
+
+    // Job 848 AC-7
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public void AModeThatChangesOnEveryTryIsRefusedAfterTheLastTry()
+    {
+        string file = SharedFile("0001-changing.md", "changing");
+        int calls = 0;
+        SafeFileHandle? seen = null;
+
+        IOException refused = Assert.Throws<IOException>(() => RegularFile.OpenRead(file, true, opened =>
+        {
+            calls++;
+            seen = opened;
+            UnixFileMode next = calls % 2 == 1 ? OwnerOnly : Shared;
+            File.SetUnixFileMode(file, next);
+            return next;
+        }));
+
+        Assert.Equal("stat layout mismatch", refused.Message);
+        Assert.Equal(3, UnixFile.StatTries);
+        Assert.Equal(UnixFile.StatTries, calls);
+        Assert.True(seen?.IsClosed);
+        using (FileStream exclusive = new(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Equal("changing".Length, exclusive.Length);
+        }
+
+        File.Delete(file);
+        Assert.False(File.Exists(file));
     }
 
     // Job 752 AC-9
@@ -270,6 +367,17 @@ public sealed class RegularFileTests : IDisposable
         Assert.Contains("FILE_FLAG_OPEN_REPARSE_POINT", doc, StringComparison.Ordinal);
         Assert.Contains("refuses any reparse point", doc, StringComparison.Ordinal);
         Assert.Contains("folder or non-disk file on the opened handle", doc, StringComparison.Ordinal);
+    }
+
+    /// <summary>A new file with <paramref name="text"/> in the test's own temp folder, with mode 0644 whatever the
+    /// umask is.</summary>
+    [UnsupportedOSPlatform("windows")]
+    private string SharedFile(string name, string text)
+    {
+        string file = Path.Combine(temp.FullName, name);
+        File.WriteAllText(file, text);
+        File.SetUnixFileMode(file, Shared);
+        return file;
     }
 
     private static string ReadAll(SafeFileHandle handle)

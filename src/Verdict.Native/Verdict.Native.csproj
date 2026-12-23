@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The one copy of the native file calls that Verdict.Identity and Verdict.Outputs share (docs/native.md): the
+       open flags, the struct stat layouts, the fstat call with its fallbacks, flock, geteuid, the libc resolver and
+       the kernel32 imports. No packages and no project references. -->
+  <PropertyGroup>
+    <RootNamespace>Verdict.Native</RootNamespace>
+    <!-- LibC.cs: LibraryImport passes the fstat buffer as a pointer. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- Internal types only: Identity and Outputs call them, the tests reach them for the layout and retry checks. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Verdict.Identity" Key="$(VerdictPublicKey)" />
+    <InternalsVisibleTo Include="Verdict.Outputs" Key="$(VerdictPublicKey)" />
+    <InternalsVisibleTo Include="Verdict.Core.Tests" Key="$(VerdictPublicKey)" />
+    <InternalsVisibleTo Include="Verdict.Desktop.Tests" Key="$(VerdictPublicKey)" />
+  </ItemGroup>
+
+</Project>
