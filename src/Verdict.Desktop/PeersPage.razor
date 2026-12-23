@@ -109,7 +109,7 @@
         <ul class="peers peer-list">
             @foreach (PeerView peer in peers)
             {
-                bool open = comparing == peer.Id && !peer.Verified;
+                bool open = compared is not null && compared.Id == peer.Id && !peer.Verified;
                 <li class="@(open ? "peer peer-list-item comparing" : "peer peer-list-item")" data-id="@peer.Id">
                     <div class="peer-identity">
                         <span class="avatar peer-avatar" aria-hidden="true">@Shown.Initial(peer.Name)</span>
@@ -129,14 +129,14 @@
                         {
                             <button class="unverify btn btn-sm" disabled="@(changing == peer.Id)"
                                     aria-busy="@(changing == peer.Id ? "true" : null)"
-                                    @onclick="() => SetVerifiedAsync(peer.Id, false)">@Texts.Get("RemoveVerification")</button>
+                                    @onclick="() => RemoveVerificationAsync(peer.Id)">@Texts.Get("RemoveVerification")</button>
                         }
-                        else if (comparing != peer.Id)
+                        else if (compared?.Id != peer.Id)
                         {
-                            <button class="verify btn btn-sm" @ref="verifyButtons[peer.Id]" @onclick="() => Compare(peer.Id)">@Texts.Get("Verify")</button>
+                            <button class="verify btn btn-sm" @ref="verifyButtons[peer.Id]" @onclick="() => Compare(peer)">@Texts.Get("Verify")</button>
                         }
                     </div>
-                    @if (open)
+                    @if (open && compared is { } shown)
                     {
                         <div class="compare" @ref="compareBox" tabindex="-1" role="group" aria-label="@Texts.Get("CompareFingerprints")">
                             <div class="fingerprint-compare-grid">
@@ -145,15 +145,15 @@
                                     <code class="fingerprint fingerprint-large">@ownFingerprint</code>
                                 </div>
                                 <div class="side fingerprint-box">
-                                    <h3 class="fingerprint-owner flush-top truncate" title="@SafeText.OneLine(peer.Name)">@Texts.Format("PeerFingerprint", SafeText.OneLine(peer.Name))</h3>
-                                    <code class="fingerprint fingerprint-large">@peer.Fingerprint</code>
+                                    <h3 class="fingerprint-owner flush-top truncate" title="@SafeText.OneLine(shown.Name)">@Texts.Format("PeerFingerprint", SafeText.OneLine(shown.Name))</h3>
+                                    <code class="fingerprint fingerprint-large">@shown.Fingerprint</code>
                                 </div>
                             </div>
                             <div class="dialog-actions">
                                 <button class="cancel btn" @onclick="Cancel">@Texts.Get("Cancel")</button>
                                 <button class="confirm btn btn-primary" disabled="@(changing == peer.Id)"
                                         aria-busy="@(changing == peer.Id ? "true" : null)"
-                                        @onclick="() => SetVerifiedAsync(peer.Id, true)">@Texts.Get("TheyMatch")</button>
+                                        @onclick="() => MarkVerifiedAsync(shown)">@Texts.Get("TheyMatch")</button>
                             </div>
                         </div>
                     }
@@ -186,7 +186,9 @@
     // The key of the copy note ("Copied", "CopyFailed"), shown in the current language.
     private string? copied;
     private string ownFingerprint = "";
-    private string? comparing;
+    // The card the user compares: captured when Verify was clicked (or again after a PeerCardChanged refusal), so
+    // "They match" marks exactly the name and fingerprint shown in the compare box.
+    private PeerView? compared;
     private string? verifyMessage;
     // The peer whose Verified flag is being changed (its button shows busy while the identity lock is waited for).
     private string? changing;
@@ -212,17 +214,17 @@
         verifyButtons.Clear(); // refilled by the next render; drops removed peers
     }
 
-    private void Compare(string id)
+    private void Compare(PeerView peer)
     {
-        comparing = id;
+        compared = peer;
         verifyMessage = null;
         focus = Focus.Compare;
     }
 
     private void Cancel()
     {
-        focusPeer = comparing;
-        comparing = null;
+        focusPeer = compared?.Id;
+        compared = null;
         focus = Focus.Verify;
     }
 
@@ -251,8 +253,33 @@
         }
     }
 
+    // The button is disabled while the change runs (another program may hold the identity lock for a while). When
+    // the saved card changed since Verify was clicked, the box stays open with the new card captured.
+    private async Task MarkVerifiedAsync(PeerView shown)
+    {
+        if (changing is not null)
+        {
+            return;
+        }
+
+        changing = shown.Id;
+        try
+        {
+            verifyMessage = await App.MarkPeerVerifiedAsync(shown);
+        }
+        finally
+        {
+            changing = null;
+        }
+
+        Refresh();
+        compared = verifyMessage == VerdictApp.PeerCardChanged
+            ? peers.FirstOrDefault(peer => peer.Id == shown.Id)
+            : null;
+    }
+
     // The button is disabled while the change runs (another program may hold the identity lock for a while).
-    private async Task SetVerifiedAsync(string id, bool verified)
+    private async Task RemoveVerificationAsync(string id)
     {
         if (changing is not null)
         {
@@ -262,14 +289,14 @@
         changing = id;
         try
         {
-            verifyMessage = await App.SetPeerVerifiedAsync(id, verified);
+            verifyMessage = await App.RemovePeerVerificationAsync(id);
         }
         finally
         {
             changing = null;
         }
 
-        comparing = null;
+        compared = null;
         Refresh();
     }
 

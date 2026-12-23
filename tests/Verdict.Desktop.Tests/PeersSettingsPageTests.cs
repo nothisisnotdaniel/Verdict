@@ -195,7 +195,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.Null(alice.AddPeer(bob.OwnCard!));
         PublicIdentity bobCard = PeerCard.Parse(bob.OwnCard!);
 
-        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        Assert.Null(alice.MarkVerified(bob.OwnId));
 
         string file = Path.Combine(net.FolderOf("Alice"), PeerStore.FileName);
         using System.Text.Json.JsonDocument saved = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file));
@@ -306,8 +306,8 @@ public sealed class PeersSettingsPageTests : IDisposable
         string file = Path.Combine(net.FolderOf("Alice"), PeerStore.FileName);
         byte[] before = File.ReadAllBytes(file);
 
-        Assert.Equal("The peer is not known.", alice.SetPeerVerified("unknown", true));
-        Assert.Equal("The peer is not known.", alice.SetPeerVerified(alice.OwnId, true));
+        Assert.Equal("The peer is not known.", alice.MarkVerified("unknown"));
+        Assert.Equal("The peer is not known.", alice.MarkVerified(alice.OwnId));
 
         Assert.Equal(before, File.ReadAllBytes(file));
         Assert.False(Assert.Single(alice.Peers).Verified);
@@ -322,7 +322,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         VerdictApp alice = net.Open("Alice", 1, peerStore: net.ImpatientPeers("Alice"));
         VerdictApp bob = net.Open("Bob", 2);
         Assert.Null(alice.AddPeer(bob.OwnCard!));
-        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        Assert.Null(alice.MarkVerified(bob.OwnId));
         string file = Path.Combine(net.FolderOf("Alice"), PeerStore.FileName);
         byte[] before = File.ReadAllBytes(file);
         IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
@@ -356,7 +356,8 @@ public sealed class PeersSettingsPageTests : IDisposable
         using (net.HoldLock("Alice"))
         {
             Assert.Equal(VerdictApp.FolderInUse, alice.AddPeer(carol.OwnCard!));
-            Assert.Equal(VerdictApp.FolderInUse, alice.SetPeerVerified(bob.OwnId, true));
+            Assert.Equal(VerdictApp.FolderInUse, alice.MarkVerified(bob.OwnId));
+            Assert.Equal(VerdictApp.FolderInUse, alice.RemovePeerVerification(bob.OwnId));
 
             PeerView only = Assert.Single(alice.Peers);
             Assert.Equal(bob.OwnId, only.Id);
@@ -365,7 +366,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         }
 
         Assert.Null(alice.AddPeer(carol.OwnCard!));
-        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        Assert.Null(alice.MarkVerified(bob.OwnId));
         Assert.Equal(2, alice.Peers.Count);
         Assert.True(alice.Peers.Single(peer => peer.Id == bob.OwnId).Verified);
     }
@@ -381,15 +382,15 @@ public sealed class PeersSettingsPageTests : IDisposable
         VerdictApp dave = net.Open("Dave", 4);
         Assert.Null(alice.AddPeer(bob.OwnCard!));
         Assert.Null(alice.AddPeer(carol.OwnCard!));
-        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        Assert.Null(alice.MarkVerified(bob.OwnId));
         string file = Path.Combine(net.FolderOf("Alice"), PeerStore.FileName);
         byte[] before = File.ReadAllBytes(file);
         (string Id, bool Verified)[] peersBefore = alice.Peers.Select(peer => (peer.Id, peer.Verified)).ToArray();
         File.Delete(file);
 
         string? added = alice.AddPeer(dave.OwnCard!);
-        string? verified = alice.SetPeerVerified(carol.OwnId, true);
-        string? unverified = alice.SetPeerVerified(bob.OwnId, false);
+        string? verified = alice.MarkVerified(carol.OwnId);
+        string? unverified = alice.RemovePeerVerification(bob.OwnId);
 
         Assert.Equal("The change could not be saved.", added);
         Assert.Equal(VerdictApp.SaveFailed, verified);
@@ -404,7 +405,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         // With the file back, both work again and keep every peer.
         KeyStore.CreateOwnerOnly(file, before);
         Assert.Null(alice.AddPeer(dave.OwnCard!));
-        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        Assert.Null(alice.MarkVerified(carol.OwnId));
         Assert.Equal(3, alice.Peers.Count);
         Assert.All(alice.Peers.Where(peer => peer.Id != dave.OwnId), peer => Assert.True(peer.Verified));
     }
@@ -437,7 +438,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.Equal(2, other.Load(own).Peers.Count);
 
         other.Change(own, book => book.Add(daveIdentity));
-        Assert.Null(alice.SetPeerVerified(carol.OwnId, true));
+        Assert.Null(alice.MarkVerified(carol.OwnId));
 
         PeerBook onDisk = other.Load(own);
         Assert.Equal(3, onDisk.Peers.Count);
@@ -449,8 +450,192 @@ public sealed class PeersSettingsPageTests : IDisposable
         Assert.True(alice.Peers.Single(peer => peer.Id == carol.OwnId).Verified);
 
         // A peer only the other program added can be verified here as well.
-        Assert.Null(alice.SetPeerVerified(dave.OwnId, true));
+        Assert.Null(alice.MarkVerified(dave.OwnId));
         Assert.True(other.Load(own).IsVerified(daveIdentity.SigningKey));
+    }
+
+    // Job 822 AC-1, AC-5: the card on disk changes (another name, same keys) between Verify and "They match": the
+    // peer stays Unverified, the message shows in the page's language, the compare box stays open with the new
+    // card; a second "They match" marks that card Verified.
+    [Theory]
+    [InlineData("en", "The peer's card changed while you compared. Compare the fingerprints again.",
+        "Unverified", "Verified", "Bobby's fingerprint")]
+    [InlineData("de", "Die Kontaktkarte hat sich geändert, während Sie verglichen haben. Vergleichen Sie die "
+        + "Fingerabdrücke noch einmal.", "Nicht bestätigt", "Bestätigt", "Fingerabdruck von Bobby")]
+    public void Peers_CardChangedWhileComparing_StaysUnverified_ThenNewCardMarks(
+        string language, string text, string unverified, string verified, string heading)
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.SetLanguage(language));
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        PublicIdentity bobCard = PeerCard.Parse(bob.OwnCard!);
+        PublicIdentity bobby = new("Bobby", bobCard.SigningKey, bobCard.SealingKey);
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+
+        Row(cut, bob.OwnId).QuerySelector("button.verify")!.Click();
+        Assert.Equal(bob.OwnFingerprint, cut.FindAll(".compare code.fingerprint")[1].TextContent);
+        byte[] changed = WriteBook("Alice", bobby);
+        cut.Find(".compare button.confirm").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(text, cut.Find("p.verify-error").TextContent), Wait.Limit);
+        Assert.Equal("alert", cut.Find("p.verify-error").GetAttribute("role"));
+        Assert.Equal(unverified, Row(cut, bob.OwnId).QuerySelector(".verification")!.TextContent);
+        Assert.False(Assert.Single(Reopened("Alice")).Verified);
+        Assert.Equal(changed, File.ReadAllBytes(PeersFile("Alice")));
+
+        // AC-5: the box is still open for Bob and shows the new card.
+        IElement compare = Assert.Single(cut.FindAll(".compare"));
+        Assert.Same(compare, Row(cut, bob.OwnId).QuerySelector(".compare"));
+        Assert.Equal(heading, compare.QuerySelectorAll("h3")[1].TextContent);
+        Assert.Equal(Fingerprint.Of(bobby), compare.QuerySelectorAll("code.fingerprint")[1].TextContent);
+
+        cut.Find(".compare button.confirm").Click();
+
+        cut.WaitForAssertion(
+            () => Assert.Equal(verified, Row(cut, bob.OwnId).QuerySelector(".verification")!.TextContent),
+            Wait.Limit);
+        Assert.Empty(cut.FindAll(".compare"));
+        Assert.Empty(cut.FindAll(".verify-error"));
+        PeerView reopened = Assert.Single(Reopened("Alice"));
+        Assert.True(reopened.Verified);
+        Assert.Equal("Bobby", reopened.Name);
+        Assert.Equal(Fingerprint.Of(bobby), StoredVerified("Alice"));
+    }
+
+    // Job 822 AC-5: a new sealing key (same signing key and name) while comparing: the refusal, then the box shows
+    // the new fingerprint, and "They match" marks that card.
+    [Fact]
+    public void Peers_SealingKeyChangedWhileComparing_BoxShowsNewFingerprint_ThenMarks()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        PublicIdentity bobCard = PeerCard.Parse(bob.OwnCard!);
+        PublicIdentity rekeyed = new("Bob", bobCard.SigningKey, PeerCard.Parse(carol.OwnCard!).SealingKey);
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+
+        Row(cut, bob.OwnId).QuerySelector("button.verify")!.Click();
+        WriteBook("Alice", rekeyed);
+        cut.Find(".compare button.confirm").Click();
+
+        cut.WaitForAssertion(
+            () => Assert.Equal(VerdictApp.PeerCardChanged, cut.Find("p.verify-error").TextContent), Wait.Limit);
+        Assert.NotEqual(bob.OwnFingerprint, Fingerprint.Of(rekeyed));
+        Assert.Equal(
+            Fingerprint.Of(rekeyed), Row(cut, bob.OwnId).QuerySelectorAll(".compare code.fingerprint")[1].TextContent);
+        Assert.Equal("Unverified", Row(cut, bob.OwnId).QuerySelector(".verification")!.TextContent);
+
+        cut.Find(".compare button.confirm").Click();
+
+        cut.WaitForAssertion(
+            () => Assert.Equal("Verified", Row(cut, bob.OwnId).QuerySelector(".verification")!.TextContent),
+            Wait.Limit);
+        Assert.True(Assert.Single(Reopened("Alice")).Verified);
+        Assert.Equal(Fingerprint.Of(rekeyed), StoredVerified("Alice"));
+    }
+
+    // Job 822 AC-4: each kind of change is refused with PeerCardChanged and nothing is written: (a) another name
+    // with the same keys, (b) another sealing key with the same signing key and name.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MarkPeerVerified_CardChanged_RefusedNothingWritten(bool rename)
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        PublicIdentity bobCard = PeerCard.Parse(bob.OwnCard!);
+        PublicIdentity changedCard = rename
+            ? new PublicIdentity("Bobby", bobCard.SigningKey, bobCard.SealingKey)
+            : new PublicIdentity("Bob", bobCard.SigningKey, PeerCard.Parse(carol.OwnCard!).SealingKey);
+        PeerView captured = alice.Peers.Single();
+        int changes = 0;
+        alice.Changed += () => Interlocked.Increment(ref changes);
+
+        byte[] changed = WriteBook("Alice", changedCard);
+        string? refusal = alice.MarkPeerVerified(captured);
+
+        Assert.Equal(VerdictApp.PeerCardChanged, refusal);
+        Assert.Equal(changed, File.ReadAllBytes(PeersFile("Alice")));
+        Assert.False(Assert.Single(Reopened("Alice")).Verified);
+        // The book on disk is taken into memory (nothing written), and Changed fires so the page refreshes.
+        PeerView now = Assert.Single(alice.Peers);
+        Assert.Equal(changedCard.Name, now.Name);
+        Assert.Equal(Fingerprint.Of(changedCard), now.Fingerprint);
+        Assert.False(now.Verified);
+        Assert.True(Volatile.Read(ref changes) >= 1);
+    }
+
+    // Job 822 AC-2: the unchanged compared card marks Verified, also through the async form.
+    [Fact]
+    public async Task MarkPeerVerified_UnchangedCard_MarksVerified()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+
+        Assert.Null(alice.MarkPeerVerified(alice.Peers.Single(peer => peer.Id == bob.OwnId)));
+        Assert.Null(await alice.MarkPeerVerifiedAsync(alice.Peers.Single(peer => peer.Id == carol.OwnId)));
+
+        Assert.All(Reopened("Alice"), peer => Assert.True(peer.Verified));
+    }
+
+    // Job 822 AC-6: an unknown id or the own id is PeerUnknown from both forms (nothing saved), also with a
+    // fingerprint and name taken from a real card.
+    [Fact]
+    public async Task MarkPeerVerified_UnknownOrOwnId_PeerUnknownNothingSaved()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        Assert.Null(alice.AddPeer(bob.OwnCard!));
+        PeerView shown = alice.Peers.Single();
+        byte[] before = File.ReadAllBytes(PeersFile("Alice"));
+        PeerView unknown = new()
+        {
+            Id = "unknown", Name = shown.Name, Fingerprint = shown.Fingerprint, Verified = false,
+        };
+        PeerView own = new()
+        {
+            Id = alice.OwnId, Name = alice.OwnName, Fingerprint = alice.OwnFingerprint, Verified = false,
+        };
+
+        Assert.Equal(VerdictApp.PeerUnknown, alice.MarkPeerVerified(unknown));
+        Assert.Equal(VerdictApp.PeerUnknown, alice.MarkPeerVerified(own));
+        Assert.Equal(VerdictApp.PeerUnknown, await alice.MarkPeerVerifiedAsync(unknown));
+        Assert.Equal(VerdictApp.PeerUnknown, await alice.MarkPeerVerifiedAsync(own));
+        Assert.Equal(VerdictApp.PeerUnknown, alice.RemovePeerVerification("unknown"));
+        Assert.Equal(VerdictApp.PeerUnknown, await alice.RemovePeerVerificationAsync(alice.OwnId));
+
+        Assert.Equal(before, File.ReadAllBytes(PeersFile("Alice")));
+        Assert.False(Assert.Single(alice.Peers).Verified);
+    }
+
+    // Job 822: the changed peers.json another program writes (Alice's own key and the one card), and its bytes.
+    private byte[] WriteBook(string name, PublicIdentity peer)
+    {
+        PeerBook changed = new(OwnOf(name));
+        changed.Add(peer);
+        new PeerStore(net.FolderOf(name)).Save(changed);
+        return File.ReadAllBytes(PeersFile(name));
+    }
+
+    private string PeersFile(string name)
+    {
+        return Path.Combine(net.FolderOf(name), PeerStore.FileName);
+    }
+
+    // The verified field of the one stored peer.
+    private string? StoredVerified(string name)
+    {
+        using System.Text.Json.JsonDocument saved =
+            System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(PeersFile(name)));
+        return Assert.Single(saved.RootElement.GetProperty("peers").EnumerateArray())
+            .GetProperty("verified").GetString();
     }
 
     private PublicIdentity OwnOf(string name)

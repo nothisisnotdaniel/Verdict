@@ -33,8 +33,8 @@ public sealed class VerifiedMarkTests : IDisposable
         // Bob and Carol know each other; Dave is an unknown peer to Bob.
         Assert.Null(bob.AddPeer(carol.OwnCard!));
         Assert.Null(carol.AddPeer(bob.OwnCard!));
-        Assert.Null(bob.SetPeerVerified(alice.OwnId, true));
-        Assert.Null(alice.SetPeerVerified(bob.OwnId, true));
+        Assert.Null(bob.MarkVerified(alice.OwnId));
+        Assert.Null(alice.MarkVerified(bob.OwnId));
 
         ProposeDraft draft = new() { Question = "Which database?", Rule = DecisionRule.ConsultThenOwner };
         draft.Options[0].Title = "SQLite";

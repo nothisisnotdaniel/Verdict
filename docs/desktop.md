@@ -86,8 +86,14 @@ Actions return null or a fixed text (never peer text):
   card's UTF-8 bytes. The reply is sent and retried like every other message. When it cannot be queued, the
   inviter stays added and Verified and the action returns "The inviter was added, but your card could not be sent
   back." (the user then sends the card by hand).
-- `SetPeerVerified(id, verified)`: sets or clears the peer's Verified flag and saves `peers.json`: "The peer is not
-  known." for an id that is no peer (also the own one); `Changed` fires on success. `OwnFingerprint` is the
+- `MarkPeerVerified(compared)` (job 822): marks Verified the peer of the compared `PeerView` (the card the user
+  saw in the compare box) and saves `peers.json`, but only when the card saved there, read under the identity lock,
+  still has the compared name (ordinal) and `Fingerprint.Of`. Otherwise it writes nothing and returns
+  `PeerCardChanged`, "The peer's card changed while you compared. Compare the fingerprints again." (German: "Die
+  Kontaktkarte hat sich geändert, während Sie verglichen haben. Vergleichen Sie die Fingerabdrücke noch einmal."),
+  takes the book on disk into memory (as `Receive` does) and fires `Changed`. "The peer is not known." for an id
+  that is no peer (also the own one). `RemovePeerVerification(id)` clears the flag and saves; so no path but the
+  invite flows marks a peer Verified without a compared card. `Changed` fires on success. `OwnFingerprint` is the
   `Fingerprint.Of` of the own signing key and sealing key ([identity.md](identity.md)), also before a name is set;
   each peer's `PeerView.Fingerprint` is that of both keys of its card.
 - Both go through `PeerStore.Change` (job 745): the change is applied to the `peers.json` of that moment, under the
@@ -101,11 +107,11 @@ Actions return null or a fixed text (never peer text):
   take of the saved book (`PeerStore.Change(held, …)`). Every other call of the peer store (`LoadIfChanged` in
   `Receive`) runs under the state lock too, so the store never sees two calls at once and the book in memory is
   never replaced by an older one. Two peer changes at once are serialised by the identity lock itself. The pages
-  call `AddPeerAsync(card)` and `SetPeerVerifiedAsync(id, verified)`: one try for the lock on the caller's thread
+  call `AddPeerAsync(card)`, `MarkPeerVerifiedAsync(compared)` and `RemovePeerVerificationAsync(id)`: one try for the lock on the caller's thread
   (with the lock free the task is completed on return, so the page shows the result within the click); while
   another program holds it, the rest of the wait and the change run on the thread pool, the window stays
   responsive and the state lock stays free (polls, other pages), and `Changed` fires there on success. The sync
-  `AddPeer` and `SetPeerVerified` keep the same rules and wait on the caller's thread, still outside the state
+  `AddPeer`, `MarkPeerVerified` and `RemovePeerVerification` keep the same rules and wait on the caller's thread, still outside the state
   lock. `AcceptInviteAsync` adds the inviter the same way (`AddPeerAsync`'s path) and queues the `invite-reply`
   under the state lock afterwards. A received `invite-reply` (the poller, under the state lock) tries the lock
   once without waiting: while another program holds it, `Receive` returns false at once and the blob stays for
@@ -169,7 +175,8 @@ added is accepted without a restart, and one it removed is refused from then on.
 safely, `Receive` returns false: nothing changes, nothing is counted as refused and the blob stays on the relay
 for the next poll; the old book is never used in its place. The same holds when `peers.json` is gone although
 the app has read or written one (job 746; "The peer file is gone."): it is not an empty book, so the waiting mail
-is not refused and deleted, and `AddPeer` and `SetPeerVerified` (and their async forms) return `SaveFailed` and
+is not refused and deleted, and `AddPeer`, `MarkPeerVerified` and `RemovePeerVerification` (and their async
+forms) return `SaveFailed` and
 write no new file. Verdict
 takes no mail and changes no peer until the file is put back or Verdict is restarted, which starts with an empty
 book as on a first start ([identity.md](identity.md), "Two apps, one folder"). Such a stop also sets
@@ -377,9 +384,13 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   status as text, "Verified" or "Unverified", or an empty state without peers. An Unverified peer has Verify, which
   opens the compare step inline under that peer (one at a time): "Your fingerprint" and "<name>'s fingerprint" side
   by side, with "Cancel" (changes and saves nothing) and then "They match: mark verified" (marks the peer Verified
-  and saves), in the mockup's order. The compare box is a labelled group ("Compare fingerprints", `tabindex="-1"`): Verify moves focus into it
+  and saves), in the mockup's order. Verify captures the peer's `PeerView`; the box shows that captured name and
+  fingerprint (also when a refresh arrives while it is open), and "They match" calls
+  `MarkPeerVerifiedAsync(captured)` (job 822). When the saved card changed meanwhile, the peer stays Unverified,
+  `p.verify-error` shows `PeerCardChanged`, and the box stays open for that peer with the new card captured, so a
+  second "They match" marks the card now shown; any other outcome closes the box. The compare box is a labelled group ("Compare fingerprints", `tabindex="-1"`): Verify moves focus into it
   and Cancel puts focus back on that peer's Verify button; Confirm moves none (job 736). A Verified peer has
-  "Remove verification". "Remove verification" and "They match" call `SetPeerVerifiedAsync`; while another program
+  "Remove verification", which calls `RemovePeerVerificationAsync`; while another program
   holds the identity lock the clicked button is disabled and `aria-busy="true"` until the change ends (job 814), and
   a click on another peer's button meanwhile does nothing; a refusal shows in `p.verify-error` (`role="alert"`),
   for a lock held past the wait "The data folder is in use by another program.". The user compares the two fingerprints with the peer out of
@@ -396,7 +407,7 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   Kontaktliste kann nicht gelesen werden, daher wird keine neue Post empfangen. Prüfen Sie den Datenordner oder
   stellen Sie peers.json wieder her."). A fixed text only: no path, no exception text, no peer text. Its CSS rule
   takes the escalated notice's tokens (`--status-escalated-bg/-border/-fg`). It goes by itself after the next poll
-  once the file can be read again; it is not shown for the start error, for `AddPeer`/`SetPeerVerified` failures
+  once the file can be read again; it is not shown for the start error, for `AddPeer`/`MarkPeerVerified`/`RemovePeerVerification` failures
   or for other files.
 - **Settings**: groups in the mockup's order (job 741). Profile (`section.profile`, `aria-label` "Profile"): name
   and relay URL with the one-line relay state below it (`.relay-inline-status`, see "Relay state"), saved by one
