@@ -110,6 +110,10 @@ re-post the signed body to a 307 or 308 target).
 - `round` is the decision's round (1 until reopened); `supersedes` is the decision it replaces or `null`. A document
   without them reads as round 1, `null`; a round below 1 or a bad ref is refused ("does not describe a valid
   decision").
+- `id` and `supersedes.id` follow the output id rule (`AdrDocument.IsUsableRequestId`): 1 to 100 of `A-Z`, `a-z`,
+  `0-9`, `.`, `_`, `:` or `-`. `Read` refuses a document whose `id` or `supersedes.id` breaks it (for example `a/b`,
+  `a b`, a blank id or 101 characters) with "does not describe a valid decision"; a non-string `id` is a field of the
+  wrong kind. Option ids and participant ids are not checked against this rule.
 - `rule` is `single-owner`, `all-agree`, `majority` or `consult-then-owner`.
 - `recommendation`, a verdict's `reason` and `contextSource` may be `null`; every field is always present.
 - Times are UTC, ISO 8601, ending in `Z`, with up to seven fraction digits (none when zero).
@@ -119,8 +123,8 @@ re-post the signed body to a 307 or 308 target).
 `DecisionJson.Read(bytes)` gives the record back (unknown fields are ignored) or throws `DecisionJsonException` with a
 fixed text: "The decision JSON is not valid JSON.", "The decision JSON has an unsupported version.", "The decision
 JSON has a missing field or a field of the wrong kind." (also a bad rule name or a time without `Z`), "The decision
-JSON does not describe a valid decision." (for example a decided option that is not one of the options, a blank id
-or a bad `contextSource`) or "The decision JSON is larger than 1 MB.".
+JSON does not describe a valid decision." (for example a decided option that is not one of the options, an `id` or
+`supersedes.id` that breaks the id rule, or a bad `contextSource`) or "The decision JSON is larger than 1 MB.".
 
 ## Context decision (`context` channel)
 

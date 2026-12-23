@@ -77,7 +77,7 @@ public sealed class DecisionJsonTests
     public static TheoryData<string, string> Refused()
     {
         string valid = Encoding.UTF8.GetString(DecisionJson.Write(Records.Rich()));
-        return new TheoryData<string, string>
+        TheoryData<string, string> refused = new()
         {
             { "{not json", DecisionJson.InvalidJson },
             { "", DecisionJson.InvalidJson },
@@ -102,7 +102,80 @@ public sealed class DecisionJsonTests
             { Change(valid, root => root["decidedOption"] = "z"), DecisionJson.BadRecord },
             { Change(valid, root => root["id"] = " "), DecisionJson.BadRecord },
             { Change(valid, root => root["contextSource"]!["question"] = "a b"), DecisionJson.BadRecord },
+            { Change(valid, root => root["id"] = 7), DecisionJson.BadField },
+            { Change(valid, root => root["supersedes"] = new JsonObject { ["id"] = 7, ["round"] = 1 }),
+                DecisionJson.BadRecord },
         };
+        foreach (string bad in BadIds())
+        {
+            refused.Add(Change(valid, root => root["id"] = bad), DecisionJson.BadRecord);
+            refused.Add(
+                Change(valid, root => root["supersedes"] = new JsonObject { ["id"] = bad, ["round"] = 1 }),
+                DecisionJson.BadRecord);
+        }
+
+        return refused;
+    }
+
+    /// <summary>AC-1, AC-4: ids that break the output id rule (<see cref="AdrDocument.IsUsableRequestId"/>).</summary>
+    public static IEnumerable<string> BadIds()
+    {
+        return ["a/b", new string('a', 101), "a b", "", " ", "../x", "a@2"];
+    }
+
+    /// <summary>AC-2, AC-5: ids that keep the rule, as <c>id</c> and as <c>supersedes.id</c>.</summary>
+    public static TheoryData<string> GoodIds()
+    {
+        return new TheoryData<string>
+        {
+            "request-0",
+            "request-1",
+            "r0",
+            "r1",
+            "r2",
+            new string('a', 100),
+            "A.b_c:d-9",
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(GoodIds))]
+    public void ReadsAndRoundTripsIdsThatKeepTheRule(string id)
+    {
+        foreach (DecisionRecord record in new[]
+                 {
+                     Records.With(id: id, supersedes: new DecisionRef(id, 1)),
+                     Records.With(id: id, supersedes: new DecisionRef("request-0", 1)),
+                     Records.With(id: "request-1", supersedes: new DecisionRef(id, 1)),
+                 })
+        {
+            byte[] json = DecisionJson.Write(record);
+
+            DecisionRecord back = DecisionJson.Read(json);
+
+            Assert.Equal(record.Id, back.Id);
+            Assert.Equal(record.Supersedes!.RequestId, back.Supersedes!.RequestId);
+            Assert.Equal(record.Supersedes.Round, back.Supersedes.Round);
+            Assert.Equal(json, DecisionJson.Write(back));
+        }
+    }
+
+    [Fact]
+    public void RefusedIdsAreNotEchoedInTheMessage()
+    {
+        string valid = Encoding.UTF8.GetString(DecisionJson.Write(Records.Rich()));
+        string marked = "bad/id-" + new string('x', 20);
+
+        DecisionJsonException error = Assert.Throws<DecisionJsonException>(
+            () => DecisionJson.Read(Encoding.UTF8.GetBytes(Change(valid, root => root["id"] = marked))));
+        DecisionJsonException refs = Assert.Throws<DecisionJsonException>(
+            () => DecisionJson.Read(Encoding.UTF8.GetBytes(Change(
+                valid, root => root["supersedes"] = new JsonObject { ["id"] = marked, ["round"] = 1 }))));
+
+        Assert.Equal(DecisionJson.BadRecord, error.Message);
+        Assert.Equal(DecisionJson.BadRecord, refs.Message);
+        Assert.DoesNotContain("bad/id", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("bad/id", refs.Message, StringComparison.Ordinal);
     }
 
     [Theory]
