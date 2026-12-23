@@ -960,7 +960,7 @@ public sealed class DecisionRequest
         {
             if (id.Length > 1 && id[0] == 'o'
                 && long.TryParse(id.AsSpan(1), System.Globalization.NumberStyles.None, null, out long number)
-                && number > highest)
+                && number > highest && number < long.MaxValue)
             {
                 highest = number;
             }
