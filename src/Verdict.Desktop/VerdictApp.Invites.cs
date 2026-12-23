@@ -70,6 +70,10 @@ internal sealed partial class VerdictApp
         }
     }
 
+    /// <summary>Test seam: called with each code that <see cref="CreateInviteAsync"/> makes or
+    /// <see cref="AcceptInviteAsync"/> parses, so a test can see when its reply key is cleared.</summary>
+    internal Action<InviteCode>? InviteCodeMade { get; set; }
+
     /// <summary>The name of the peer whose invite reply was taken last in this run (the name the peer book holds:
     /// peer text), or null when none was or a newer invite was made since.</summary>
     public string? InviteAcceptedBy
@@ -101,7 +105,8 @@ internal sealed partial class VerdictApp
     /// for its one reply until it expires (at most <see cref="MaxOpenInvites"/> at once). Returns null, or the
     /// refusal: <see cref="InviteNeedsName"/> and <see cref="InviteNeedsRelay"/> (nothing is uploaded),
     /// <see cref="InviteRelayFull"/>, <see cref="InviteNotOffered"/> or <see cref="RelayUnreachable"/>. The request
-    /// runs outside the state lock.</summary>
+    /// runs outside the state lock. A code that is not stored as open has its reply key cleared before this
+    /// returns or throws.</summary>
     public async Task<string?> CreateInviteAsync()
     {
         RelayClient client;
@@ -126,30 +131,47 @@ internal sealed partial class VerdictApp
             expiresAt = time.GetUtcNow() + InviteLifetime;
         }
 
-        RelayInviteOutcome outcome = await client.PutInviteAsync(code.Id, card, CancellationToken.None);
-        if (outcome != RelayInviteOutcome.Stored)
+        InviteCodeMade?.Invoke(code);
+        bool opened = false;
+        try
         {
-            return outcome switch
+            RelayInviteOutcome outcome = await client.PutInviteAsync(code.Id, card, CancellationToken.None);
+            if (outcome != RelayInviteOutcome.Stored)
             {
-                RelayInviteOutcome.Full => InviteRelayFull,
-                RelayInviteOutcome.NotOffered => InviteNotOffered,
-                _ => RelayUnreachable,
-            };
-        }
-
-        lock (gate)
-        {
-            DropExpiredInvites();
-            if (openInvites.Count >= MaxOpenInvites)
-            {
-                openInvites.RemoveAt(0);
+                return outcome switch
+                {
+                    RelayInviteOutcome.Full => InviteRelayFull,
+                    RelayInviteOutcome.NotOffered => InviteNotOffered,
+                    _ => RelayUnreachable,
+                };
             }
 
-            shownInvite = new OpenInvite(code, expiresAt);
-            openInvites.Add(shownInvite);
-            invite = new InviteView { Code = code.Text, ExpiresAt = expiresAt };
-            inviteAcceptedBy = null;
-            inviteAcceptedWarning = null;
+            lock (gate)
+            {
+                DropExpiredInvites();
+                if (openInvites.Count >= MaxOpenInvites)
+                {
+                    // The oldest takes no more replies: its reply key goes with it.
+                    OpenInvite evicted = openInvites[0];
+                    openInvites.RemoveAt(0);
+                    evicted.Code.Clear();
+                }
+
+                shownInvite = new OpenInvite(code, expiresAt);
+                openInvites.Add(shownInvite);
+                opened = true;
+                invite = new InviteView { Code = code.Text, ExpiresAt = expiresAt };
+                inviteAcceptedBy = null;
+                inviteAcceptedWarning = null;
+            }
+        }
+        finally
+        {
+            // Never stored as open (refused, failed upload, an exception): no reply can use it.
+            if (!opened)
+            {
+                code.Clear();
+            }
         }
 
         RaiseChanged();
@@ -167,7 +189,8 @@ internal sealed partial class VerdictApp
     /// error or timeout only), <see cref="FolderInUse"/> or <see cref="SaveFailed"/>.
     /// <see cref="InviteReplyNotSent"/> means the inviter was added and saved but the reply could not be queued. The
     /// request runs outside the state lock, and so does the wait for the identity lock (on the thread pool while
-    /// another program holds it); the reply is queued under it afterwards.</summary>
+    /// another program holds it); the reply is queued under it afterwards. On every return and exception after
+    /// the code parsed, its reply key is cleared.</summary>
     public async Task<string?> AcceptInviteAsync(string code)
     {
         ArgumentNullException.ThrowIfNull(code);
@@ -181,6 +204,21 @@ internal sealed partial class VerdictApp
             return error.Message;
         }
 
+        InviteCodeMade?.Invoke(parsed);
+        try
+        {
+            return await AcceptParsedAsync(parsed);
+        }
+        finally
+        {
+            parsed.Clear();
+        }
+    }
+
+    /// <summary>The rest of <see cref="AcceptInviteAsync"/> once <paramref name="parsed"/> is read; the caller clears
+    /// the code in a <c>finally</c>.</summary>
+    private async Task<string?> AcceptParsedAsync(InviteCode parsed)
+    {
         RelayClient client;
         lock (gate)
         {
@@ -420,7 +458,27 @@ internal sealed partial class VerdictApp
     private void DropExpiredInvites()
     {
         DateTimeOffset now = time.GetUtcNow();
-        openInvites.RemoveAll(open => now >= open.ExpiresAt);
+        openInvites.RemoveAll(open =>
+        {
+            if (now < open.ExpiresAt)
+            {
+                return false;
+            }
+
+            // Expired: it takes no more replies, so its reply key goes with it.
+            open.Code.Clear();
+            return true;
+        });
+    }
+
+    /// <summary>Clears the reply key of every open invite (the app is closing). Called under the state
+    /// lock.</summary>
+    private void ClearOpenInvites()
+    {
+        foreach (OpenInvite open in openInvites)
+        {
+            open.Code.Clear();
+        }
     }
 
     /// <summary>The <c>invite-reply</c> in a blob that <see cref="Envelope.Open"/> refused, when an invite is open
@@ -541,6 +599,8 @@ internal sealed partial class VerdictApp
         }
 
         openInvites.Remove(used);
+        // Used up: its reply key goes with it.
+        used.Code.Clear();
         if (ReferenceEquals(used, shownInvite))
         {
             invite = null;

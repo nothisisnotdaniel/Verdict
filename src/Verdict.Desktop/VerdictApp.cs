@@ -1461,6 +1461,10 @@ internal sealed partial class VerdictApp : IDisposable
     public void Dispose()
     {
         Stop();
+        lock (gate)
+        {
+            ClearOpenInvites();
+        }
     }
 
     /// <summary>The request <paramref name="draft"/> opens (id <paramref name="id"/>, the Context source of

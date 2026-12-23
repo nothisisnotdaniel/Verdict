@@ -743,6 +743,135 @@ public sealed class InviteReplyTests : IDisposable
         Assert.Empty(await net.ClientFor(KeysOf("Alice")).FetchAsync(CancellationToken.None));
     }
 
+    // Job 824 AC-1, AC-5: once the reply is taken, the used invite's code is cleared.
+    [Fact]
+    public async Task Reply_Taken_ClearsTheUsedCode()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Bob", 2);
+        List<InviteCode> codes = Collect(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        InviteCode code = Assert.Single(codes);
+        Assert.False(code.IsCleared);
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+
+        await Network.PollAsync(bob, alice);
+
+        Assert.Equal(bob.OwnId, Assert.Single(alice.Peers).Id);
+        Assert.True(code.IsCleared);
+    }
+
+    // Job 824 AC-5: an invite dropped at its expiry is cleared when the next invite is made.
+    [Fact]
+    public async Task ExpiredInvite_IsClearedWhenItIsDropped()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        List<InviteCode> codes = Collect(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        net.Clock.Advance(VerdictApp.InviteLifetime - TimeSpan.FromSeconds(1));
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.False(codes[0].IsCleared);
+        net.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Equal(3, codes.Count);
+        Assert.True(codes[0].IsCleared);
+        Assert.False(codes[1].IsCleared);
+        Assert.False(codes[2].IsCleared);
+    }
+
+    // Job 824 AC-5: the 17th invite evicts the oldest, whose code is cleared; the others stay.
+    [Fact]
+    public async Task SeventeenInvites_TheEvictedCodeIsCleared()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        List<InviteCode> codes = Collect(alice);
+        for (int i = 0; i < VerdictApp.MaxOpenInvites + 1; i++)
+        {
+            Assert.Null(await alice.CreateInviteAsync());
+        }
+
+        Assert.Equal(17, codes.Count);
+        Assert.True(codes[0].IsCleared);
+        Assert.All(codes.Skip(1), code => Assert.False(code.IsCleared));
+    }
+
+    // Job 824 AC-5: a refused reply (the proof of another code) leaves the open code uncleared, and its valid reply
+    // is still taken.
+    [Fact]
+    public async Task Reply_Refused_LeavesTheOpenCodeUncleared()
+    {
+        (VerdictApp alice, VerdictApp bob) = await InviterWithAPeerAsync();
+        List<InviteCode> codes = Collect(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        InviteCode code = Assert.Single(codes);
+        InviteCode other = InviteCode.Create(new FixedRandomSource(77), Encoding.UTF8.GetBytes(alice.OwnCard!));
+        await PostReplyAsync(stranger, "Alice", ReplyOf(stranger, "Mallory", other));
+
+        await ExpectDroppedAsync(alice, NoMatch);
+
+        Assert.False(code.IsCleared);
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+        Assert.True(alice.Peers.Single(peer => peer.Id == bob.OwnId).Verified);
+        Assert.True(code.IsCleared);
+    }
+
+    // Job 824 AC-5: CreateInviteAsync returns a refusal (Full, NotOffered, an error status): its code is cleared.
+    [Theory]
+    [InlineData(429, VerdictApp.InviteRelayFull)]
+    [InlineData(404, VerdictApp.InviteNotOffered)]
+    [InlineData(500, VerdictApp.RelayUnreachable)]
+    public async Task Create_Refused_ClearsItsCode(int status, string expected)
+    {
+        using RelaySwitch relay = new() { Answers = (System.Net.HttpStatusCode)status };
+        VerdictApp alice = net.Open("Alice", 1, relaySwitch: relay);
+        List<InviteCode> codes = Collect(alice);
+
+        Assert.Equal(expected, await alice.CreateInviteAsync());
+
+        Assert.True(Assert.Single(codes).IsCleared);
+        Assert.Null(alice.Invite);
+    }
+
+    // Job 824 AC-5: the relay is down.
+    [Fact]
+    public async Task Create_RelayDown_ClearsItsCode()
+    {
+        using RelaySwitch relay = new() { Down = true };
+        VerdictApp alice = net.Open("Alice", 1, relaySwitch: relay);
+        List<InviteCode> codes = Collect(alice);
+
+        Assert.Equal(VerdictApp.RelayUnreachable, await alice.CreateInviteAsync());
+
+        Assert.True(Assert.Single(codes).IsCleared);
+    }
+
+    // Job 824 AC-6: Dispose clears every code that was still open.
+    [Fact]
+    public async Task Dispose_ClearsEveryOpenCode()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        List<InviteCode> codes = Collect(alice);
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.Null(await alice.CreateInviteAsync());
+        Assert.All(codes, code => Assert.False(code.IsCleared));
+
+        alice.Dispose();
+
+        Assert.Equal(2, codes.Count);
+        Assert.All(codes, code => Assert.True(code.IsCleared));
+    }
+
+    /// <summary>Every code <paramref name="app"/> makes or parses (job 824's seam), in order.</summary>
+    private static List<InviteCode> Collect(VerdictApp app)
+    {
+        List<InviteCode> codes = [];
+        app.InviteCodeMade = codes.Add;
+        return codes;
+    }
+
     /// <summary>Alice with one Unverified peer (Carol), so <c>peers.json</c> exists for the byte compare, and
     /// Bob, who is no peer of Alice yet.</summary>
     private async Task<(VerdictApp Alice, VerdictApp Bob)> InviterWithAPeerAsync()

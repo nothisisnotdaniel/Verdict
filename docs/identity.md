@@ -139,6 +139,13 @@ bytes), and `ProvesReply(card, proof)` compares it in fixed time (false for a pr
 shows that the sender of a reply holds the code and binds the reply to that one card: a proof copied onto another
 card fails.
 
+`Clear()` (job 824) zeroes the reply key with `CryptographicOperations.ZeroMemory` once the code's use ends, so a
+memory dump holds less key material; it can be called more than once. `IsCleared` reads the key buffer itself and
+is true only when every byte is 0. A cleared code makes and proves no reply: `ProvesReply` returns false without
+computing an HMAC (an HMAC under the all-zero key could be forged), and `ReplyProof` throws
+`InvalidOperationException` "The invite code was cleared.". `Id`, `Text` and `Matches` work as before. The secret
+inside `Text` and the text the user pasted are .NET strings and cannot be zeroed.
+
 Why the relay never sees the secret (the v1 code carried the relay's id itself): with the id alone the relay, or
 anyone who reads its traffic, could neither make a reply proof nor guess the code. Whoever can add itself to the
 inviter's peer book must hold the code, not just see the request path.
