@@ -772,7 +772,7 @@
     <value>Accent</value>
   </data>
   <data name="Token-accent-primary-hover" xml:space="preserve">
-    <value>--accent-primary-hover</value>
+    <value>Accent hover</value>
   </data>
   <data name="Token-error-fg" xml:space="preserve">
     <value>Errors</value>
