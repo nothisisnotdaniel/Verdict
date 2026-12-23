@@ -305,16 +305,23 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   deadline" field is on one row with the Reopen button (`.reopen-row`: the label text, the field, then the button at
   the right; job 761). The label ("New deadline" / "Neue Frist", no hint, no tooltip) is one line in the form-label look (text-sm,
   weight 500, primary text colour; job 808), in `span.reopen-label-text` with `white-space: nowrap`, and the field
-  is 150 px wide, so the row is as tall as its 32 px button and about 320 px wide (estimated from the text sizes,
-  not measured in WKWebView; about 330 px in German). A banner without a reason is as tall as the mockup's (78.6 px); with a reason it is
-  taller, because each reason starts with its author on a line of its own and the quote has less room beside the
-  field. Limits of job 761: with the mockup's reason the banner is still 143 px tall against the mockup's 105 px,
-  as it was before the job, so the mockup's height holds only without a reason. The banner figures of job 761 were measured only in WKWebView (macOS) at
-  the default 1100 px window; Windows (WebView2) and Linux (WebKitGTK) are not measured. The row does not wrap and
-  does not shrink, and only the banner's left column gives way in a narrower window: its text still wraps, but
-  with the mockup's reason the banner is about 198 px tall at a 900 px window and 350 px at 800 px (162 px there
-  before the job), and the left column has no width left below about 720 px (about 760 px in German; about 540 px
-  before the job). There is no narrow-window layout yet.
+  is 150 px wide, so the row is as tall as its 32 px button and 340.47 px wide (361.34 px in German; measured in
+  WKWebView, macOS, 1100 x 760 view, job 829). Each reason reads "<author>: <quote>", and the author and the quote
+  share one line where the width allows (`li.decided-reason` has `white-space: normal`, more specific than
+  `.wrap-text`; `q.reason-text` has `white-space: pre-line`, so a line break inside the reason still shows; job 829).
+  A banner without a reason is as tall as the mockup's (78.58 px, measured in WKWebView, macOS, 1100 x 760 view).
+  With the mockup's reason the banner is 124.27 px
+  tall at the default window (measured in WKWebView, macOS, 1100 x 760 view; the mockup's 105.42 px, 143.11 px
+  before job 829): the quote takes two lines beside the row where the mockup's takes one. Below 760 px window
+  width (`@media (max-width: 760px)`, CSS px of the viewport, about the window width in Photino) the Reopen row
+  stacks under the decision text, at the left (`.decided-banner` becomes a column, `.reopen-section` is
+  `align-items: flex-start`), with any refusal under it; the row itself stays one line. With the mockup's reason
+  the banner is 221.38 px tall at an 800 px window, 331.53 px at 761 px and 172.27 px from 760 px down to 640 px
+  (126.58 px without a reason; measured in WKWebView, macOS, light and dark alike). The row does not wrap or
+  shrink, so below about 647 px window width (about 668 px in German) the stacked row is wider than the banner
+  (measured in WKWebView, macOS: the banner's content box is the window width less 306 px below the 1100 px
+  default); there is no minimum window size.
+  Windows (WebView2) and Linux (WebKitGTK) are not measured.
   A refusal shows under that row (`role="alert"`). Earlier rounds show as "Round N: <option title>, <date>".
   Options are cards:
   title, then one list (`ProConList`) with each pro as "+" and each con as "−" (the marker has `aria-label`
@@ -581,9 +588,10 @@ What the app's screens show differently from the mockup's (behaviour and texts s
   the asker; the comment box says "Add a comment" and stays inside its card.
 - Request, decided: the asker's view (only the asker sees Reopen and the reasons), so the sidebar shows Alice and
   Sent is current; the "New deadline" field is on one row with the Reopen button, left of it, with its label text
-  on two lines, so a banner without a reason keeps the mockup's height; each reason names its author on a line of
-  its own, so with a reason the banner is taller than the mockup's; a decider's chip says "Answered"; no "Published
-  as ADR" line.
+  on two lines, so a banner without a reason keeps the mockup's height; each reason's author and quote share one
+  line, but the quote has less room beside the row, so with a reason the banner is taller than the mockup's
+  (124.27 px against 105.42 px, measured in WKWebView at 1100 px); below 760 px the row stacks under the decision
+  text; a decider's chip says "Answered"; no "Published as ADR" line.
 - Sent: the card's head also shows the rule and "N of M deciders answered".
 - Propose: the helper note under the preview says "Deciders get this request end-to-end encrypted and can comment
   before recording a verdict." instead of the mockup's "Deciders see encrypted options ...", because deciders see
