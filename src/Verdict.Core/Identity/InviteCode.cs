@@ -11,7 +11,8 @@ namespace Verdict.Core.Identity;
 /// and the secret, so it never sees the secret. <c>check</c> is the first 16 bytes of SHA-256 over ASCII
 /// <c>verdict-invite-v2\n</c> followed by the exact card bytes uploaded. The invitee proves it holds the code with
 /// <see cref="ReplyProof"/>: HMAC-SHA256 over its own card under the reply key, SHA-256 over ASCII
-/// <c>verdict-invite-reply-v2\n</c> and the secret. <c>v1</c> codes are not read.</summary>
+/// <c>verdict-invite-reply-v2\n</c> and the secret. <c>v1</c> codes are not read. <see cref="Clear"/> zeroes the reply
+/// key once the code's use ends; a cleared code proves and makes no reply.</summary>
 public sealed class InviteCode
 {
     public const string Prefix = "verdict-invite-v2";
@@ -49,6 +50,24 @@ public sealed class InviteCode
 
     /// <summary>The whole code, as the user shares it.</summary>
     public string Text { get; }
+
+    /// <summary>True only when every byte of the reply key is 0, as after <see cref="Clear"/>; reads the buffer
+    /// itself.</summary>
+    public bool IsCleared
+    {
+        get
+        {
+            foreach (byte b in replyKey)
+            {
+                if (b != 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
 
     /// <summary>A new code for <paramref name="card"/> (the exact bytes uploaded) with a secret of 16 bytes drawn
     /// from <paramref name="random"/>.</summary>
@@ -108,20 +127,42 @@ public sealed class InviteCode
 
     /// <summary>The invitee's proof that it holds this code, for the reply that carries <paramref name="card"/>
     /// (the invitee's own card bytes): HMAC-SHA256 over the card under the reply key, 32 bytes. The relay cannot
-    /// make one: it never sees the secret.</summary>
+    /// make one: it never sees the secret. Throws <see cref="InvalidOperationException"/> "The invite code was
+    /// cleared." after <see cref="Clear"/>.</summary>
     public byte[] ReplyProof(byte[] card)
     {
         ArgumentNullException.ThrowIfNull(card);
+        if (IsCleared)
+        {
+            throw new InvalidOperationException("The invite code was cleared.");
+        }
+
         return HMACSHA256.HashData(replyKey, card);
     }
 
     /// <summary>True only when <paramref name="proof"/> is <see cref="ReplyProof"/> of exactly
-    /// <paramref name="card"/> under this code (compared in fixed time).</summary>
+    /// <paramref name="card"/> under this code (compared in fixed time). False, with no HMAC computed, after
+    /// <see cref="Clear"/>: an all-zero key proves nothing.</summary>
     public bool ProvesReply(byte[] card, byte[] proof)
     {
         ArgumentNullException.ThrowIfNull(card);
         ArgumentNullException.ThrowIfNull(proof);
-        return CryptographicOperations.FixedTimeEquals(ReplyProof(card), proof);
+        if (IsCleared)
+        {
+            return false;
+        }
+
+        return CryptographicOperations.FixedTimeEquals(HMACSHA256.HashData(replyKey, card), proof);
+    }
+
+    /// <summary>Zeroes the reply key (<see cref="CryptographicOperations.ZeroMemory"/>) once the code's use ends, so
+    /// a memory dump holds less key material. Can be called more than once. Afterwards <see cref="IsCleared"/> is
+    /// true, <see cref="ProvesReply"/> returns false and <see cref="ReplyProof"/> throws; <see cref="Id"/>,
+    /// <see cref="Text"/> and <see cref="Matches"/> work as before. Not safe to call while another thread uses the
+    /// code.</summary>
+    public void Clear()
+    {
+        CryptographicOperations.ZeroMemory(replyKey);
     }
 
     private static byte[] Hash(string domain, byte[] bytes)

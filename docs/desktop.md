@@ -86,6 +86,13 @@ Actions return null or a fixed text (never peer text):
   card's UTF-8 bytes. The reply is sent and retried like every other message. When it cannot be queued, the
   inviter stays added and Verified and the action returns "The inviter was added, but your card could not be sent
   back." (the user then sends the card by hand).
+  Invite reply keys (job 824, [identity.md](identity.md) "Invite code", `InviteCode.Clear`): the invitee clears
+  the code it parsed in a `finally` over the whole accept, so every return and exception after `Parse` clears it.
+  The inviter clears an open invite's code once it can take no more replies: when its reply is taken, when it is
+  dropped at its expiry or evicted as the 17th open one, when `CreateInviteAsync` ends without storing it (a
+  refusal, a failed upload, an exception; in a `finally`), and for every open invite on `Dispose` (under the state
+  lock). A refused reply clears nothing, so the invite still takes its one valid reply. `InviteCodeMade` is the
+  test seam that sees each code made or parsed.
 - `SetPeerVerified(id, verified)`: sets or clears the peer's Verified flag and saves `peers.json`: "The peer is not
   known." for an id that is no peer (also the own one); `Changed` fires on success. `OwnFingerprint` is the
   `Fingerprint.Of` of the own signing key and sealing key ([identity.md](identity.md)), also before a name is set;
