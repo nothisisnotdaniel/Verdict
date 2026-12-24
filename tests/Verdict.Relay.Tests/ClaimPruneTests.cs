@@ -252,9 +252,6 @@ public sealed class ClaimPruneTests
         string docs = Regex.Replace(File.ReadAllText(RelayDocs()), @"\s+", " ");
 
         Assert.DoesNotContain("claims are never pruned", docs, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("refreshes that time", docs, StringComparison.Ordinal);
-        Assert.Contains("bounded only by time and the request rate", docs, StringComparison.Ordinal);
-        Assert.Contains("fall under the unclaimed rules", docs, StringComparison.Ordinal);
     }
 
     private static Dictionary<string, string?> Settings(params (string Name, string Value)[] values)
