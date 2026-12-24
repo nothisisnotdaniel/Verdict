@@ -145,6 +145,7 @@ Actions return null or a fixed text (never peer text):
   refused). So a verdict the asker dropped, for example because its clock had not yet passed the deadline, is not
   stuck; a copy the asker already took is dropped there as an identical repeat (job 729): deleted from the relay,
   nothing changed or answered, and not counted as refused, so a good-faith resend does not look like a forged one.
+  It counts in Repeated verdicts instead (job 866, see "Every other blob is dropped" below).
 
 - `Reopen(key, deadline)` (job 709): only the asker ("Only the proposer can reopen a request."; an unknown key: "The
   request is not known."); the model's refusals as text ("Only a decided request can be reopened.", "The deadline
@@ -249,8 +250,9 @@ state lock), and the first read that succeeds, there or in `Receive`, clears it,
   from a decider who has no verdict on it yet: a verdict is final, because its payload has no id or counter and a
   replayed older verdict must not replace a newer one. When the decider already has one (job 729), an identical
   repeat (same decider, current round, same option, any reason; options compared ordinally) is dropped quietly: it
-  is deleted from the relay, changes nothing, is never answered and is not counted, even when the request is decided
-  by then. A verdict with another option is a changed verdict, refused ("The decider has already given a verdict.")
+  is deleted from the relay, changes nothing, is never answered and is not counted as refused, even when the request
+  is decided by then; it raises `RepeatedVerdictCount` instead and its sender becomes `LastRepeatPeer` (job 866).
+  A verdict with another option is a changed verdict, refused ("The decider has already given a verdict.")
   and counted;
 - `reminder`: it comes from the asker of a known request ("The reminder is for an unknown request."), this instance
   decides it ("The reminder is for a request this instance does not decide."), the request is open ("The reminder
@@ -268,9 +270,17 @@ state lock), and the first read that succeeds, there or in `Receive`, clears it,
 
 Every other blob is dropped: it changes nothing, is never answered, is deleted from the relay (accepted, so 100
 dropped blobs cannot hide newer ones) and raises the refused count; the one exception is an identical repeat of a
-verdict already held, dropped the same way without counting (see `verdict` above). Settings shows the count (since
-start) and the last fixed reason ("The update is not newer than the one held.", "The message kind is not known.",
+verdict already held, dropped the same way without counting as refused (see `verdict` above). Settings shows the
+count (since start) and the last fixed reason ("The update is not newer than the one held.", "The message kind is not known.",
 the envelope's own texts, ...). Only a failed save leaves a blob on the relay for the next poll.
+
+Identical verdict repeats have their own count (job 866), so a peer flooding them is not invisible:
+`RepeatedVerdictCount` (repeats since start, raised under the state lock like the refused count) and
+`LastRepeatPeer` (the name of the peer that sent the last one, resolved from the peer book of now with the same
+lookup as every other view, so a removed peer shows "Unknown peer"; null before the first repeat). Both are in memory
+only: 0 and null on every start, nothing written to any file. A quiet repeat raises `Changed`, so an open Settings
+page updates. Other verdict refusals (another round, a payload that does not parse, a changed option) leave both as
+they were.
 
 Peers cannot fill the request store (jobs 725 and 738). `VerdictAppOptions` sets four limits; the counts use the asker of the
 verified envelope, never a payload field:
@@ -472,8 +482,10 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   or for other files.
 - **Settings**: groups in the mockup's order (job 741). Profile (`section.profile`, `aria-label` "Profile"): name
   and relay URL with the one-line relay state below it (`.relay-inline-status`, see "Relay state"), saved by one
-  Save; two metric cards side by side: Refused messages (count and last reason) and Refused pushed questions
-  (count since start and last fixed reason); Updates: on/off, channel, interval, its own Save, the version and the
+  Save; three metric cards side by side (`.metrics-grid`, three columns): Refused messages (count and last reason),
+  Refused pushed questions (count since start and last fixed reason) and Repeated verdicts
+  (`section.repeated-verdicts`: the count since start and, once there is one, "Last from <name>" with the peer's name
+  through `SafeText.OneLine`; job 866); Updates: on/off, channel, interval, its own Save, the version and the
   last update outcome ([update.md](update.md)); then the parts the mockup does not have: Appearance (theme
   buttons, custom theme rows, New theme… and the theme editor, [themes.md](themes.md)) and Language.
 

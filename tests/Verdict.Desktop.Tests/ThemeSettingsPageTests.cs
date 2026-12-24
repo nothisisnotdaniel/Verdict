@@ -77,7 +77,7 @@ public sealed class ThemeSettingsPageTests : IDisposable
 
         IRenderedComponent<SettingsPage> cut = Page();
 
-        IElement section = cut.FindAll("section")[4];
+        IElement section = cut.FindAll("section")[5];
         Assert.Contains("appearance", section.ClassList);
         IElement heading = section.QuerySelector("h2")!;
         Assert.Equal(("Appearance", "appearance-heading"), (heading.TextContent, heading.Id));

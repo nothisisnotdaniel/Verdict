@@ -340,9 +340,11 @@ public sealed class ShotScenes
         Assert.Contains("metrics-grid", blocks[1].ClassList);
         IReadOnlyList<IElement> metrics = blocks[1].QuerySelectorAll(".metric-card").ToList();
         Assert.Equal(
-            ["Refused messages", "Refused pushed questions"],
+            ["Refused messages", "Refused pushed questions", "Repeated verdicts"],
             metrics.Select(metric => metric.QuerySelector(".metric-label")!.TextContent.Trim()));
-        Assert.Equal(["0", "0"], metrics.Select(metric => metric.QuerySelector(".metric-value")!.TextContent.Trim()));
+        Assert.Equal(
+            ["0", "0", "0"],
+            metrics.Select(metric => metric.QuerySelector(".metric-value")!.TextContent.Trim()));
         Assert.Contains("updates", blocks[2].ClassList);
         Assert.Contains("appearance", blocks[3].ClassList);
         Assert.Contains("language", blocks[4].ClassList);

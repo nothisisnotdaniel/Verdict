@@ -35,7 +35,7 @@ public sealed class LanguageSettingsTests : IDisposable
         Solo solo = New(TestCulture.English);
         IRenderedComponent<SettingsPage> cut = pages.Render<SettingsPage>(solo.App);
 
-        IElement section = cut.FindAll("section")[5];
+        IElement section = cut.FindAll("section")[6];
         Assert.Contains("language", section.ClassList);
         IElement heading = section.QuerySelector("h2")!;
         Assert.Equal(("Language", "language-heading"), (heading.TextContent, heading.Id));
