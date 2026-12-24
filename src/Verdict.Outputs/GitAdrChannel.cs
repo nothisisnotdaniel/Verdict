@@ -31,6 +31,13 @@ public sealed class GitAdrChannel : IOutputChannel
     /// <summary>A larger file in the ADR folder is not read (and so never taken as a request's ADR).</summary>
     private const long MaxAdrBytes = 1024 * 1024;
 
+    /// <summary>The read, write and execute bits (0777) a superseded ADR keeps: never set-user-ID, set-group-ID or
+    /// sticky.</summary>
+    private const UnixFileMode PermissionBits =
+        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+        | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+        | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+
     private readonly AdrGitChannelConfig config;
     private readonly TimeProvider time;
     private readonly GitRunner git;
@@ -186,8 +193,9 @@ public sealed class GitAdrChannel : IOutputChannel
     }
 
     /// <summary>Changes the superseded ADR's status and adds the link to the new one (only when it is not marked
-    /// yet): written to a new temp file next to it, which gets the old file's mode on its open handle (macOS and
-    /// Linux), then moved over it.</summary>
+    /// yet): written to a new temp file next to it, which gets the old file's permission bits (read, write and
+    /// execute, without set-user-ID, set-group-ID and sticky) on its open handle (macOS and Linux), then moved over
+    /// it.</summary>
     /// <param name="beforeMode">A test seam, null in production: called with the temp file's path after the text is
     /// written and before the mode is set.</param>
     internal static async Task MarkSupersededAsync(
@@ -211,10 +219,11 @@ public sealed class GitAdrChannel : IOutputChannel
                 beforeMode?.Invoke(temp);
                 if (mode is { } kept && !OperatingSystem.IsWindows())
                 {
-                    // The replaced ADR keeps the file mode it had (the temp file is created with the default one).
+                    // The replaced ADR keeps the permission bits it had (the temp file is created with the default
+                    // mode), without the set-user-ID, set-group-ID and sticky bits, which are dropped silently.
                     // Set on the handle the temp file was created with, never by path: an entry swapped in at the
                     // temp path in between cannot get it.
-                    File.SetUnixFileMode(stream.SafeFileHandle, kept);
+                    File.SetUnixFileMode(stream.SafeFileHandle, kept & PermissionBits);
                 }
             });
             File.Move(temp, oldFile, overwrite: true);
