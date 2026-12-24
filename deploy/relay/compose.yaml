@@ -10,6 +10,10 @@ services:
     # counts the forwarded client; a container sees the proxy from the bridge, not loopback, so leave it off here.
     ports:
       - "127.0.0.1:5480:5480"
+    environment:
+      # Set the public name clients use (your tailscale serve or Caddy name): the relay answers 421 to any other
+      # Host than this and the loopback names (docs/relay.md, "Host names").
+      Relay__HostNames__0: "relay.example.ts.net"
     volumes:
       - relay-data:/data
     healthcheck:

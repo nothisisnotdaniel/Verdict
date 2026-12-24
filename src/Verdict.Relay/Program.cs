@@ -72,6 +72,12 @@ public partial class Program
         {
             foreach (string failure in validation.Failures)
             {
+                if (failure == nameof(RelayOptions.HostNames))
+                {
+                    error.WriteLine(RelayOptions.HostNamesRule);
+                    continue;
+                }
+
                 SettingRange? range = RelayOptions.Ranges.FirstOrDefault(row => row.Name == failure);
                 error.WriteLine(range is null ? "Relay setting " + failure + " is not valid." : range.Rule());
             }
@@ -117,6 +123,9 @@ public partial class Program
             relayOptions.Validate(range.Allows, range.Name);
         }
 
+        relayOptions.Validate(
+            options => options.HostNames.All(RelayOptions.IsHostName),
+            nameof(RelayOptions.HostNames));
         relayOptions.ValidateOnStart();
         builder.Services
             .AddOptions<Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions>()
@@ -130,6 +139,7 @@ public partial class Program
         builder.Services.AddSingleton<RequestAuthenticator>();
         builder.Services.AddSingleton<ClientRateLimiter>();
         builder.Services.AddSingleton<ClientShare>();
+        builder.Services.AddSingleton<HostCheck>();
         builder.Services.AddHostedService<PurgeService>();
         builder.Services.AddHostedService<InviteSweepService>();
         builder.Services.AddHostedService<BackupService>();
@@ -149,6 +159,9 @@ public partial class Program
         builder.Services.AddHostedService<RelayUpdateService>();
 
         WebApplication app = builder.Build();
+        // First, ahead of the rate limit, every endpoint and the 404 answer: a request whose Host is not the relay's
+        // own name gets 421 (DNS rebinding, docs/relay.md "Host names").
+        app.Use(HostCheck.CheckAsync);
         app.Use(MailboxEndpoints.LimitAsync);
         MailboxEndpoints.Map(app);
         InviteEndpoints.Map(app);

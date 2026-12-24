@@ -13,6 +13,8 @@ services:
       # Caddy shares this container's network namespace, so its forwarded client address comes from loopback.
       Relay__TrustForwardedFor: "true"
       Relay__UpdatesEnabled: "false"
+      # The name clients use (RELAY_HOST from .env, as Caddy's site): any other Host gets 421.
+      Relay__HostNames__0: "${RELAY_HOST}"
     volumes:
       - ./data:/data
     # The pair's only open port. Caddy listens on it; the relay itself is never published.

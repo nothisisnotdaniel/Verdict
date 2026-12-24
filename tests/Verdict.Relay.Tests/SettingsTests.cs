@@ -8,6 +8,9 @@ namespace Verdict.Relay.Tests;
 /// unknown stops the start with a readable error.</summary>
 public sealed class SettingsTests
 {
+    private const string HostNamesRule =
+        "Relay setting HostNames must list host names without scheme, port or path.";
+
     private static readonly string[] Numeric =
     [
         "RetentionDays",
@@ -240,6 +243,114 @@ public sealed class SettingsTests
         Assert.Equal([validation, binding], Program.SettingsErrors(aggregate));
         Assert.Null(Program.SettingsErrors(new AggregateException(validation, new InvalidOperationException())));
         Assert.Null(Program.SettingsErrors(new OptionsValidationException("", typeof(string), ["x"])));
+    }
+
+    // Job 854 AC-4, AC-10: a malformed HostNames entry stops the start with one line that never holds the entry.
+    [Theory]
+    [InlineData("")]
+    [InlineData("https://relay.example.com")]
+    [InlineData("relay.example.com:443")]
+    [InlineData("relay.example.com/path")]
+    [InlineData("*")]
+    [InlineData("*.example.com")]
+    [InlineData("relay example.com")]
+    [InlineData(" relay.example.com")]
+    [InlineData("fd00::5")]
+    [InlineData("[fd00::5]:443")]
+    [InlineData("[relay.example.com]")]
+    [InlineData("relay.example.com.")]
+    [InlineData(".example.com")]
+    [InlineData("relay..example.com")]
+    [InlineData("-relay.example.com")]
+    [InlineData("relay-.example.com")]
+    [InlineData("relay_1.example.com")]
+    [InlineData("relay.exämple.com")]
+    public void MalformedHostNameStopsTheStartWithOneLine(string entry)
+    {
+        AssertHostNamesRefused(("Relay:HostNames:0", entry));
+    }
+
+    // Job 854 AC-10: the length limits of a DNS name.
+    [Fact]
+    public void HostNameOverTheLengthLimitsStopsTheStart()
+    {
+        AssertHostNamesRefused(("Relay:HostNames:0", new string('a', 64) + ".example.com"));
+        AssertHostNamesRefused(("Relay:HostNames:0", string.Join('.', Enumerable.Repeat(new string('a', 63), 4))));
+        Assert.True(RelayOptions.IsHostName(new string('a', 63) + ".example.com"));
+        Assert.True(RelayOptions.IsHostName(string.Join('.', Enumerable.Repeat(new string('a', 49), 5)) + ".abc"));
+    }
+
+    // Job 854 AC-10: a scalar instead of a list, and an entry that is itself a section.
+    [Theory]
+    [InlineData("Relay:HostNames", "relay.example.com")]
+    [InlineData("Relay:HostNames:0:Name", "relay.example.com")]
+    public void HostNamesThatIsNotAListStopsTheStart(string key, string value)
+    {
+        AssertHostNamesRefused((key, value));
+    }
+
+    // Job 854 AC-10: two malformed entries give the one line, another bad setting its own.
+    [Fact]
+    public void TwoMalformedHostNamesAndARangeErrorGiveTwoLines()
+    {
+        using TempFolder folder = new();
+        using StringWriter error = new();
+
+        int code = Program.Run(
+            Args(
+                folder,
+                ("Relay:HostNames:0", "*"),
+                ("Relay:HostNames:1", "relay.example.com:443"),
+                ("Relay:MaxTotalBytes", "0")),
+            error);
+
+        Assert.Equal(1, code);
+        Assert.Equal(
+            [HostNamesRule, "Relay setting MaxTotalBytes must be from 1 to 9223372036854775807."],
+            Lines(error).Order(StringComparer.Ordinal));
+    }
+
+    // Job 854 AC-11: well-formed entries start.
+    [Theory]
+    [InlineData("relay.example.com")]
+    [InlineData("192.168.1.5")]
+    [InlineData("[fd00::5]")]
+    [InlineData("[::1]")]
+    [InlineData("localhost")]
+    [InlineData("Relay-1.Example.COM")]
+    public async Task WellFormedHostNameStarts(string entry)
+    {
+        await AssertHealthyAsync(new Dictionary<string, string?> { ["Relay:HostNames:0"] = entry });
+    }
+
+    // Job 854 AC-11: several entries, keys in any case.
+    [Fact]
+    public async Task SeveralHostNamesInAnyKeyCaseStart()
+    {
+        await AssertHealthyAsync(new Dictionary<string, string?>
+        {
+            ["relay:hostnames:0"] = "relay.example.com",
+            ["Relay:HostNames:1"] = "192.168.1.5",
+        });
+    }
+
+    private static void AssertHostNamesRefused(params (string Key, string Value)[] settings)
+    {
+        using TempFolder folder = new();
+        using StringWriter error = new();
+
+        int code = Program.Run(Args(folder, settings), error);
+
+        Assert.Equal(1, code);
+        string line = Assert.Single(Lines(error));
+        Assert.Equal(HostNamesRule, line);
+        foreach ((string _, string value) in settings)
+        {
+            if (value.Trim().Length > 0)
+            {
+                Assert.DoesNotContain(value.Trim(), line, StringComparison.Ordinal);
+            }
+        }
     }
 
     /// <summary>As Main does: Program.Build, then start (see AvailabilityTests AC-11 for why not

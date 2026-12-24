@@ -4,7 +4,8 @@ using System.Reflection;
 namespace Verdict.Relay;
 
 /// <summary>The <c>Relay</c> section could not be bound: a value that is not a number (or not true/false) or overflows
-/// its type, an <c>UpdateChannel</c> other than release, develop or empty, or a key that is not a setting. The
+/// its type, an <c>UpdateChannel</c> other than release, develop or empty, a <c>HostNames</c> that is not a list of
+/// plain values, or a key that is not a setting. The
 /// message is one line that names the setting and what it allows, never the configured value (the binder's own
 /// message holds it).</summary>
 internal sealed class RelaySettingsException : Exception
@@ -48,6 +49,12 @@ internal sealed class RelaySettingsException : Exception
             throw new RelaySettingsException("Relay setting " + child.Key + " is not a known setting.");
         }
 
+        if (property.Name == nameof(RelayOptions.HostNames))
+        {
+            CheckHostNames(child);
+            return;
+        }
+
         if (child.Value is null)
         {
             return;
@@ -75,6 +82,19 @@ internal sealed class RelaySettingsException : Exception
             or NotSupportedException)
         {
             throw new RelaySettingsException(Rule(property), exception);
+        }
+    }
+
+    /// <summary>Refuses a scalar <c>HostNames</c> (one value instead of a list) and an entry that is itself a section.
+    /// The entries' form is checked by validation (<see cref="RelayOptions.IsHostName"/>), so that a malformed entry
+    /// and a range failure each give their own line.</summary>
+    private static void CheckHostNames(IConfigurationSection child)
+    {
+        // An empty value is how the JSON provider gives the shipped "HostNames": [], so it means an empty list.
+        bool scalar = !string.IsNullOrEmpty(child.Value);
+        if (scalar || child.GetChildren().Any(entry => entry.GetChildren().Any()))
+        {
+            throw new RelaySettingsException(RelayOptions.HostNamesRule);
         }
     }
 
