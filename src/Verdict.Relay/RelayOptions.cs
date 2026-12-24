@@ -58,6 +58,15 @@ internal sealed class RelayOptions
 
     public int UpdateIntervalHours { get; set; } = 24;
 
+    /// <summary>The names besides <c>localhost</c>, <c>127.0.0.1</c> and <c>[::1]</c> a request's <c>Host</c> may
+    /// carry (<see cref="HostCheck"/>); empty means loopback only. Each entry is a DNS name, a dotted IPv4 address
+    /// or a bracketed IPv6 address (<see cref="IsHostName"/>); validation at start refuses any other.</summary>
+    public List<string> HostNames { get; set; } = [];
+
+    /// <summary>The start error line for a malformed <see cref="HostNames"/>; it never holds an entry.</summary>
+    public const string HostNamesRule =
+        "Relay setting HostNames must list host names without scheme, port or path.";
+
     /// <summary>Every numeric setting with its allowed range (inclusive): validation at start and the start error
     /// text both come from this table. No rule relates two settings.</summary>
     public static readonly IReadOnlyList<SettingRange> Ranges =
@@ -95,6 +104,35 @@ internal sealed class RelayOptions
     public static bool IsChannel(string value)
     {
         return value.Length == 0 || ChannelOf(value) is not null;
+    }
+
+    /// <summary>True for a well-formed <see cref="HostNames"/> entry: a DNS name (labels of 1 to 63 letters, digits
+    /// or <c>-</c>, not starting or ending with <c>-</c>, 253 characters at most, no trailing dot), an IPv4 address
+    /// in dotted form, or a bracketed IPv6 address. A scheme, port, path, wildcard or space is refused.</summary>
+    public static bool IsHostName(string? entry)
+    {
+        if (string.IsNullOrEmpty(entry))
+        {
+            return false;
+        }
+
+        if (entry.StartsWith('[') && entry.EndsWith(']'))
+        {
+            string inner = entry[1..^1];
+            return !inner.Contains('%', StringComparison.Ordinal)
+                && System.Net.IPAddress.TryParse(inner, out System.Net.IPAddress? address)
+                && address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
+        }
+
+        return entry.Length <= 253 && entry.Split('.').All(IsLabel);
+    }
+
+    private static bool IsLabel(string label)
+    {
+        return label.Length is >= 1 and <= 63
+            && label[0] != '-'
+            && label[^1] != '-'
+            && label.All(character => char.IsAsciiLetterOrDigit(character) || character == '-');
     }
 
     private static Updates.UpdateChannel? ChannelOf(string value)

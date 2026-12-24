@@ -26,6 +26,50 @@ public sealed class DeployFilesTests
         Assert.Equal("http://127.0.0.1:5480", settings.RootElement.GetProperty("Urls").GetString());
     }
 
+    // Job 854 AC-5: the Host check replaces AllowedHosts, and the shipped list is empty (loopback only).
+    [Fact]
+    public void AppSettingsHasNoAllowedHostsAndAnEmptyHostNamesList()
+    {
+        using JsonDocument settings = JsonDocument.Parse(
+            RepoFiles.ReadText("src", "Verdict.Relay", "appsettings.json"));
+
+        Assert.False(settings.RootElement.TryGetProperty("AllowedHosts", out _));
+        JsonElement names = settings.RootElement.GetProperty("Relay").GetProperty("HostNames");
+        Assert.Equal(JsonValueKind.Array, names.ValueKind);
+        Assert.Equal(0, names.GetArrayLength());
+    }
+
+    // Job 854 AC-5: the compose relay carries one HostNames placeholder.
+    [Fact]
+    public void ComposeRelaySetsOneHostNamesPlaceholder()
+    {
+        string[] relay = Services(RepoFiles.ReadText("deploy", "relay", "compose.yaml"))["relay"];
+
+        string name = Assert.Single(
+            relay,
+            line => line.TrimStart().StartsWith("Relay__HostNames__", StringComparison.Ordinal));
+        Assert.Equal("      Relay__HostNames__0: \"relay.example.ts.net\"", name);
+        Assert.Contains("    environment:", relay);
+    }
+
+    // Job 854 AC-5: docs/relay.md documents the setting and the 421 answer.
+    [Fact]
+    public void RelayDocDocumentsHostNamesAnd421()
+    {
+        string doc = RepoFiles.ReadText("docs", "relay.md");
+
+        Assert.Contains(Lines(doc), line => line.StartsWith("| `HostNames` |", StringComparison.Ordinal));
+        Assert.Contains("`421`", doc, StringComparison.Ordinal);
+        string flat = Regex.Replace(doc, @"\s+", " ");
+        Assert.Contains("Relay setting HostNames must list host names without scheme, port or path.", flat,
+            StringComparison.Ordinal);
+        int claim = flat.IndexOf("cannot fill mailboxes", StringComparison.Ordinal);
+        Assert.True(claim >= 0, "the no-preflight paragraph is gone");
+        string paragraph = flat[Math.Max(0, claim - 600)..claim];
+        Assert.Contains("Host", paragraph, StringComparison.Ordinal);
+        Assert.Contains("HostNames", paragraph, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ImageCreatesTheDataFolderForTheAppUserBeforeVolumeAndUser()
     {
@@ -61,6 +105,7 @@ public sealed class DeployFilesTests
             "      Urls: \"http://127.0.0.1:5480\"",
             "      Relay__TrustForwardedFor: \"true\"",
             "      Relay__UpdatesEnabled: \"false\"",
+            "      Relay__HostNames__0: \"${RELAY_HOST}\"",
             "      - ./data:/data",
         })
         {

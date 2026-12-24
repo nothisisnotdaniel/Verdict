@@ -55,14 +55,40 @@ spikes #3/#13 (job 679): self-hosted, by default behind Tailscale.
 | `POST /invites/{id}`, body `application/octet-stream` (not signed) | Stores an invite's card (1 to 512 bytes) under `id` for 60 minutes. `201` (no body); `400` `bad request` for an id that is not canonical base64url of 16 bytes, or an empty body; `415` `unsupported media type`; `413` `too large` over 512 bytes; `507` `relay full`; `429` `client full`, `network full` or `too many requests`; `409` `conflict` when the id exists (the stored card stays). See "Invites". |
 | `POST /invites/{id}/take` (not signed) | `200` `application/octet-stream` with the card, and the invite is deleted in the same step; `404` `not found` for an unknown, used, expired or malformed id (all the same answer); `429` `too many requests` |
 | `GET /health` | `200` `ok` (not rate limited) |
+| any request whose `Host` is not one of the relay's names ("Host names") | `421` with no body and no `Content-Type`, before every endpoint, the rate limit and the `404` answer |
 
 Error bodies are fixed short texts. The body limit is enforced before the blob is buffered: a declared length over the
 limit is refused at once, a chunked body is read at most to the limit plus one byte, and Kestrel's
 `MaxRequestBodySize` is the same limit.
 
 Only `application/octet-stream` posts are taken because a browser page can send `text/plain`, form or multipart posts
-as simple requests without a CORS preflight; an octet-stream post needs a preflight, which the relay never answers, so
-a web page open on the relay host cannot fill mailboxes.
+as simple requests without a CORS preflight; an octet-stream post needs a preflight, which the relay never answers.
+A page on a DNS-rebinding name (a name of the attacker's that resolves to 127.0.0.1 or the relay's address) is the
+same origin as its own name and needs no preflight, but it sends that name as `Host`, and the Host check (`HostNames`,
+"Host names") answers it `421`. With both checks, a web page open on the relay host cannot fill mailboxes.
+
+## Host names
+
+The relay answers only requests whose `Host` is one of its own names: `localhost`, `127.0.0.1`, `[::1]` and the
+entries of `HostNames`. Every other request gets `421` (Misdirected Request) with no body, no `Content-Type` and no
+header that holds the received or a configured name. The check (`HostCheck`) is the first middleware, so it runs
+ahead of every endpoint (`/health` included), the rate limit and the `404` answer; a refused request does not count
+toward `RequestsPerMinute` and stores nothing. It reads only the request's `Host` (Kestrel's parsed value, or
+`:authority` on HTTP/2), never `X-Forwarded-Host`; the port is ignored and the name must equal an allowed one exactly,
+without regard to case (no contains, prefix, suffix or wildcard match: `relay.example.com.`, `evil-relay.example.com`
+and `127.0.0.2` are refused). A request with no or an empty `Host` is refused too. ASP.NET's own host filter
+(`AllowedHosts`) is not used: it would answer `400` with a body.
+
+`HostNames` is a list: in `appsettings.json` `"HostNames": ["relay.example.ts.net"]`, as environment variables
+`Relay__HostNames__0`, `Relay__HostNames__1`, ... Each entry is a DNS name (labels of 1 to 63 letters, digits or
+`-`, not starting or ending with `-`, 253 characters at most, no trailing dot), an IPv4 address in dotted form, or a
+bracketed IPv6 address (`[fd00::5]`; it must match the form clients send). Unset or `[]` means loopback only, which
+the local `--health-check` (it calls `127.0.0.1`) and a relay used only on its own machine need. Set it to the name
+clients put in their relay URL: the Tailscale name, the Caddy site name, the LAN address, or `RELAY_HOST` at work.
+
+**Upgrading.** An installed relay updates itself and keeps its `appsettings.json` ("Updates"). A relay reached
+through Tailscale, Caddy or a LAN address answers `421` to all its clients after the update to this version until
+`HostNames` lists the name they use. Add it to `appsettings.json` (or `Relay__HostNames__0`) and restart the relay.
 
 ## Settings
 
@@ -90,10 +116,14 @@ a web page open on the relay host cannot fill mailboxes.
 | `UpdatesEnabled` | true | `true` or `false` | Check the GitHub releases and update the executable ("Updates" below). |
 | `UpdateChannel` | empty = the build's channel | `release`, `develop` or empty, any case | `release`: releases `vX.Y.Z`; `develop`: prereleases `vX.Y.Z-develop.N`. |
 | `UpdateIntervalHours` | 24 | 1..168 | Hours between update checks (the first runs 5 minutes after start). |
+| `HostNames` | `[]` = loopback only | a list of DNS names, dotted IPv4 or bracketed IPv6 addresses | Names a request's `Host` may carry besides `localhost`, `127.0.0.1` and `[::1]`; any other gets `421` ("Host names"). |
 
 The relay refuses to start (exit code 1) when a setting of the `Relay` section is out of its range, is not a whole
 number (or `true`/`false` for `TrustForwardedFor` and `UpdatesEnabled`), overflows, has an `UpdateChannel` other
-than `release`, `develop` or empty (`Relay setting UpdateChannel must be release, develop or empty.`), or is not a
+than `release`, `develop` or empty (`Relay setting UpdateChannel must be release, develop or empty.`), has a
+malformed `HostNames` (an entry with a scheme, port, path, wildcard or space, an empty entry, an unbracketed IPv6
+address, or one value instead of a list: `Relay setting HostNames must list host names without scheme, port or
+path.`, one line however many entries are bad, never naming one), or is not a
 setting at all: a misspelled key, or a
 stray key from an old `appsettings.json` or a `Relay__...` environment variable, stops the relay as well. It writes
 one line per problem to stderr (which systemd, launchd and Docker keep), for example
@@ -251,7 +281,9 @@ inviter's mailbox.
   on exit). Set `UserName` to an existing account (or create `_verdictrelay`) that owns the data folder.
 - **Windows**: `deploy/relay/install-windows-service.ps1` (`sc.exe create`, through `UseWindowsService()`).
 - **Docker**: `deploy/relay/Dockerfile` and `compose.yaml` (data volume, `restart: unless-stopped`, health check
-  with `verdict-relay --health-check`). Docker is not installed on the build machine, so these files are untested.
+  with `verdict-relay --health-check`). `compose.yaml` sets `Relay__HostNames__0: "relay.example.ts.net"`: replace
+  it with the public name clients use (the Tailscale or Caddy name), or they get `421` ("Host names"); loopback and
+  the health check work either way. Docker is not installed on the build machine, so these files are untested.
   The image sets the unprefixed `Urls=http://0.0.0.0:5480` (it wins over `appsettings.json`'s loopback `Urls`, which
   `ASPNETCORE_URLS` did not) and creates `/data` owned by `$APP_UID` before `VOLUME` and `USER`, so the relay is
   reachable from outside its container and can write its data folder. For a company server behind HTTPS on 443,
@@ -261,20 +293,22 @@ inviter's mailbox.
 
 1. **Tailscale (default).** Install Tailscale on the relay host and on every decider's machine, all in one tailnet
    (or share the host). Run the relay on loopback and expose it with `tailscale serve --bg 5480`; the relay URL is
-   `https://<host>.<tailnet>.ts.net/`. Turn on `TrustForwardedFor`. Nothing is open to the internet.
+   `https://<host>.<tailnet>.ts.net/`. Turn on `TrustForwardedFor` and set `HostNames` to `<host>.<tailnet>.ts.net`
+   (tailscale serve passes that name as `Host`). Nothing is open to the internet.
 2. **Port forward + dynamic DNS + Caddy.** For deciders without Tailscale: a dynamic DNS name for the home
    connection, a router port forward of 443 to the host, and Caddy as TLS proxy
-   (`relay.example.org { reverse_proxy 127.0.0.1:5480 }`). Turn on `TrustForwardedFor`. The relay is then on the
+   (`relay.example.org { reverse_proxy 127.0.0.1:5480 }`). Turn on `TrustForwardedFor` and set `HostNames` to the
+   site name (`relay.example.org`; Caddy passes it as `Host`). The relay is then on the
    internet: keep the host patched, and set `MaxTotalBytes` well below the free disk space. `ClientMaxBytes` and
    `UnclaimedMaxBytes` keep junk posted to fresh mailboxes to a share of the cap, but an attacker with many
    addresses can still claim its own mailboxes and fill the relay up to `MaxTotalBytes` (new posts then get `507`
    until messages are fetched or expire; see "What this does not stop").
-3. **LAN only.** For one site: set `Urls` to `http://<lan address>:5480`; no TLS (the blobs are sealed, the
-   signatures stop replays), `TrustForwardedFor` off.
+3. **LAN only.** For one site: set `Urls` to `http://<lan address>:5480` and `HostNames` to the LAN address (or the
+   LAN DNS name clients use); no TLS (the blobs are sealed, the signatures stop replays), `TrustForwardedFor` off.
    Without TLS, anyone on the LAN can still see the metadata: mailbox keys, sizes and polling times.
 4. **Work (Docker + company HTTPS).** For a company server: `deploy/relay/work/` runs the relay and Caddy with the
-   company's certificate on 443 in one network namespace (`TrustForwardedFor` on, updates off), reachable on the
-   internal network or VPN only. Untested until someone runs it; see [relay-work.md](relay-work.md).
+   company's certificate on 443 in one network namespace (`TrustForwardedFor` on, updates off, `HostNames` set from
+   `RELAY_HOST`), reachable on the internal network or VPN only. Untested until someone runs it; see [relay-work.md](relay-work.md).
 
 Keeping the host awake: the relay host must not sleep. On a Mac: `sudo pmset -a sleep 0 disksleep 0` (or
 "Prevent automatic sleeping" in Energy settings) and "Start up automatically after a power failure"; on Linux mask

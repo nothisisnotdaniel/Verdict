@@ -14,8 +14,9 @@ the files. Run the test below before giving colleagues the URL.
 - `compose.yaml`: two services.
   - `relay` builds the image from the repo root (`context: ../../..`, `dockerfile: deploy/relay/Dockerfile`), sets
     `Urls: "http://127.0.0.1:5480"` (loopback only; it overrides the image's `0.0.0.0`), `Relay__TrustForwardedFor:
-    "true"` and `Relay__UpdatesEnabled: "false"` (the container never replaces itself; update by rebuilding), and
-    mounts `./data:/data`. Its only port is `443:443`, which Caddy listens on; 5480 is never published.
+    "true"`, `Relay__UpdatesEnabled: "false"` (the container never replaces itself; update by rebuilding) and
+    `Relay__HostNames__0: "${RELAY_HOST}"` (the relay answers `421` to any other `Host`; Caddy passes the site name
+    on), and mounts `./data:/data`. Its only port is `443:443`, which Caddy listens on; 5480 is never published.
   - `https` is `caddy:2` with `network_mode: "service:relay"`, gets `RELAY_HOST` from `.env`, mounts `Caddyfile`
     and `./certs` read-only, and has no ports of its own (it shares the relay's).
 - `Caddyfile`: a global block with `auto_https disable_redirects` (Caddy uses the given certificate and never asks
@@ -44,7 +45,8 @@ relay's user. For the bind mount `./data` here, IT still gives the host folder t
 1. On the VM: clone the repo, `cd deploy/relay/work`, `mkdir certs data`.
 2. Put `relay.crt` (PEM, full chain, server certificate first) and `relay.key` (PEM, no password, mode 600) in
    `certs/`; `sudo chown 1654:1654 data && sudo chmod 700 data` (1654 is the aspnet image's app user, the Dockerfile's `$APP_UID`).
-3. `cp .env.example .env` and set `RELAY_HOST` to the internal DNS name.
+3. `cp .env.example .env` and set `RELAY_HOST` to the internal DNS name. It is both Caddy's site and the relay's
+   `HostNames` entry, so clients using another name (an IP address or an alias) get `421`.
 4. `docker compose up -d --build`; both services run and `relay` turns healthy.
 5. Test from the internal network: `curl -sS https://<name>/health` without `-k`; then two Verdict apps with the
    relay URL `https://<name>/` exchange a request. `docker compose logs relay` must not show every request from
