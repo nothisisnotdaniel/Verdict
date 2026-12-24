@@ -50,6 +50,9 @@ internal sealed class RelayUpdateService : BackgroundService
         this.log = log;
     }
 
+    /// <summary>The file move <c>Replace</c> uses; tests set it to make a rename fail.</summary>
+    internal Action<string, string> MoveFile { get; set; } = File.Move;
+
     /// <summary>Decides at start, before the host has started, so the first check's timer runs from the start
     /// instant: off, not possible, or a check in <see cref="FirstCheck"/>. A leftover work folder of an updatable
     /// build is deleted.</summary>
@@ -244,7 +247,7 @@ internal sealed class RelayUpdateService : BackgroundService
     /// <summary>Puts <paramref name="fresh"/> in place of <paramref name="executable"/>, which becomes
     /// <c>verdict-relay.previous[.exe]</c>. Renames only (a running executable can be renamed on every OS); any
     /// step that fails is undone, an older <c>.previous</c> file included.</summary>
-    private static void Replace(string executable, string fresh, string work, string executableName)
+    private void Replace(string executable, string fresh, string work, string executableName)
     {
         string folder = Path.GetDirectoryName(executable)!;
         string previous = Path.Combine(
@@ -261,20 +264,20 @@ internal sealed class RelayUpdateService : BackgroundService
 
             if (File.Exists(previous))
             {
-                File.Move(previous, kept);
+                MoveFile(previous, kept);
                 hadPrevious = true;
             }
 
-            File.Move(executable, previous);
+            MoveFile(executable, previous);
             try
             {
-                File.Move(fresh, executable);
+                MoveFile(fresh, executable);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 try
                 {
-                    File.Move(previous, executable);
+                    MoveFile(previous, executable);
                 }
                 catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
                 {
@@ -288,7 +291,7 @@ internal sealed class RelayUpdateService : BackgroundService
         {
             if (hadPrevious && !File.Exists(previous))
             {
-                File.Move(kept, previous);
+                MoveFile(kept, previous);
             }
 
             throw new UpdateException(UpdateException.NotReplaced, exception);
