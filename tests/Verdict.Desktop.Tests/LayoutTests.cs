@@ -551,11 +551,11 @@ public sealed class LayoutTests : IDisposable
             peers.FindAll("section.card-section").Select(section => section.QuerySelector("h2")!.TextContent));
         Assert.Equal(2, peers.FindAll("section.peer-list-section li.peer").Count);
         Assert.Equal(
-            ["profile", "refused", "intake-refused", "updates", "appearance", "language"],
+            ["profile", "refused", "intake-refused", "repeated-verdicts", "updates", "appearance", "language"],
             settings.FindAll("section").Select(section => section.ClassList[0]));
         Assert.Equal("Profile", settings.Find("section.profile").GetAttribute("aria-label"));
         Assert.Equal(
-            ["Refused messages", "Refused pushed questions", "Updates", "Appearance", "Language"],
+            ["Refused messages", "Refused pushed questions", "Repeated verdicts", "Updates", "Appearance", "Language"],
             settings.FindAll("section > h2").Select(heading => heading.TextContent));
         Assert.NotNull(settings.Find("section.relay-settings").QuerySelector(".relay-inline-status"));
     }

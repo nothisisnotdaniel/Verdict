@@ -1,8 +1,8 @@
 @* Settings in the mockup's order: one group with the own name and the relay URL (the relay state under the field)
-   and their Save; two metric cards with the count of dropped inbound blobs and of refused intake files, each with
-   its last fixed reason; the update settings with the version and the last update outcome; Appearance (the theme,
-   docs/themes.md); Language (System, English or Deutsch, applied at once) (docs/desktop.md, docs/intake.md,
-   docs/update.md). *@
+   and their Save; three metric cards: the count of dropped inbound blobs and of refused intake files, each with
+   its last fixed reason, and the count of quiet verdict repeats with the last repeating peer's name; the update
+   settings with the version and the last update outcome; Appearance (the theme, docs/themes.md); Language (System,
+   English or Deutsch, applied at once) (docs/desktop.md, docs/intake.md, docs/update.md). *@
 @using Verdict.Identity
 @inherits LiveComponent
 
@@ -49,6 +49,14 @@
         @if (lastIntakeRefusal is not null)
         {
             <p class="last-intake-refusal helper-note">@Texts.Fixed(lastIntakeRefusal)</p>
+        }
+    </section>
+    <section class="repeated-verdicts metric-card">
+        <h2 class="metric-label">@Texts.Get("RepeatedVerdicts")</h2>
+        <p class="repeated-verdict-count metric-value">@Texts.Number(repeatedVerdictCount)</p>
+        @if (lastRepeatPeer is not null)
+        {
+            <p class="last-repeat-peer helper-note">@Texts.Format("LastRepeatFrom", SafeText.OneLine(lastRepeatPeer))</p>
         }
     </section>
 </div>
@@ -125,6 +133,8 @@
     private string? lastRefusal;
     private int intakeRefusedCount;
     private string? lastIntakeRefusal;
+    private int repeatedVerdictCount;
+    private string? lastRepeatPeer;
     private bool updateEnabled;
     private string updateChannel = "";
     private string updateInterval = "";
@@ -157,6 +167,8 @@
         lastRefusal = App.LastRefusal;
         intakeRefusedCount = App.IntakeRefusedCount;
         lastIntakeRefusal = App.LastIntakeRefusal;
+        repeatedVerdictCount = App.RepeatedVerdictCount;
+        lastRepeatPeer = App.LastRepeatPeer;
         last = App.UpdateStatus.Last;
         language = App.Language;
     }

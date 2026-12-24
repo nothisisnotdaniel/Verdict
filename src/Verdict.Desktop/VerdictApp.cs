@@ -140,8 +140,9 @@ internal sealed partial class VerdictApp : IDisposable
     /// <summary>How long <see cref="Stop"/> waits for a deadline check in progress.</summary>
     private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(10);
 
-    // Returned by ReceiveVerdict for an identical repeat of a verdict already held: dropped without counting. Its
-    // own instance, compared by reference, so no refusal text can be mistaken for it.
+    // Returned by ReceiveVerdict for an identical repeat of a verdict already held: dropped without counting it as
+    // refused (it counts in RepeatedVerdictCount instead). Its own instance, compared by reference, so no refusal
+    // text can be mistaken for it.
     private static readonly string QuietRepeat = new(['r', 'e', 'p', 'e', 'a', 't']);
 
     private readonly Lock gate = new();
@@ -188,6 +189,11 @@ internal sealed partial class VerdictApp : IDisposable
     private bool started;
     private int refusedCount;
     private string? lastRefusal;
+    private int repeatedVerdictCount;
+    private ParticipantId? lastRepeatPeer;
+
+    // The sender of the verdict ReceiveVerdict last answered with QuietRepeat; set and read under gate.
+    private ParticipantId? quietRepeatSender;
     private bool peerFileUnreadable;
     private int intakeRefusedCount;
     private string? lastIntakeRefusal;
@@ -389,7 +395,7 @@ internal sealed partial class VerdictApp : IDisposable
     }
 
     /// <summary>Inbound blobs dropped since start (unopenable, refused or replayed); an identical repeat of a verdict
-    /// already held is dropped without counting.</summary>
+    /// already held is dropped without counting here: it counts in <see cref="RepeatedVerdictCount"/>.</summary>
     public int RefusedCount
     {
         get
@@ -409,6 +415,32 @@ internal sealed partial class VerdictApp : IDisposable
             lock (gate)
             {
                 return lastRefusal;
+            }
+        }
+    }
+
+    /// <summary>Identical repeats of a verdict already held (same decider, current round, same option) dropped since
+    /// start; in memory only.</summary>
+    public int RepeatedVerdictCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                return repeatedVerdictCount;
+            }
+        }
+    }
+
+    /// <summary>The name, as the peer book has it now, of the peer that sent the last repeated verdict; null before
+    /// the first one. Peer text: shown only through <see cref="SafeText"/>.</summary>
+    public string? LastRepeatPeer
+    {
+        get
+        {
+            lock (gate)
+            {
+                return lastRepeatPeer is { } peer ? NameOf(peer) : null;
             }
         }
     }
@@ -1269,7 +1301,8 @@ internal sealed partial class VerdictApp : IDisposable
     /// <see cref="InboxFull"/>), a request, update or reminder that would grow its proposer's share past the limit
     /// (<see cref="AskerShareFull"/>) and any change that would make the request file larger than the inbound byte
     /// budget (<see cref="StoreFull"/>, nothing written). The one exception is an identical repeat of a verdict already
-    /// held (same decider, current round, same option, any reason): it is dropped the same way but not counted.
+    /// held (same decider, current round, same option, any reason): it is dropped the same way but counts in
+    /// <see cref="RepeatedVerdictCount"/> instead, and its sender becomes <see cref="LastRepeatPeer"/>.
     /// An <c>invite-reply</c> with the proof of an open invite adds its sender as a peer (<see cref="Take"/>).
     /// False only when a change could not be saved or peers.json, which is read again when its bytes changed
     /// (<see cref="PeerStore.LoadIfChanged"/>), could not be read or is gone since this app read or wrote it (the
@@ -1289,6 +1322,7 @@ internal sealed partial class VerdictApp : IDisposable
             }
 
             string? refusal;
+            quietRepeatSender = null;
             try
             {
                 refusal = Take(message.Blob);
@@ -1313,10 +1347,10 @@ internal sealed partial class VerdictApp : IDisposable
 
             if (ReferenceEquals(refusal, QuietRepeat))
             {
-                return true;
+                repeatedVerdictCount++;
+                lastRepeatPeer = quietRepeatSender;
             }
-
-            if (refusal is not null)
+            else if (refusal is not null)
             {
                 refusedCount++;
                 lastRefusal = refusal;
@@ -1791,9 +1825,13 @@ internal sealed partial class VerdictApp : IDisposable
         Core.Verdict? held = stored.Record.Verdicts.FirstOrDefault(verdict => verdict.Decider == sender);
         if (held is not null)
         {
-            return string.Equals(held.OptionId, SignedVerdicts.OptionIdOf(opened), StringComparison.Ordinal)
-                ? QuietRepeat
-                : VerdictKnown;
+            if (string.Equals(held.OptionId, SignedVerdicts.OptionIdOf(opened), StringComparison.Ordinal))
+            {
+                quietRepeatSender = sender;
+                return QuietRepeat;
+            }
+
+            return VerdictKnown;
         }
 
         stored = ApplyDueDeadlineOrThrow(stored);
