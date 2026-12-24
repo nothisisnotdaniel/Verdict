@@ -368,8 +368,8 @@ repository.
    gets the old file's permission bits (read, write and execute, 0777) before the move, without set-user-ID,
    set-group-ID and sticky, which are dropped silently (no warning, same outcome; job 896): it is set on the temp
    file's open handle (the one the file was created and written with, after the flush), never by path, so an entry
-   swapped in at the temp path cannot get the mode (job 755). When the write fails, the temp file is removed and the old ADR stays as it was.
-   One commit holds both files. No such ADR: the new ADR has no link
+   swapped in at the temp path cannot get the mode (job 755). When the write fails, the temp file is removed
+   and the old ADR stays as it was. One commit holds both files. No such ADR: the new ADR has no link
    lines and no other file is touched. A rerun after the commit is `Published`; a rerun before it uses the old file
    its front matter names.
 
