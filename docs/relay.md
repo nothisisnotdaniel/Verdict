@@ -78,6 +78,8 @@ toward `RequestsPerMinute` and stores nothing. It reads only the request's `Host
 without regard to case (no contains, prefix, suffix or wildcard match: `relay.example.com.`, `evil-relay.example.com`
 and `127.0.0.2` are refused). A request with no or an empty `Host` is refused too. ASP.NET's own host filter
 (`AllowedHosts`) is not used: it would answer `400` with a body.
+Internationalized (non-ASCII) host names are not supported: an entry must be ASCII, and a punycode (`xn--`) `Host` reaches
+the check as Unicode, so such a name would not match and gets `421`; use an IP address or an ASCII name.
 
 `HostNames` is a list: in `appsettings.json` `"HostNames": ["relay.example.ts.net"]`, as environment variables
 `Relay__HostNames__0`, `Relay__HostNames__1`, ... Each entry is a DNS name (labels of 1 to 63 letters, digits or
