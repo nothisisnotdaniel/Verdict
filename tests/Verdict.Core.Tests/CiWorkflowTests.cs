@@ -91,9 +91,8 @@ public sealed class CiWorkflowTests
         Assert.Contains("\n    runs-on: windows-latest\n", job, StringComparison.Ordinal);
         Assert.Contains("\n    timeout-minutes: 10\n", job, StringComparison.Ordinal);
         AssertSteps(
-            job,
+            WithoutComments(job) + "\n",
             "      - name: Test\n"
-            + "        # Only the WindowsFact tests: the whole suite on Windows runs in release.yml.\n"
             + "        run: dotnet test --no-build --blame-hang --blame-hang-timeout 120s"
             + " --filter \"Category=Windows\"\n");
         Assert.Equal("Category=Windows", WindowsTraitDiscoverer.Category + "=" + WindowsTraitDiscoverer.Windows);

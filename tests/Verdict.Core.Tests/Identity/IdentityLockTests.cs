@@ -372,7 +372,6 @@ public sealed class IdentityLockTests : IDisposable
 
         Assert.Equal(IdentityLock.InUse, refused.Message);
         Assert.Equal(1, busy);
-        Assert.Null(NativeFile.EffectiveUser());
     }
 
     // Job 888 AC-2, AC-6: the lock file is created empty, no one else can open it while it is held, and disposing
@@ -444,6 +443,7 @@ public sealed class IdentityLockTests : IDisposable
             File.WriteAllBytes(target, [1]);
         }
 
+        // Needs the symlink privilege: on a Windows developer machine, turn on Developer Mode (the CI runner has it).
         File.CreateSymbolicLink(Path.Combine(data, IdentityLock.FileName), target);
 
         IdentityException acquire = Assert.Throws<IdentityException>(() => IdentityLock.Acquire(

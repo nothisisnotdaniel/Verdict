@@ -42,8 +42,8 @@ differ only in the runner and the filter); only its `Test` step differs:
   path of `identity.lock` (the unshared open, no `flock`: `IdentityLockTests.Windows_*`). On macOS and Linux they are
   skipped, so without this job they ran only in `release.yml`, after the merge.
 - Only these, not the whole suite (the user's choice for job 888): the rest runs on Linux in `build`, and the filter
-  keeps the slower Windows run short. The whole suite on Windows still runs in the `tests-windows` job of `release.yml` before a release
-  ([release.md](release.md)); its unfiltered run is unchanged by the trait.
+  keeps the slower Windows run short. The whole suite on Windows still runs in the `tests-windows` job of `release.yml`
+  before a release ([release.md](release.md)); its unfiltered run is unchanged by the trait.
 - The test projects without a `WindowsFact` report that no test matches the filter, which does not fail the run.
 
 ## Limits and security
