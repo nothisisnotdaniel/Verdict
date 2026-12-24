@@ -343,6 +343,30 @@ public sealed class UpdateTests
         Assert.True(Directory.Exists(rig.WorkFolder));
     }
 
+    [Fact]
+    public void KeepsTheOldExecutableAtPreviousWhenTheUndoFailsToo()
+    {
+        using UpdateRig rig = new();
+        rig.Publish();
+        rig.Start();
+        string fresh = Path.Combine(rig.WorkFolder, Path.GetFileName(rig.Exe));
+        rig.FailMoves((source, target) => target == rig.Exe && (source == fresh || source == rig.Previous));
+
+        string outcome = rig.FirstCheck();
+
+        string expected = "Update failed: the executable cannot be replaced or put back; it is only at "
+            + "verdict-relay.previous, rename it by hand; keeping 1.2.0.";
+        Assert.Equal(expected, outcome);
+        Assert.Equal(LogLevel.Warning, rig.Logs.Lines.Single(item => item.Message == expected).Level);
+        Assert.Equal(0, rig.Restarter.Count);
+        Assert.Equal(UpdateRig.OldBytes, File.ReadAllBytes(rig.Previous));
+        Assert.False(File.Exists(rig.Exe));
+        Assert.False(Directory.Exists(rig.WorkFolder));
+        Assert.Equal(
+            ["appsettings.json", Path.GetFileName(rig.Previous)],
+            Directory.GetFileSystemEntries(rig.ExecutableFolder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+    }
+
     private static void AssertUpdates(string runtime)
     {
         using UpdateRig rig = new(runtime);

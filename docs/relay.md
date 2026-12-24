@@ -356,6 +356,9 @@ undone), `.update/` is deleted, and one warning `Update failed: <reason>; keepin
 (never a URL, header or server text). The next interval checks again. A leftover `.update/` (a crash mid-update) is
 deleted at the next start.
 
+The file moves of the swap go through an internal hook, `RelayUpdateService.MoveFile` (default `File.Move`), so a test
+makes renames fail; the path where the undo fails too (only `verdict-relay.previous` is left) is tested.
+
 **Restart.** After an update `Program.Run` returns exit code 75 under a service manager, which starts the new
 executable: systemd (`Restart=always`), launchd (`KeepAlive`; detected by `XPC_SERVICE_NAME=com.verdict.relay`) and
 the Windows service (failure actions with `sc.exe failureflag VerdictRelay 1`, which the install script sets, so a
