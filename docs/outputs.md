@@ -396,7 +396,8 @@ the same "open failed" (job 892): any full path that starts with `\\.\` (also `/
 into it), and any `\\?\` path that is neither `\\?\<letter>:\…` nor `\\?\UNC\…` (such as `\\?\GLOBALROOT\…`), so
 no device is opened at all; the handle check stays as the second line of defence.
 The path is passed as a full path in the `\\?\` form (`\\?\UNC\` for a share), so long paths open. The webhook
-secret file (`OpenRead` without `noFollow`) still opens with `File.OpenHandle` and follows a link. Tests: `GitAdrSpecialFileTests`, `RegularFileTests`; each publish there runs within a 10 s bound,
+secret file (`OpenRead` without `noFollow`) still opens with `File.OpenHandle` and follows a link.
+Tests: `GitAdrSpecialFileTests`, `RegularFileTests`; each publish there runs within a 10 s bound,
 so one that blocks fails the test by name instead of hanging the run. The relative-path test of `RegularFileTests`
 runs on every OS in a Guid-named folder inside the current folder (`CurrentFolderScratch`, which removes it itself),
 because the system temp path may be on another drive and `TempFolders.Delete` refuses any path outside it.
