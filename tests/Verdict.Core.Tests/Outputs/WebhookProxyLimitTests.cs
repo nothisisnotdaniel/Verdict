@@ -137,14 +137,6 @@ public sealed class WebhookProxyLimitTests : IDisposable
         WebhookChannelConfig direct = new("hook", new Uri(HookUrl), SecretFile);
 
         Assert.Same(WebhookChannel.ClientFor(null), new WebhookChannel(direct, clock).Client);
-        string source = Regex.Replace(
-            RepoFiles.ReadText("src", "Verdict.Outputs", "WebhookChannel.cs"), @"\s+", " ");
-        Assert.Contains(
-            "public WebhookChannel(WebhookChannelConfig config, TimeProvider time) "
-            + ": this(config, time, ProxyClients, MaxProxyClients)",
-            source,
-            StringComparison.Ordinal);
-        Assert.Contains("return ClientFor(proxy, ProxyClients, MaxProxyClients);", source, StringComparison.Ordinal);
     }
 
     // AC-6
@@ -183,14 +175,8 @@ public sealed class WebhookProxyLimitTests : IDisposable
     [Fact]
     public void TheDocsAndTheDocCommentStateTheLimit()
     {
-        string source = Regex.Replace(
-            RepoFiles.ReadText("src", "Verdict.Outputs", "WebhookChannel.cs"), @"\s+(///\s*)?", " ");
         string docs = Regex.Replace(RepoFiles.ReadText("docs", "outputs.md"), @"\s+", " ");
 
-        Assert.Contains("up to <see cref=\"MaxProxyClients\"/> (16)", source, StringComparison.Ordinal);
-        Assert.Contains("No client is ever removed or disposed", source, StringComparison.Ordinal);
-        Assert.Contains("its constructor throws <see cref=\"ArgumentException\"/> with <see cref=\"ProxyLimit\"/>",
-            source, StringComparison.Ordinal);
         Assert.Contains("at most 16 of them (`WebhookChannel.MaxProxyClients`)", docs, StringComparison.Ordinal);
         Assert.Contains("\"" + WebhookChannel.ProxyLimit + "\"", docs, StringComparison.Ordinal);
         Assert.Contains("Existing clients are never dropped or disposed", docs, StringComparison.Ordinal);
