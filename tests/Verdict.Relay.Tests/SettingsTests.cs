@@ -151,7 +151,8 @@ public sealed class SettingsTests
         RelaySettingsException error = await Assert.ThrowsAsync<RelaySettingsException>(
             () => StartAsync(folder, ("Relay:" + setting, value)));
 
-        Assert.Contains("Relay:" + setting, error.Message, StringComparison.Ordinal);
+        Assert.Contains("Relay setting " + setting + " ", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Relay:", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(value, error.Message, StringComparison.Ordinal);
     }
 
@@ -164,7 +165,7 @@ public sealed class SettingsTests
         RelaySettingsException error = await Assert.ThrowsAsync<RelaySettingsException>(
             () => StartAsync(folder, ("Relay:MaxTotalByte", "5")));
 
-        Assert.Contains("MaxTotalByte", error.Message, StringComparison.Ordinal);
+        Assert.Equal("Relay setting MaxTotalByte is not a known setting.", error.Message);
     }
 
     // AC-7
@@ -201,10 +202,10 @@ public sealed class SettingsTests
 
     // AC-7: AC-5 and AC-6 inputs.
     [Theory]
-    [InlineData("MaxTotalBytes", "1GB", "Relay:MaxTotalBytes")]
-    [InlineData("MaxBlobBytes", "99999999999", "Relay:MaxBlobBytes")]
-    [InlineData("TrustForwardedFor", "yes", "Relay:TrustForwardedFor")]
-    [InlineData("MaxTotalByte", "5", "MaxTotalByte")]
+    [InlineData("MaxTotalBytes", "1GB", "Relay setting MaxTotalBytes must be a whole number from 1 to 9223372036854775807.")]
+    [InlineData("MaxBlobBytes", "99999999999", "Relay setting MaxBlobBytes must be a whole number from 1 to 65536.")]
+    [InlineData("TrustForwardedFor", "yes", "Relay setting TrustForwardedFor must be true or false.")]
+    [InlineData("MaxTotalByte", "5", "Relay setting MaxTotalByte is not a known setting.")]
     public void RunWritesOneLineForABindingError(string setting, string value, string expected)
     {
         using TempFolder folder = new();
@@ -214,7 +215,8 @@ public sealed class SettingsTests
 
         Assert.Equal(1, code);
         string line = Assert.Single(Lines(error));
-        Assert.Contains(expected, line, StringComparison.Ordinal);
+        Assert.Equal(expected, line);
+        Assert.DoesNotContain("Relay:", line, StringComparison.Ordinal);
         Assert.DoesNotContain(value, line, StringComparison.Ordinal);
     }
 
@@ -235,7 +237,7 @@ public sealed class SettingsTests
     public void SettingsErrorsUnwrapAnAggregate()
     {
         OptionsValidationException validation = new("", typeof(RelayOptions), ["MaxTotalBytes"]);
-        RelaySettingsException binding = new("Relay setting Relay:X is not a known setting.");
+        RelaySettingsException binding = new("Relay setting X is not a known setting.");
         AggregateException aggregate = new(validation, binding);
 
         Assert.Equal([validation, binding], Program.SettingsErrors(aggregate));
