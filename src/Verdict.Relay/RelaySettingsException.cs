@@ -5,7 +5,7 @@ namespace Verdict.Relay;
 
 /// <summary>The <c>Relay</c> section could not be bound: a value that is not a number (or not true/false) or overflows
 /// its type, an <c>UpdateChannel</c> other than release, develop or empty, or a key that is not a setting. The
-/// message is one line that names the setting (path) and what it allows, never the configured value (the binder's own
+/// message is one line that names the setting and what it allows, never the configured value (the binder's own
 /// message holds it).</summary>
 internal sealed class RelaySettingsException : Exception
 {
@@ -45,7 +45,7 @@ internal sealed class RelaySettingsException : Exception
             BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
         if (property is null || !property.CanWrite)
         {
-            throw new RelaySettingsException("Relay setting " + child.Path + " is not a known setting.");
+            throw new RelaySettingsException("Relay setting " + child.Key + " is not a known setting.");
         }
 
         if (child.Value is null)
@@ -74,25 +74,25 @@ internal sealed class RelaySettingsException : Exception
         catch (Exception exception) when (exception is ArgumentException or FormatException or OverflowException
             or NotSupportedException)
         {
-            throw new RelaySettingsException(Rule(child.Path, property), exception);
+            throw new RelaySettingsException(Rule(property), exception);
         }
     }
 
-    private static string Rule(string path, PropertyInfo property)
+    private static string Rule(PropertyInfo property)
     {
         if (property.PropertyType == typeof(bool))
         {
-            return "Relay setting " + path + " must be true or false.";
+            return "Relay setting " + property.Name + " must be true or false.";
         }
 
         SettingRange? range = RelayOptions.Ranges.FirstOrDefault(row => row.Name == property.Name);
         if (range is null)
         {
-            return "Relay setting " + path + " is not valid.";
+            return "Relay setting " + property.Name + " is not valid.";
         }
 
         return string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
-            $"Relay setting {path} must be a whole number from {range.Minimum} to {range.Maximum}.");
+            $"Relay setting {property.Name} must be a whole number from {range.Minimum} to {range.Maximum}.");
     }
 }
