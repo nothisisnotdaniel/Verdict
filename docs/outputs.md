@@ -239,10 +239,16 @@ certificate callback), which is what stops a proxy from reading or steering the 
 never acted on: a redirect from the proxy is not followed, and a 407 (`Proxy-Authenticate`) is never answered, so no
 `Proxy-Authorization` header is ever sent. The proxy URL is never logged and never part of a result or exception.
 
-The per-proxy clients are kept for the life of the process, one per distinct proxy URL that channels were ever built
-for, with no upper bound. The URLs come only from the user's own config, and building the channels again for the
-same config reuses the same clients; only a config changed to name a new proxy URL and loaded again in the same
-process adds one, and the client of a proxy no channel names any more stays until the process ends.
+The per-proxy clients are kept for the life of the process, one per distinct proxy URL (its `AbsoluteUri` text)
+that channels were built for, and at most 16 of them (`WebhookChannel.MaxProxyClients`). The URLs come only from the
+user's own config, and building the channels again for the same config reuses the same clients; only a config changed
+to name a new proxy URL and loaded again in the same process adds one. A channel that names a new proxy URL while 16
+are in use is refused when the config loads: the `WebhookChannel` constructor (and so `OutputChannels.Create`) throws
+`ArgumentException` "At most 16 different webhook proxies can be used." (`WebhookChannel.ProxyLimit`, a fixed text
+without the proxy URL) and adds no client. Existing clients are never dropped or disposed, because a channel may still
+hold one: a proxy URL already in the set keeps its client after the limit is reached, and the client of a proxy no
+channel names any more stays until the process ends. A channel without a proxy uses the direct client and never
+counts towards the limit; restart Verdict to use more than 16 different proxies over time.
 
 Results (each text is fixed and names the status class only; the URL, the proxy, the response body and the secret
 never appear in a result or exception; the response body is never read):
