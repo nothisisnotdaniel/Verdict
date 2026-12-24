@@ -17,7 +17,8 @@ namespace Verdict.Core.Tests.Outputs;
 /// path. Job 754: the relative-path test runs on every OS in a <see cref="CurrentFolderScratch"/>
 /// folder. Job 848: a mode that changes between the <c>fstat</c> and the .NET read of <c>OpenRead</c> is checked
 /// again (the fake mode readers change the file's mode at exactly that point, so no thread or delay is involved);
-/// a steady mismatch is still refused.</summary>
+/// a steady mismatch is still refused. Job 892: on Windows a device path (<c>\\.\</c>, <c>\\?\GLOBALROOT\…</c>) is
+/// refused by its form before the open.</summary>
 public sealed class RegularFileTests : IDisposable
 {
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -219,6 +220,69 @@ public sealed class RegularFileTests : IDisposable
 
         AssertFixedText(refused, missing);
         Assert.Equal("open failed", refused.Message);
+    }
+
+    // Job 892 AC-1, AC-3, AC-5: \\.\ plus a disk file's full path names that very file in the device namespace,
+    // and the handle check would accept it; only the refusal by path, before CreateFileW, stops the open.
+    [WindowsFact]
+    public void Windows_NoFollow_DotDevicePath_RefusedBeforeTheOpen()
+    {
+        string file = Path.Combine(temp.FullName, "0001-file.md");
+        File.WriteAllText(file, "decision");
+        string device = @"\\.\" + file;
+        string slashed = "//./" + file.Replace('\\', '/');
+
+        IOException refused = Assert.Throws<IOException>(() => RegularFile.OpenRead(device, noFollow: true).Dispose());
+        IOException slashedRefused = Assert.Throws<IOException>(
+            () => RegularFile.OpenRead(slashed, noFollow: true).Dispose());
+
+        Assert.Equal("open failed", refused.Message);
+        Assert.Equal("open failed", slashedRefused.Message);
+        using SafeFileHandle plain = RegularFile.OpenRead(file, noFollow: true);
+        Assert.Equal("decision", ReadAll(plain));
+    }
+
+    // Job 892 AC-2, AC-3, AC-5
+    [WindowsFact]
+    public void Windows_NoFollow_GlobalRootPath_RefusedBeforeTheOpen()
+    {
+        const string GlobalRoot = @"\\?\GLOBALROOT\Device\HarddiskVolume1\x";
+
+        IOException refused = Assert.Throws<IOException>(
+            () => RegularFile.OpenRead(GlobalRoot, noFollow: true).Dispose());
+
+        Assert.Equal("open failed", refused.Message);
+    }
+
+    // Job 892 AC-2, AC-3
+    [WindowsFact]
+    public void Windows_NoFollow_LongDrivePath_StillOpens()
+    {
+        string file = Path.Combine(temp.FullName, "0001-file.md");
+        File.WriteAllText(file, "long form");
+
+        using SafeFileHandle handle = RegularFile.OpenRead(@"\\?\" + file, noFollow: true);
+
+        Assert.Equal("long form", ReadAll(handle));
+    }
+
+    // Job 892 AC-5, AC-6: a pure string check, so it runs on every OS.
+    [Theory]
+    [InlineData(@"\\.\COM1", true)]
+    [InlineData(@"\\.\C:\x", true)]
+    [InlineData(@"\\?\GLOBALROOT\Device\x", true)]
+    [InlineData(@"\\?\Volume{0b6f2c4e-1d3a-4c5b-9e8f-7a6b5c4d3e2f}\x", true)]
+    [InlineData(@"\\?\C:", true)]
+    [InlineData(@"\\?\UNCx\s", true)]
+    [InlineData(@"\\?\C:\x", false)]
+    [InlineData(@"\\?\z:\x", false)]
+    [InlineData(@"\\?\UNC\s\sh\f", false)]
+    [InlineData(@"\\?\unc\s\sh\f", false)]
+    [InlineData(@"C:\x", false)]
+    [InlineData(@"\\server\share\f", false)]
+    public void IsWindowsDevicePath_RefusesOnlyDeviceForms(string fullPath, bool expected)
+    {
+        Assert.Equal(expected, RegularFile.IsWindowsDevicePath(fullPath));
     }
 
     // Job 752 AC-5

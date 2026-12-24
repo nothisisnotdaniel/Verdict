@@ -13,7 +13,8 @@ namespace Verdict.Outputs;
 /// <see cref="File.OpenHandle"/> (it has no FIFOs in folders); with <c>noFollow</c> one <c>CreateFileW</c> with
 /// <c>FILE_FLAG_OPEN_REPARSE_POINT</c>, so a symbolic link or junction opens as itself, then
 /// <c>GetFileInformationByHandle</c> and <c>GetFileType</c> on that handle, which must name a disk file that is
-/// neither a reparse point nor a folder. Nothing is decided by the path, so swapping the entry between a check
+/// neither a reparse point nor a folder; a device path (<c>\\.\</c>, <c>\\?\GLOBALROOT\…</c>) is refused before
+/// that open. Nothing about links is decided by the path, so swapping the entry between a check
 /// and the open cannot make it follow a link.
 /// </summary>
 internal static class RegularFile
@@ -83,6 +84,29 @@ internal static class RegularFile
             && fileType == WindowsFile.FileTypeDisk;
     }
 
+    /// <summary>Whether the full Windows path <paramref name="fullPath"/> is in a device form that
+    /// <c>OpenRead</c> with <c>noFollow</c> refuses before <c>CreateFileW</c>: any path that starts with
+    /// <c>\\.\</c>, and any <c>\\?\</c> path that is neither <c>\\?\&lt;letter&gt;:\</c> nor
+    /// <c>\\?\UNC\</c> (the UNC prefix in any case), such as <c>\\?\GLOBALROOT\…</c> or
+    /// <c>\\?\Volume{…}\…</c>. A pure string check, so it runs on every OS.</summary>
+    internal static bool IsWindowsDevicePath(string fullPath)
+    {
+        if (fullPath.StartsWith(@"\\.\", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (!fullPath.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> rest = fullPath.AsSpan(4);
+        bool drive = rest.Length >= 3 && char.IsAsciiLetter(rest[0]) && rest[1] == ':' && rest[2] == '\\';
+        bool unc = rest.StartsWith(@"UNC\", StringComparison.OrdinalIgnoreCase);
+        return !drive && !unc;
+    }
+
     /// <summary>Windows: opens the entry at <paramref name="path"/> itself (a link is not followed) and returns the
     /// handle only when the handle names a regular file. No <c>FILE_FLAG_BACKUP_SEMANTICS</c>, so a folder, a link
     /// to a folder or a junction fails the open; a link to a file opens as the link and fails the check. Every
@@ -95,12 +119,21 @@ internal static class RegularFile
         try
         {
             // The \\?\ form takes the path as given, so it must be full and normalised first.
-            full = WindowsFile.WindowsLongPath(Path.GetFullPath(path));
+            full = Path.GetFullPath(path);
         }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException)
         {
             throw new IOException("open failed");
         }
+
+        // A device path is refused by its form before the open, so no device is ever opened (job 892); the handle
+        // check below stays as the second line of defence.
+        if (IsWindowsDevicePath(full))
+        {
+            throw new IOException("open failed");
+        }
+
+        full = WindowsFile.WindowsLongPath(full);
 
         SafeFileHandle handle = WindowsFile.CreateFile(
             full, WindowsFile.GenericRead, ShareRead, IntPtr.Zero, WindowsFile.OpenExisting,
