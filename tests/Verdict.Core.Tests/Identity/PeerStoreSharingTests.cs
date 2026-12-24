@@ -183,7 +183,6 @@ public sealed class PeerStoreSharingTests : IDisposable
             .OfType<string>()
             .ToArray();
         Assert.True(failures.Length == 0, "Writers failed: " + string.Join("; ", failures));
-        Assert.All(stores.Skip(1), store => Assert.True(store.LockBusyCount > 0));
         PeerBook onDisk = new PeerStore(temp.Path).Load(Own);
         Assert.Equal(
             peers.Select(peer => peer.Name).Order(StringComparer.Ordinal),

@@ -135,7 +135,7 @@ public static class PushedQuestions
         });
     }
 
-    /// <summary>Pros or cons: at most 20, each one line of 1 to 500 characters (so the Ask form can join them with
+    /// <summary>Pros or cons: at most 20, each one line of 1 to 500 characters (so the Propose form can join them with
     /// newlines and split them again).</summary>
     private static IReadOnlyList<string> Lines(StrictJson option, string name)
     {

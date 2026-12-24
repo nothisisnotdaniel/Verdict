@@ -427,45 +427,43 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   keeps what was typed; either way Send then starts a new request without a Context source. The page's own send of the
   draft shows no notice.
 - **Peers**: card sections. "Your card": the own name, the own fingerprint (`code.own-fingerprint`, `title` and
-  `aria-label` "Your fingerprint", also before a name is set), a Copy button (`verdict.js` writes the clipboard;
-  the only script besides Blazor's) and the card text. Below it (job 743, hidden with the hint until a name is
-  set) the "Create invite code" button (`button.create-invite`, disabled and `aria-busy="true"` while the upload
-  runs, so two clicks make one invite); after a click the code shows in a read-only field labelled "Invite code"
-  (`textarea#invite-code.invite-code`, a text area as the card above it, so the code wraps in a narrow window)
-  with its own Copy button (`button.copy-invite`, `aria-label` "Copy invite code", note in `role="status"`) and
-  the note "Valid until <time>. Works once." (`.invite-note`); a refusal shows in `p.invite-error`
-  (`role="alert"`). The page reads `App.Invite` on every render, so the first render after the expiry shows no
-  code. Once the invitee's reply is taken (job 749) the used code is gone and the note "<name> accepted your
-  invite and is now in your peers." shows in its place (`p.invite-accepted`, `role="status"`, the name through
-  `SafeText.OneLine`) until a new invite is made; the peer list on the same page shows the new peer as
-  Verified. When the peer was added Unverified because its name reads as the own name or a known peer's
-  (`App.InviteAcceptedWarning`), a fixed line follows the note (`p.invite-accepted-warning`, `role="alert"`):
-  "This peer is not verified, because its name reads like your own or like a peer you know. Compare fingerprints
-  before you trust it.", or, when a peer verified under the exact same name lost its flag by it, "This peer is not
-  verified, and a peer you had verified under the same name is no longer verified either. Compare both
-  fingerprints before you trust them.". "Add a peer": under the heading a muted hint line (`p#add-peer-hint.hint.helper-note`, "Paste a peer card or an
-  invite code.") that the box points to with `aria-describedby`; one box to paste a peer's card or an invite code (the
-  placeholder names both). Text that
-  starts with `verdict-invite-` after trimming goes to `AcceptInviteAsync` (an old v1 code and an unknown version
-  so get "The invite code is not valid."), anything else to `AddPeerAsync`; while
-  the fetch or the wait for the identity lock runs (job 814) the Add button is disabled and `aria-busy="true"`; on
-  success the box is cleared and the inviter
-  is listed as Verified, on a refusal the text stays and the alert shows it. "Your peers": each peer's name, its
-  fingerprint (`<code class="fingerprint">`, monospace) and its
-  status as text, "Verified" or "Unverified", or an empty state without peers. An Unverified peer has Verify, which
-  opens the compare step inline under that peer (one at a time): "Your fingerprint" and "<name>'s fingerprint" side
-  by side, with "Cancel" (changes and saves nothing) and then "They match: mark verified" (marks the peer Verified
-  and saves), in the mockup's order. Verify captures the peer's `PeerView`; the box shows that captured name and
-  fingerprint (also when a refresh arrives while it is open), and "They match" calls
-  `MarkPeerVerifiedAsync(captured)` (job 822). When the saved card changed meanwhile, the peer stays Unverified,
-  `p.verify-error` shows `PeerCardChanged`, and the box stays open for that peer with the new card captured, so a
-  second "They match" marks the card now shown; any other outcome closes the box. The compare box is a labelled group ("Compare fingerprints", `tabindex="-1"`): Verify moves focus into it
-  and Cancel puts focus back on that peer's Verify button; Confirm moves none (job 736). A Verified peer has
-  "Remove verification", which calls `RemovePeerVerificationAsync`; while another program
-  holds the identity lock the clicked button is disabled and `aria-busy="true"` until the change ends (job 814), and
-  a click on another peer's button meanwhile does nothing; a refusal shows in `p.verify-error` (`role="alert"`),
-  for a lock held past the wait "The data folder is in use by another program.". The user compares the two fingerprints with the peer out of
-  band (in person or on a call); the flag is advisory and changes no inbound rule.
+  `aria-label` "Your fingerprint", also before a name is set), a Copy button (`verdict.js` writes the clipboard; the
+  only script besides Blazor's) and the card text. Below it (job 743, hidden with the hint until a name is set) the
+  "Create invite code" button (`button.create-invite`, disabled and `aria-busy="true"` while the upload runs, so two
+  clicks make one invite); after a click the code shows in a read-only field labelled "Invite code"
+  (`textarea#invite-code.invite-code`, a text area as the card above it, so the code wraps in a narrow window) with its
+  own Copy button (`button.copy-invite`, `aria-label` "Copy invite code", note in `role="status"`) and the note "Valid
+  until <time>. Works once." (`.invite-note`); a refusal shows in `p.invite-error` (`role="alert"`). The page reads
+  `App.Invite` on every render, so the first render after the expiry shows no code. Once the invitee's reply is taken
+  (job 749) the used code is gone and the note "<name> accepted your invite and is now in your peers." shows in its
+  place (`p.invite-accepted`, `role="status"`, the name through `SafeText.OneLine`) until a new invite is made; the peer
+  list on the same page shows the new peer as Verified. When the peer was added Unverified because its name reads as the
+  own name or a known peer's (`App.InviteAcceptedWarning`), a fixed line follows the note (`p.invite-accepted-warning`,
+  `role="alert"`): "This peer is not verified, because its name reads like your own or like a peer you know. Compare
+  fingerprints before you trust it.", or, when a peer verified under the exact same name lost its flag by it, "This peer
+  is not verified, and a peer you had verified under the same name is no longer verified either. Compare both
+  fingerprints before you trust them.". "Add a peer": under the heading a muted hint line
+  (`p#add-peer-hint.hint.helper-note`, "Paste a peer card or an invite code.") that the box points to with
+  `aria-describedby`; one box to paste a peer's card or an invite code (the placeholder names both). Text that starts
+  with `verdict-invite-` after trimming goes to `AcceptInviteAsync` (an old v1 code and an unknown version so get "The
+  invite code is not valid."), anything else to `AddPeerAsync`; while the fetch or the wait for the identity lock runs
+  (job 814) the Add button is disabled and `aria-busy="true"`; on success the box is cleared and the inviter is listed
+  as Verified, on a refusal the text stays and the alert shows it. "Your peers": each peer's name, its fingerprint
+  (`<code class="fingerprint">`, monospace) and its status as text, "Verified" or "Unverified", or an empty state
+  without peers. An Unverified peer has Verify, which opens the compare step inline under that peer (one at a time):
+  "Your fingerprint" and "<name>'s fingerprint" side by side, with "Cancel" (changes and saves nothing) and then "They
+  match: mark verified" (marks the peer Verified and saves), in the mockup's order. Verify captures the peer's
+  `PeerView`; the box shows that captured name and fingerprint (also when a refresh arrives while it is open), and "They
+  match" calls `MarkPeerVerifiedAsync(captured)` (job 822). When the saved card changed meanwhile, the peer stays
+  Unverified, `p.verify-error` shows `PeerCardChanged`, and the box stays open for that peer with the new card captured,
+  so a second "They match" marks the card now shown; any other outcome closes the box. The compare box is a labelled
+  group ("Compare fingerprints", `tabindex="-1"`): Verify moves focus into it and Cancel puts focus back on that peer's
+  Verify button; Confirm moves none (job 736). A Verified peer has "Remove verification", which calls
+  `RemovePeerVerificationAsync`; while another program holds the identity lock the clicked button is disabled and
+  `aria-busy="true"` until the change ends (job 814), and a click on another peer's button meanwhile does nothing; a
+  refusal shows in `p.verify-error` (`role="alert"`), for a lock held past the wait "The data folder is in use by
+  another program.". The user compares the two fingerprints with the peer out of band (in person or on a call); the flag
+  is advisory and changes no inbound rule.
 - **Verified mark**: `VerifiedMark` puts `<span class="verified verified-icon" role="img" title="Verified peer"
   aria-label="Verified peer">` with the tick icon after a Verified peer's name on the Peers list, the Inbox asker, the Request page asker ("Proposed by …"), the
   participant chips (Request page) and rows (Sent), the "Decided by" names and comment authors; outside the
