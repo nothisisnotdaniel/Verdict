@@ -25,7 +25,7 @@ public sealed class UpdateSettingsTests
     [Theory]
     [InlineData("UpdateIntervalHours", "0", "Relay setting UpdateIntervalHours must be from 1 to 168.")]
     [InlineData("UpdateIntervalHours", "169", "Relay setting UpdateIntervalHours must be from 1 to 168.")]
-    [InlineData("UpdatesEnabled", "maybe", "Relay setting Relay:UpdatesEnabled must be true or false.")]
+    [InlineData("UpdatesEnabled", "maybe", "Relay setting UpdatesEnabled must be true or false.")]
     [InlineData("UpdateChannel", "nightly", "Relay setting UpdateChannel must be release, develop or empty.")]
     [InlineData("UpdateChannel", "release ", "Relay setting UpdateChannel must be release, develop or empty.")]
     public void BadValueStopsTheStartWithOneLine(string setting, string value, string expected)
