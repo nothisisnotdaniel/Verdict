@@ -54,38 +54,66 @@ public sealed class CiWorkflowTests
         }
     }
 
+    // Job 888 AC-1: two jobs, the Linux build and the Windows one; neither waits for the other or has a condition,
+    // so both run on every trigger of the workflow.
     [Fact]
-    public void OneBuildJobRunsTheFiveStepsInOrder()
+    public void JobsAreTheLinuxBuildAndTheWindowsBuild()
     {
         string text = CiText();
         string jobs = Section(text, "jobs:");
 
         string[] jobNames = Lines(jobs).Where(line => Regex.IsMatch(line, @"^  [^\s#]")).ToArray();
-        Assert.Equal(["  build:"], jobNames);
-        Assert.Contains("\n    runs-on: ubuntu-latest\n", text, StringComparison.Ordinal);
-        Assert.Contains("\n    timeout-minutes: 10\n", text, StringComparison.Ordinal);
-
-        string[] expected =
-        [
-            "      - name: Check out\n        uses: actions/checkout@",
-            "          persist-credentials: false\n",
-            "      - name: Set up .NET\n        uses: actions/setup-dotnet@",
-            "          dotnet-version: \"10.0.x\"\n",
-            "      - name: Restore\n        run: dotnet restore --locked-mode --force\n",
-            "      - name: Build\n        run: dotnet build --no-restore -warnaserror\n",
-            "      - name: Test\n        run: dotnet test --no-build --blame-hang --blame-hang-timeout 120s\n",
-        ];
-        int position = 0;
-        foreach (string part in expected)
+        Assert.Equal(["  build:", "  build-windows:"], jobNames);
+        foreach (string forbidden in new[] { "needs:", "if:", "strategy:", "matrix:", "continue-on-error" })
         {
-            int found = text.IndexOf(part, position, StringComparison.Ordinal);
-            Assert.True(found >= 0, $"missing or out of order: {part}");
-            position = found + part.Length;
+            Assert.DoesNotContain(forbidden, jobs, StringComparison.Ordinal);
         }
+    }
 
-        Assert.Equal(2, UsesLine.Matches(text).Count);
-        Assert.Equal(3, RunLine.Matches(text).Count);
-        Assert.Equal(5, Regex.Matches(text, @"^\s*- name:", RegexOptions.Multiline).Count);
+    // Job 682; job 888 AC-8: the Linux job's steps are unchanged.
+    [Fact]
+    public void BuildJobRunsTheFiveStepsInOrder()
+    {
+        string job = Job(CiText(), "build");
+
+        Assert.Contains("\n    runs-on: ubuntu-latest\n", job, StringComparison.Ordinal);
+        Assert.Contains("\n    timeout-minutes: 10\n", job, StringComparison.Ordinal);
+        AssertSteps(
+            job, "      - name: Test\n        run: dotnet test --no-build --blame-hang --blame-hang-timeout 120s\n");
+    }
+
+    // Job 888 AC-1: the Windows job builds as the Linux job does and runs only the WindowsFact tests.
+    [Fact]
+    public void WindowsJobRunsTheSameStepsAndOnlyTheWindowsTests()
+    {
+        string job = Job(CiText(), "build-windows");
+
+        Assert.Contains("\n    runs-on: windows-latest\n", job, StringComparison.Ordinal);
+        Assert.Contains("\n    timeout-minutes: 10\n", job, StringComparison.Ordinal);
+        AssertSteps(
+            job,
+            "      - name: Test\n"
+            + "        # Only the WindowsFact tests: the whole suite on Windows runs in release.yml.\n"
+            + "        run: dotnet test --no-build --blame-hang --blame-hang-timeout 120s"
+            + " --filter \"Category=Windows\"\n");
+        Assert.Equal("Category=Windows", WindowsTraitDiscoverer.Category + "=" + WindowsTraitDiscoverer.Windows);
+    }
+
+    // Job 888 AC-1, AC-9: apart from its name, runner, comments and the test filter the Windows job is the Linux
+    // job: the same env, the same actions at the same commit SHAs, the same commands.
+    [Fact]
+    public void WindowsJobIsTheBuildJobApartFromRunnerAndFilter()
+    {
+        string text = CiText();
+        string linux = WithoutComments(Job(text, "build"));
+        string windows = WithoutComments(Job(text, "build-windows"))
+            .Replace("  build-windows:\n", "  build:\n", StringComparison.Ordinal)
+            .Replace("runs-on: windows-latest", "runs-on: ubuntu-latest", StringComparison.Ordinal)
+            .Replace(" --filter \"Category=Windows\"\n", "\n", StringComparison.Ordinal);
+
+        Assert.Equal(linux, windows);
+        Assert.Equal(Shas(Job(text, "build")), Shas(Job(text, "build-windows")));
+        Assert.Equal(4, Shas(text).Length);
     }
 
     [Fact]
@@ -105,14 +133,17 @@ public sealed class CiWorkflowTests
     }
 
     [Fact]
-    public void BuildJobTurnsOffDotnetLogoAndTelemetry()
+    public void BothJobsTurnOffDotnetLogoAndTelemetry()
     {
         string text = CiText();
 
-        Assert.Contains(
-            "\n    env:\n      DOTNET_NOLOGO: \"1\"\n      DOTNET_CLI_TELEMETRY_OPTOUT: \"1\"\n",
-            text,
-            StringComparison.Ordinal);
+        foreach (string name in new[] { "build", "build-windows" })
+        {
+            Assert.Contains(
+                "\n    env:\n      DOTNET_NOLOGO: \"1\"\n      DOTNET_CLI_TELEMETRY_OPTOUT: \"1\"\n",
+                Job(text, name),
+                StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -138,6 +169,75 @@ public sealed class CiWorkflowTests
         string docs = Section(conventions, "## Docs");
         Assert.Contains("(docs/ci.md)", docs, StringComparison.Ordinal);
         Assert.Single(Lines(conventions), line => Regex.IsMatch(line, @"\bci\.(yml|md)\b"));
+    }
+
+    // Job 888 AC-4: docs/ci.md describes the Windows job, its filter and why it runs only the WindowsFact tests.
+    [Fact]
+    public void CiDocDescribesTheWindowsJob()
+    {
+        string doc = Normalize(File.ReadAllText(Path.Combine(RepoRoot(), "docs", "ci.md")));
+
+        foreach (string part in new[]
+        {
+            "`build-windows`", "`windows-latest`", "--filter \"Category=Windows\"", "`WindowsFact`", "release.yml",
+        })
+        {
+            Assert.Contains(part, doc, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("One job", doc, StringComparison.Ordinal);
+        Assert.DoesNotContain("Windows legs", doc, StringComparison.Ordinal);
+    }
+
+    private static void AssertSteps(string job, string testStep)
+    {
+        string[] expected =
+        [
+            "      - name: Check out\n        uses: actions/checkout@",
+            "          persist-credentials: false\n",
+            "      - name: Set up .NET\n        uses: actions/setup-dotnet@",
+            "          dotnet-version: \"10.0.x\"\n",
+            "      - name: Restore\n        run: dotnet restore --locked-mode --force\n",
+            "      - name: Build\n        run: dotnet build --no-restore -warnaserror\n",
+            testStep,
+        ];
+        int position = 0;
+        foreach (string part in expected)
+        {
+            int found = job.IndexOf(part, position, StringComparison.Ordinal);
+            Assert.True(found >= 0, $"missing or out of order: {part}");
+            position = found + part.Length;
+        }
+
+        Assert.Equal(2, UsesLine.Matches(job).Count);
+        Assert.Equal(3, RunLine.Matches(job).Count);
+        Assert.Equal(5, Regex.Matches(job, @"^\s*- name:", RegexOptions.Multiline).Count);
+    }
+
+    /// <summary>The job <paramref name="name"/> under jobs:, from its "  name:" line up to the next job, ending in a
+    /// newline.</summary>
+    private static string Job(string text, string name)
+    {
+        string[] lines = Lines(text);
+        int start = Array.IndexOf(lines, "  " + name + ":");
+        Assert.True(start >= 0, $"no job {name}");
+        string[] body = lines
+            .Skip(start + 1)
+            .TakeWhile(line => !Regex.IsMatch(line, @"^ {0,2}[^\s#]"))
+            .ToArray();
+        return string.Join("\n", new[] { lines[start] }.Concat(body)).TrimEnd('\n') + "\n";
+    }
+
+    private static string WithoutComments(string text)
+    {
+        return string.Join("\n", Lines(text).Where(line => !line.TrimStart().StartsWith('#')));
+    }
+
+    private static string[] Shas(string text)
+    {
+        return Regex.Matches(text, @"uses: [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@([0-9a-f]{40}) ")
+            .Select(match => match.Groups[1].Value)
+            .ToArray();
     }
 
     private static string CheckoutSha(string text)
