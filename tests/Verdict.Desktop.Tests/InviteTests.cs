@@ -493,7 +493,7 @@ public sealed class InviteTests : IDisposable
             german.Fixed(await bob.AcceptInviteAsync(code)));
     }
 
-    // AC-9: a failed save gives the fixed text; the book and peers.json stay as they were.
+    // A failed save gives the fixed text; the book and peers.json stay as they were.
     [Fact]
     public async Task Accept_SaveFails_FixedTextAndTheBookIsReloaded()
     {
