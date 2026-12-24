@@ -49,11 +49,12 @@ public sealed class SuggestionPageTests : IDisposable
 
         IElement scope = slot < 0 ? cut.Find(".suggest-new-option") : cut.FindAll(".option-slot")[slot];
         scope.QuerySelectorAll(control)[nth].Click();
-        IElement form = cut.Find(".suggest-form");
-        Assert.Equal("group", form.GetAttribute("role"));
+        cut.WaitForAssertion(() => Assert.Equal("group", cut.Find(".suggest-form").GetAttribute("role")), Wait.Limit);
         if (change is SuggestionChange.RenameOption)
         {
-            Assert.Equal("SQLite", cut.Find(".suggest-form input.suggest-text").GetAttribute("value"));
+            cut.WaitForAssertion(
+                () => Assert.Equal("SQLite", cut.Find(".suggest-form input.suggest-text").GetAttribute("value")),
+                Wait.Limit);
         }
 
         if (text is not null)
@@ -74,10 +75,15 @@ public sealed class SuggestionPageTests : IDisposable
         Assert.Empty(cut.FindAll("select"));
         cut.Find("button.send-suggestion").Click();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("li.own-suggestion")), Wait.Limit);
-        Assert.Empty(cut.FindAll(".suggest-form"));
-        Assert.Equal("Waiting", cut.Find("li.own-suggestion .suggestion-status").TextContent);
-        Assert.Equal("Your suggestions", cut.Find("section.own-suggestions h2").TextContent);
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Single(cut.FindAll("li.own-suggestion"));
+                Assert.Empty(cut.FindAll(".suggest-form"));
+                Assert.Equal("Waiting", cut.Find("li.own-suggestion .suggestion-status").TextContent);
+                Assert.Equal("Your suggestions", cut.Find("section.own-suggestions h2").TextContent);
+            },
+            Wait.Limit);
         SuggestionView stored = Assert.Single(trio.C.Find(key)!.Suggestions);
         Assert.Equal((change, "because"), (stored.Change, stored.Reason));
         Assert.Equal(text, stored.Text);
@@ -130,14 +136,19 @@ public sealed class SuggestionPageTests : IDisposable
         cut.Find(".option-slot button.suggest-add-pro").Click();
         cut.Find("button.send-suggestion").Click();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.suggest-error")), Wait.Limit);
-        Assert.Equal("alert", cut.Find("p.suggest-error").GetAttribute("role"));
-        Assert.Equal("A suggestion needs text.", cut.Find("p.suggest-error").TextContent);
-        Assert.Single(cut.FindAll(".suggest-form"));
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Single(cut.FindAll("p.suggest-error"));
+                Assert.Equal("alert", cut.Find("p.suggest-error").GetAttribute("role"));
+                Assert.Equal("A suggestion needs text.", cut.Find("p.suggest-error").TextContent);
+                Assert.Single(cut.FindAll(".suggest-form"));
+            },
+            Wait.Limit);
         Assert.Empty(trio.C.Find(key)!.Suggestions);
 
         cut.Find("button.cancel-suggestion").Click();
-        Assert.Empty(cut.FindAll(".suggest-form"));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".suggest-form")), Wait.Limit);
     }
 
     // AC-2, AC-13: the proposer sees each suggestion with its author, verified mark, change line and reason; an
@@ -186,9 +197,15 @@ public sealed class SuggestionPageTests : IDisposable
         cut.WaitForAssertion(
             () => Assert.Equal("Rejected", Article(cut, "Bob").QuerySelector(".suggestion-status")!.TextContent),
             Wait.Limit);
-        Assert.Equal("Note: We need both.", Article(cut, "Bob").QuerySelector(".suggestion-note-text")!.TextContent);
-        Assert.Empty(cut.FindAll("button.accept-suggestion"));
-        Assert.Empty(cut.FindAll("p.suggestion-error"));
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Equal(
+                    "Note: We need both.", Article(cut, "Bob").QuerySelector(".suggestion-note-text")!.TextContent);
+                Assert.Empty(cut.FindAll("button.accept-suggestion"));
+                Assert.Empty(cut.FindAll("p.suggestion-error"));
+            },
+            Wait.Limit);
 
         await Network.PollAsync(trio.A, trio.B, trio.C);
         IRenderedComponent<RequestPage> atB = Render(trio.B, key);
@@ -212,8 +229,13 @@ public sealed class SuggestionPageTests : IDisposable
         cut.Find("button.accept-suggestion").Click();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.suggestion-error")), Wait.Limit);
-        Assert.Equal("alert", cut.Find("p.suggestion-error").GetAttribute("role"));
-        Assert.Equal(VerdictApp.SaveFailed, cut.Find("p.suggestion-error").TextContent);
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Equal("alert", cut.Find("p.suggestion-error").GetAttribute("role"));
+                Assert.Equal(VerdictApp.SaveFailed, cut.Find("p.suggestion-error").TextContent);
+            },
+            Wait.Limit);
         Directory.Delete(blocker);
         Assert.Equal(SuggestionStatus.Pending, Assert.Single(trio.A.Find(key)!.Suggestions).Status);
     }
@@ -297,7 +319,8 @@ public sealed class SuggestionPageTests : IDisposable
         Assert.Equal("Ändern", atB.Find("li.suggest-argument button").TextContent);
         Assert.Equal("Option vorschlagen", atB.Find("button.suggest-add-option").TextContent);
         atB.Find(".option-slot button.suggest-rename").Click();
-        Assert.Equal("Vorschlag senden", atB.Find("button.send-suggestion").TextContent);
+        atB.WaitForAssertion(
+            () => Assert.Equal("Vorschlag senden", atB.Find("button.send-suggestion").TextContent), Wait.Limit);
         atB.Find(".suggest-form input.suggest-text").Change("SQLite 3");
         atB.Find("button.send-suggestion").Click();
         atB.WaitForAssertion(() => Assert.Single(atB.FindAll("li.own-suggestion")), Wait.Limit);
