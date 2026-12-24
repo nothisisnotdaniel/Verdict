@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Verdict.Relay.Updates;
 
@@ -71,6 +72,24 @@ internal sealed class UpdateRig : IDisposable
                 .ConfigurePrimaryHttpMessageHandler(() => GitHub);
         });
         return Host;
+    }
+
+    /// <summary>Sets the update service's move hook: every move is <c>File.Move</c> except those whose
+    /// (source, target) pair <paramref name="fails"/> accepts, which throw <see cref="IOException"/>. Call it
+    /// after <see cref="Start"/> and before the first check.</summary>
+    public void FailMoves(Func<string, string, bool> fails)
+    {
+        RelayUpdateService service = Host!.Services.GetServices<IHostedService>()
+            .OfType<RelayUpdateService>().Single();
+        service.MoveFile = (source, target) =>
+        {
+            if (fails(source, target))
+            {
+                throw new IOException("move refused");
+            }
+
+            File.Move(source, target);
+        };
     }
 
     public static string ArchiveName(string version, string runtime)
