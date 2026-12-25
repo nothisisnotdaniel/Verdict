@@ -393,8 +393,7 @@ executable folder can stay owned by root and read-only to the relay (drop `ReadW
 `UpdatesEnabled=false` so it does not update again, and start the service. To go back one version further, or when
 `verdict-relay.previous[.exe]` does not start, rename `verdict-relay.older[.exe]` (kept only after an update whose
 undo failed, see **Failures**) to `verdict-relay[.exe]` in the same way; on Unix check that it is still executable
-(`chmod +x`). Nothing rolls back by itself when a new
-version fails to start.
+(`chmod +x`). Nothing rolls back by itself when a new version fails to start.
 
 **Trust model.** Anyone who can publish a release in the repository can run code on every relay that updates. The
 relay builds every URL itself from fixed parts and the checked tag (asset names from the JSON are only compared,
