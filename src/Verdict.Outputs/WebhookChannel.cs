@@ -37,6 +37,13 @@ public sealed class WebhookChannel : IOutputChannel
     public const string Refused = "The webhook refused the decision (4xx).";
     public const string UnexpectedStatus = "The webhook answered with an unexpected status.";
 
+    /// <summary>The refusal of a channel that names a new proxy URL once <see cref="MaxProxyClients"/> are in use:
+    /// a fixed text that names the limit (a test checks it matches the constant) and never the proxy URL.</summary>
+    public const string ProxyLimit = "At most 16 different webhook proxies can be used.";
+
+    /// <summary>The most distinct proxy URLs (and so per-proxy clients) one process keeps.</summary>
+    public const int MaxProxyClients = 16;
+
     /// <summary>The fewest characters of the trimmed secret.</summary>
     public const int MinSecretLength = 32;
 
@@ -55,11 +62,14 @@ public sealed class WebhookChannel : IOutputChannel
     private static readonly HttpClient SharedClient = new(CreateHandler(null), disposeHandler: false);
 
     /// <summary>One client per configured proxy (keyed by its URL text), created on first use and never
-    /// disposed.</summary>
-    /// <remarks>The set has no upper bound: it holds one entry per distinct proxy URL that channels were ever
-    /// built for in this process. The keys come only from the user's own output config (never from a peer or a
-    /// response), and building channels again for the same config adds nothing; only a config that is changed to
-    /// name a new proxy URL and loaded again in the same process adds an entry, which then stays until exit.</remarks>
+    /// disposed; at most <see cref="MaxProxyClients"/> of them.</summary>
+    /// <remarks>The set holds one entry per distinct proxy URL that channels were built for in this process, up to
+    /// <see cref="MaxProxyClients"/> (16). The keys come only from the user's own output config (never from a peer or
+    /// a response), and building channels again for the same config adds nothing. A channel that names a new proxy
+    /// URL while the set is full is refused: its constructor throws <see cref="ArgumentException"/> with
+    /// <see cref="ProxyLimit"/> and nothing is added. No client is ever removed or disposed, since a channel may still
+    /// hold it, so a URL already in the set keeps its client; a channel without a proxy uses the direct client and
+    /// never counts towards the limit.</remarks>
     private static readonly Dictionary<string, HttpClient> ProxyClients = new(StringComparer.Ordinal);
 
     private readonly WebhookChannelConfig config;
@@ -67,8 +77,18 @@ public sealed class WebhookChannel : IOutputChannel
     private readonly HttpClient http;
 
     /// <summary>A channel that posts through the process-wide redirect-free client for its proxy setting.</summary>
+    /// <exception cref="ArgumentException">The config names a new proxy URL while <see cref="MaxProxyClients"/>
+    /// are in use (<see cref="ProxyLimit"/>).</exception>
     public WebhookChannel(WebhookChannelConfig config, TimeProvider time)
-        : this(config, time, ClientFor(config?.Proxy))
+        : this(config, time, ProxyClients, MaxProxyClients)
+    {
+    }
+
+    /// <summary>The public constructor's path on a given client set and limit; tests only (so the process-wide set
+    /// is never filled).</summary>
+    internal WebhookChannel(
+        WebhookChannelConfig config, TimeProvider time, Dictionary<string, HttpClient> clients, int limit)
+        : this(config, time, ClientFor(config?.Proxy, clients, limit))
     {
     }
 
@@ -110,19 +130,35 @@ public sealed class WebhookChannel : IOutputChannel
 
     /// <summary>The process-wide client for a proxy setting: the direct client for null, else the one client of that
     /// proxy URL.</summary>
+    /// <exception cref="ArgumentException">A new proxy URL while <see cref="MaxProxyClients"/> are in use.</exception>
     internal static HttpClient ClientFor(Uri? proxy)
     {
+        return ClientFor(proxy, ProxyClients, MaxProxyClients);
+    }
+
+    /// <summary><see cref="ClientFor(Uri?)"/> on a given client set and limit; tests pass their own set. A URL
+    /// already in <paramref name="clients"/> gets its client; a new one is added while fewer than
+    /// <paramref name="limit"/> are there, else refused with <see cref="ProxyLimit"/> (nothing added, nothing
+    /// removed).</summary>
+    internal static HttpClient ClientFor(Uri? proxy, Dictionary<string, HttpClient> clients, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(clients);
         if (proxy is null)
         {
             return SharedClient;
         }
 
-        lock (ProxyClients)
+        lock (clients)
         {
-            if (!ProxyClients.TryGetValue(proxy.AbsoluteUri, out HttpClient? client))
+            if (!clients.TryGetValue(proxy.AbsoluteUri, out HttpClient? client))
             {
+                if (clients.Count >= limit)
+                {
+                    throw new ArgumentException(ProxyLimit);
+                }
+
                 client = new HttpClient(CreateHandler(proxy), disposeHandler: false);
-                ProxyClients.Add(proxy.AbsoluteUri, client);
+                clients.Add(proxy.AbsoluteUri, client);
             }
 
             return client;
