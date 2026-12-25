@@ -159,8 +159,8 @@ inviter's mailbox.
   /24 cannot get 256 networks over 6to4. When the embedded IPv4 is in an IANA special-purpose range (0/8, 10/8,
   100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15,
   198.51.100/24, 203.0.113/24, 224/4, 240/4), the address keeps its /48 (`2002:0a00:0001::1` by
-  `2002:a00:1::/48`), so clients behind a misconfigured 6to4 relay do not share one private /24. Only invites count by network; messages (`ClientMaxBytes`) and `RequestsPerMinute`
-  keep the client (/64 or address). Each invite row keeps a second HMAC under the same in-memory key, of the
+  `2002:a00:1::/48`), so clients behind a misconfigured 6to4 relay do not share one private /24. Only invites count by network; messages (`ClientMaxBytes`) and
+  `RequestsPerMinute` keep the client (/64 or address). Each invite row keeps a second HMAC under the same in-memory key, of the
   network prefix, never the prefix itself, so after a restart earlier invites count for no network, as they count
   for no client. An invite stored before this column existed (a `relay.db` of an earlier version) has no network
   value: it stays takeable, counts toward `MaxInvites` and for no network. `network full` tells a caller only that
