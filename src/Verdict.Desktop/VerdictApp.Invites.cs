@@ -106,7 +106,8 @@ internal sealed partial class VerdictApp
     /// refusal: <see cref="InviteNeedsName"/> and <see cref="InviteNeedsRelay"/> (nothing is uploaded),
     /// <see cref="InviteRelayFull"/>, <see cref="InviteNotOffered"/> or <see cref="RelayUnreachable"/>. The request
     /// runs outside the state lock. A code that is not stored as open has its reply key cleared before this
-    /// returns or throws.</summary>
+    /// returns or throws. When the upload ends after <see cref="Dispose"/>, this returns null with nothing
+    /// changed and no <see cref="Changed"/> event, and the code's reply key is cleared.</summary>
     public async Task<string?> CreateInviteAsync()
     {
         RelayClient client;
@@ -148,6 +149,13 @@ internal sealed partial class VerdictApp
 
             lock (gate)
             {
+                // Dispose ran during the upload: the code is never opened, so the finally clears its reply key,
+                // and nothing changes.
+                if (disposed)
+                {
+                    return null;
+                }
+
                 DropExpiredInvites();
                 if (openInvites.Count >= MaxOpenInvites)
                 {
