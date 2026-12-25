@@ -198,6 +198,9 @@ internal sealed partial class VerdictApp : IDisposable
     private Task? intakeLoop;
     private Task? updateLoop;
     private bool started;
+
+    // Set by Dispose and read by CreateInviteAsync, both under gate: an upload that ends after Dispose keeps no key.
+    private bool disposed;
     private int refusedCount;
     private string? lastRefusal;
     private int repeatedVerdictCount;
@@ -1565,6 +1568,7 @@ internal sealed partial class VerdictApp : IDisposable
         Stop();
         lock (gate)
         {
+            disposed = true;
             ClearOpenInvites();
         }
     }
