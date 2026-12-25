@@ -357,6 +357,109 @@ public sealed class IdentityLockTests : IDisposable
         Assert.Equal("The lock file could not be checked.", error.Message);
     }
 
+    // Job 888 AC-2, AC-6: on Windows the lock is the unshared open (NativeFile.TryOpenUnshared, no flock). A second
+    // holder with a wait limit of zero is refused once; after the first lets go a new holder gets the lock.
+    [WindowsFact]
+    public void Windows_SecondHolderIsRefusedUntilTheFirstLetsGo()
+    {
+        IdentityLock first = Hold();
+        int busy = 0;
+
+        IdentityException refused = Assert.Throws<IdentityException>(() => IdentityLock.Acquire(
+            temp.Path, NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero, () => busy++));
+        first.Dispose();
+        using IdentityLock second = Hold();
+
+        Assert.Equal(IdentityLock.InUse, refused.Message);
+        Assert.Equal(1, busy);
+    }
+
+    // Job 888 AC-2, AC-6: the lock file is created empty, no one else can open it while it is held, and disposing
+    // the holder leaves it in place.
+    [WindowsFact]
+    public void Windows_LockFileIsEmptyUnsharedWhileHeldAndStaysAfterDispose()
+    {
+        IdentityLock held = Hold();
+
+        Assert.True(File.Exists(LockFile()));
+        Assert.Equal(0, new FileInfo(LockFile()).Length);
+        Assert.Throws<IOException>(() => File.OpenRead(LockFile()).Dispose());
+        held.Dispose();
+
+        Assert.True(File.Exists(LockFile()));
+        Assert.Equal(0, new FileInfo(LockFile()).Length);
+        Assert.Equal(new[] { "identity.lock" }, Names());
+        using (FileStream reopened = File.OpenRead(LockFile()))
+        {
+            Assert.Equal(0, reopened.Length);
+        }
+    }
+
+    // Job 888 AC-2, AC-6: a write while the lock is held fails with the fixed text and changes nothing.
+    [WindowsFact]
+    public void Windows_WriteWhileTheLockIsHeldFailsAndChangesNothing()
+    {
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        new PeerStore(temp.Path).Save(book);
+        byte[] before = File.ReadAllBytes(Path.Combine(temp.Path, "peers.json"));
+        PeerStore peers = ZeroWaitPeers();
+        IdentityException save;
+        using (IdentityLock held = Hold())
+        {
+            save = Assert.Throws<IdentityException>(() => peers.Save(new PeerBook(Own)));
+        }
+
+        Assert.Equal(IdentityLock.InUse, save.Message);
+        Assert.Equal(1, peers.LockBusyCount);
+        Assert.Equal(before, File.ReadAllBytes(Path.Combine(temp.Path, "peers.json")));
+        Assert.Equal(new[] { "identity.lock", "peers.json" }, Names());
+        Assert.Equal(Ann, Assert.Single(new PeerStore(temp.Path).Load(Own).Peers));
+    }
+
+    // Job 888 AC-2, AC-6: a lock file that is a link to a file is refused with the fixed text; nothing is written.
+    [WindowsFact]
+    public void Windows_LockFileThatIsALinkToAFileIsRefused()
+    {
+        AssertLinkedLockFileIsRefused(targetExists: true);
+    }
+
+    // Job 888 AC-2, AC-6: a lock file that is a link to nothing is refused too, and nothing is created behind it.
+    [WindowsFact]
+    public void Windows_LockFileThatIsALinkToNothingIsRefused()
+    {
+        AssertLinkedLockFileIsRefused(targetExists: false);
+    }
+
+    private void AssertLinkedLockFileIsRefused(bool targetExists)
+    {
+        string outside = Path.Combine(temp.Path, "outside");
+        string data = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(outside);
+        Directory.CreateDirectory(data);
+        string target = Path.Combine(outside, "target");
+        if (targetExists)
+        {
+            File.WriteAllBytes(target, [1]);
+        }
+
+        // Needs the symlink privilege: on a Windows developer machine, turn on Developer Mode (the CI runner has it).
+        File.CreateSymbolicLink(Path.Combine(data, IdentityLock.FileName), target);
+
+        IdentityException acquire = Assert.Throws<IdentityException>(() => IdentityLock.Acquire(
+            data, NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero, null));
+        IdentityException save = Assert.Throws<IdentityException>(() => new PeerStore(data).Save(new PeerBook(Own)));
+
+        Assert.Equal("The lock file is a link.", acquire.Message);
+        Assert.Equal(acquire.Message, save.Message);
+        Assert.Equal(new[] { "identity.lock" }, Names(data));
+        Assert.Equal(targetExists ? ["target"] : [], Names(outside));
+        if (targetExists)
+        {
+            Assert.Equal(new byte[] { 1 }, File.ReadAllBytes(target));
+        }
+    }
+
     private IdentityLock Hold()
     {
         return IdentityLock.Acquire(
