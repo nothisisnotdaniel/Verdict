@@ -222,9 +222,10 @@ public sealed class PeerLockWaitTests : IDisposable
         Assert.True(gained.Verified);
     }
 
-    // AC-10
+    // AC-10; job 965: Receive now waits up to VerdictApp.InviteReplyLockWait (outside the state lock) before it
+    // returns false.
     [Fact]
-    public async Task InviteReply_LockHeld_ReceiveReturnsFalseAtOnce_NextReceiveAddsThePeer()
+    public async Task InviteReply_LockHeld_ReceiveReturnsFalseAfterTheBoundedWait_NextReceiveAddsThePeer()
     {
         PeerStore store = net.PatientPeers("Alice");
         VerdictApp alice = net.Open("Alice", 1, peerStore: store);

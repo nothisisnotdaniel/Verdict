@@ -75,6 +75,11 @@ internal sealed class VerdictAppOptions
     /// the only value the app uses, means <see cref="string.Normalize(NormalizationForm)"/> with
     /// <see cref="NormalizationForm.FormKC"/>. Tests pass one that throws, to reach the no-key branch.</summary>
     internal Func<string, string>? NameNormalizer { get; init; }
+
+    /// <summary>A test seam (job 965): how long the poller waits for the identity lock for an <c>invite-reply</c>
+    /// after its first try found it busy; <see cref="VerdictApp.InviteReplyLockWait"/>, the default, is the only
+    /// value the app uses. Tests pass a longer one, so a wait never ends by timing out during the test.</summary>
+    internal TimeSpan InviteReplyLockWait { get; init; } = VerdictApp.InviteReplyLockWait;
 }
 
 /// <summary>
@@ -137,6 +142,11 @@ internal sealed partial class VerdictApp : IDisposable
     /// <summary>The name used for the own key in the peer book until the user sets one.</summary>
     private const string UnsetName = "Verdict";
 
+    /// <summary>How long <see cref="Receive"/> waits for the identity lock for an <c>invite-reply</c> when the
+    /// first try under the state lock found it busy (job 965): the wait runs with the state lock released, and when
+    /// it runs out the blob stays on the relay for the next poll (docs/desktop.md, "Inbound rules").</summary>
+    public static readonly TimeSpan InviteReplyLockWait = TimeSpan.FromSeconds(2);
+
     /// <summary>How long <see cref="Stop"/> waits for a deadline check in progress.</summary>
     private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(10);
 
@@ -157,6 +167,7 @@ internal sealed partial class VerdictApp : IDisposable
     private readonly TimeSpan pollInterval;
     private readonly TimeSpan deadlineInterval;
     private readonly TimeSpan intakeInterval;
+    private readonly TimeSpan inviteReplyLockWait;
     private readonly int inboundOpenPerAsker;
     private readonly int inboundOpenTotal;
     private readonly long inboundStoreBytes;
@@ -211,6 +222,7 @@ internal sealed partial class VerdictApp : IDisposable
         pollInterval = options.PollInterval;
         deadlineInterval = options.DeadlineInterval;
         intakeInterval = options.IntakeInterval;
+        inviteReplyLockWait = options.InviteReplyLockWait;
         inboundOpenPerAsker = options.InboundOpenPerAsker;
         inboundOpenTotal = options.InboundOpenTotal;
         inboundStoreBytes = options.InboundStoreBytes;
@@ -1307,10 +1319,60 @@ internal sealed partial class VerdictApp : IDisposable
     /// False only when a change could not be saved or peers.json, which is read again when its bytes changed
     /// (<see cref="PeerStore.LoadIfChanged"/>), could not be read or is gone since this app read or wrote it (the
     /// blob stays on the relay, and the book in memory stays as it is but opens nothing); that also sets
-    /// <see cref="PeerFileUnreadable"/>, which a later successful read clears.</summary>
+    /// <see cref="PeerFileUnreadable"/>, which a later successful read clears. False too when an
+    /// <c>invite-reply</c> finds the identity lock held by another program and it stays held past
+    /// <see cref="InviteReplyLockWait"/>, waited for with the state lock released (nothing changed; the blob stays
+    /// on the relay, the invite stays open and the next poll tries again).</summary>
     public bool Receive(RelayMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
+        bool? taken = ReceiveLocked(message.Blob, null);
+        if (taken is null)
+        {
+            // An invite-reply found the identity lock busy on its one try under the state lock. The wait for it
+            // runs with the state lock released (job 965), so the UI and the peer change that holds the lock go
+            // on; then the same blob is taken again holding both locks, identity lock first, as every peer change
+            // takes them. The state is read again under the state lock, so nothing is applied twice.
+            taken = ReceiveAfterLockWait(message.Blob);
+        }
+
+        if (taken != true)
+        {
+            return false;
+        }
+
+        RaiseChanged();
+        return true;
+    }
+
+    /// <summary>Waits up to <see cref="InviteReplyLockWait"/> for the identity lock, without the state lock, then
+    /// takes <paramref name="blob"/> holding it. False when the lock stays held past the wait or cannot be taken
+    /// (the blob stays on the relay and the next poll tries again), or as <see cref="ReceiveLocked"/>.</summary>
+    private bool ReceiveAfterLockWait(byte[] blob)
+    {
+        PeerStore.PeerLock held;
+        try
+        {
+            held = peerStore.LockForChange(inviteReplyLockWait);
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            return false;
+        }
+
+        using (held)
+        {
+            return ReceiveLocked(blob, held) == true;
+        }
+    }
+
+    /// <summary>The body of <see cref="Receive"/> under the state lock, without raising <see cref="Changed"/>:
+    /// true when the blob was taken or dropped, false when it stays on the relay, null when an <c>invite-reply</c>
+    /// found the identity lock busy on its one try (only without <paramref name="held"/>; nothing changed). With
+    /// <paramref name="held"/>, the identity lock already taken, an invite-reply changes the peer book under
+    /// it.</summary>
+    private bool? ReceiveLocked(byte[] blob, PeerStore.PeerLock? held)
+    {
         lock (gate)
         {
             // Another program on this data folder (Context) may have added or removed a peer: the blob is opened
@@ -1325,7 +1387,11 @@ internal sealed partial class VerdictApp : IDisposable
             quietRepeatSender = null;
             try
             {
-                refusal = Take(message.Blob);
+                refusal = Take(blob, held);
+            }
+            catch (InviteReplyLockBusyException)
+            {
+                return null;
             }
             catch (IdentityException error)
             {
@@ -1357,15 +1423,15 @@ internal sealed partial class VerdictApp : IDisposable
             }
         }
 
-        RaiseChanged();
         return true;
     }
 
     /// <summary>Opens one blob against the peer book and applies it; the refusal, or null. A blob the book refuses
     /// is looked at once more only while an invite is open: an <c>invite-reply</c> from a sender that is not a peer
     /// yet goes to <see cref="ReceiveInviteReply"/> (docs/desktop.md, "Inbound rules"); everything else keeps the
-    /// refusal of <see cref="Envelope.Open"/>. Called under the state lock.</summary>
-    private string? Take(byte[] blob)
+    /// refusal of <see cref="Envelope.Open"/>. <paramref name="held"/> is the identity lock when the caller took it
+    /// (<see cref="ReceiveInviteReply"/>). Called under the state lock.</summary>
+    private string? Take(byte[] blob, PeerStore.PeerLock? held)
     {
         OpenedMessage opened;
         try
@@ -1378,7 +1444,7 @@ internal sealed partial class VerdictApp : IDisposable
             // that is harmless, because UnknownInviteReply gives nothing for a sender that is in the book.
             if (UnknownInviteReply(blob) is { } reply)
             {
-                return ReceiveInviteReply(reply.SenderKey, reply.Payload);
+                return ReceiveInviteReply(reply.SenderKey, reply.Payload, held);
             }
 
             throw;
@@ -1392,7 +1458,7 @@ internal sealed partial class VerdictApp : IDisposable
             CommentMessages.Kind => ReceiveComment(sender, opened.Payload),
             SignedVerdicts.Kind => ReceiveVerdict(sender, opened),
             ReminderMessages.Kind => ReceiveReminder(sender, opened.Payload),
-            InviteReplyMessages.Kind => ReceiveInviteReply(opened.Sender.SigningKey, opened.Payload),
+            InviteReplyMessages.Kind => ReceiveInviteReply(opened.Sender.SigningKey, opened.Payload, held),
             SuggestionMessages.Kind => ReceiveSuggestion(sender, opened.Payload),
             SuggestionAnswerMessages.Kind => ReceiveSuggestionAnswer(sender, opened.Payload),
             _ => "The message kind is not known.",

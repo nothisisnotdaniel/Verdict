@@ -515,10 +515,13 @@ internal sealed partial class VerdictApp
     /// it has (the lookalike rule of <see cref="PeerBook.Add"/>, here on <see cref="NameKey"/>, so a name that
     /// differs only in what the pages show alike is no way to a Verified lookalike). The
     /// invite is used up only when the peer was saved: a refused reply (also a <see cref="PeerBook.Add"/> refusal)
-    /// leaves it open. Throws <see cref="StoreException"/> when <c>peers.json</c> could not be saved, also when
-    /// another program holds the identity lock: it is tried once, with no wait (the blob stays on the relay and the
-    /// invite open; the next poll tries again). Called under the state lock.</summary>
-    private string? ReceiveInviteReply(byte[] senderKey, byte[] payload)
+    /// leaves it open. Throws <see cref="StoreException"/> when <c>peers.json</c> could not be saved. Without
+    /// <paramref name="held"/> the identity lock is tried once, with no wait, because this runs under the state lock,
+    /// which is never held while waiting for it: when another program holds it, this throws
+    /// <see cref="InviteReplyLockBusyException"/> with nothing changed, and <see cref="Receive"/> waits for the lock
+    /// with the state lock released (<see cref="InviteReplyLockWait"/>) and calls this again with the lock
+    /// <paramref name="held"/>. Called under the state lock.</summary>
+    private string? ReceiveInviteReply(byte[] senderKey, byte[] payload, PeerStore.PeerLock? held)
     {
         InviteReplyPayload reply = InviteReplyMessages.Read(payload);
         PublicIdentity peer;
@@ -547,9 +550,9 @@ internal sealed partial class VerdictApp
 
         string name = peer.Name;
         string? warning = null;
-        // One try for the identity lock, no wait: this runs under the state lock, which is never held while
-        // waiting for it. When another program holds it, the blob stays and the next poll tries again.
-        string? refusal = ChangePeers(current =>
+        // When the identity lock is not already held: one try, no wait, as this runs under the state lock, which is never held
+        // while waiting for it. When another program holds it, Receive waits for it outside the state lock.
+        Action<PeerBook> change = current =>
         {
             warning = null;
             PublicIdentity? known = current.Find(peer.SigningKey);
@@ -586,7 +589,13 @@ internal sealed partial class VerdictApp
             }
 
             warning = clears ? InviteAcceptedClearedPeer : InviteAcceptedUnverified;
-        }, TimeSpan.Zero);
+        };
+        string? refusal = held is null ? ChangePeers(change, TimeSpan.Zero) : ChangeHeld(held, change);
+        if (held is null && string.Equals(refusal, FolderInUse, StringComparison.Ordinal))
+        {
+            throw new InviteReplyLockBusyException();
+        }
+
         if (string.Equals(refusal, SaveFailed, StringComparison.Ordinal)
             || string.Equals(refusal, FolderInUse, StringComparison.Ordinal))
         {
@@ -625,6 +634,17 @@ internal sealed partial class VerdictApp
 
             current.SetVerified(peer.SigningKey, true);
         });
+    }
+
+    /// <summary>Thrown by <see cref="ReceiveInviteReply"/> when its one try for the identity lock found it held by
+    /// another program (nothing changed); <see cref="Receive"/> then waits for the lock outside the state
+    /// lock.</summary>
+    private sealed class InviteReplyLockBusyException : Exception
+    {
+        public InviteReplyLockBusyException()
+            : base("The identity lock is busy.")
+        {
+        }
     }
 
     /// <summary>An invite that waits for its reply: the code (memory only) and when it stops working.</summary>
