@@ -450,4 +450,25 @@
   <data name="The suggestion answer is for an unknown request." xml:space="preserve">
     <value>Die Antwort auf den Vorschlag gilt einer unbekannten Anfrage.</value>
   </data>
+  <data name="You already have 20 pending suggestions on this request." xml:space="preserve">
+    <value>Sie haben zu dieser Anfrage schon 20 offene Vorschläge.</value>
+  </data>
+  <data name="You already have 200 comments on this request." xml:space="preserve">
+    <value>Sie haben zu dieser Anfrage schon 200 Kommentare.</value>
+  </data>
+  <data name="The participant already has 20 pending suggestions on this request." xml:space="preserve">
+    <value>Die teilnehmende Person hat zu dieser Anfrage schon 20 offene Vorschläge.</value>
+  </data>
+  <data name="The participant already has 200 comments on this request." xml:space="preserve">
+    <value>Die teilnehmende Person hat zu dieser Anfrage schon 200 Kommentare.</value>
+  </data>
+  <data name="The cap refusal is for an unknown request." xml:space="preserve">
+    <value>Die Grenzmeldung gilt einer unbekannten Anfrage.</value>
+  </data>
+  <data name="The cap refusal names an unknown item." xml:space="preserve">
+    <value>Die Grenzmeldung nennt einen unbekannten Eintrag.</value>
+  </data>
+  <data name="The cap refusal payload is not valid." xml:space="preserve">
+    <value>Die Nutzlast der Grenzmeldung ist nicht gültig.</value>
+  </data>
 </root>

@@ -17,7 +17,8 @@ internal sealed partial class VerdictApp
 
     /// <summary>A participant suggests a change of the open request: the model checks it on the copy
     /// (<see cref="DecisionRequest.Suggest"/>), one sealed <c>suggestion</c> goes to the proposer and the copy keeps it
-    /// as pending. The model's refusals come back as their text.</summary>
+    /// as pending. The model's refusals come back as their text; at <see cref="MaxPendingSuggestions"/> own pending
+    /// suggestions it is <see cref="SuggestionCapSender"/> (job 996).</summary>
     public string? Suggest(string key, SuggestionDraft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -27,6 +28,14 @@ internal sealed partial class VerdictApp
             if (stored is null)
             {
                 return "The request is not known.";
+            }
+
+            // The participant's cap counts what its copy holds: its own pending suggestions (job 996).
+            if (stored.Record.Suggestions.Count(
+                suggestion => suggestion.Author == own && suggestion.Status == SuggestionStatus.Pending)
+                >= MaxPendingSuggestions)
+            {
+                return SuggestionCapSender;
             }
 
             SuggestionEdit edit;
@@ -189,7 +198,9 @@ internal sealed partial class VerdictApp
     /// <summary>A suggestion for a request this instance proposed, taken once per id: a due deadline is applied
     /// first, then the model takes it (<see cref="DecisionRequest.Suggest"/>: open request, a decider or consulted
     /// author, a new id, known options and arguments) and it is saved within the inbound byte budget. Nothing is sent
-    /// until the proposer answers.</summary>
+    /// until the proposer answers. A sender that already has <see cref="MaxPendingSuggestions"/> pending suggestions
+    /// on the request is refused with <see cref="SuggestionCapReceived"/> and sent one <c>cap-refusal</c> (job
+    /// 996).</summary>
     private string? ReceiveSuggestion(ParticipantId sender, byte[] payload)
     {
         SuggestionPayload suggestion = SuggestionMessages.Read(payload);
@@ -203,6 +214,14 @@ internal sealed partial class VerdictApp
             taken => string.Equals(taken.Id, suggestion.SuggestionId, StringComparison.Ordinal)))
         {
             return "The suggestion was already taken.";
+        }
+
+        // Counted by the verified sender; an answered (or dropped) suggestion frees its slot (job 996).
+        if (stored.Record.Suggestions.Count(
+            taken => taken.Author == sender && taken.Status == SuggestionStatus.Pending) >= MaxPendingSuggestions)
+        {
+            NoticeCap(sender, stored.Record.Id, CapRefusalMessages.Suggestion, suggestion.SuggestionId);
+            return SuggestionCapReceived;
         }
 
         stored = ApplyDueDeadlineOrThrow(stored);

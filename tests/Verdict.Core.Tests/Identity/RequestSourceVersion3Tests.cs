@@ -153,7 +153,7 @@ public sealed class RequestSourceVersion3Tests : IDisposable
         Assert.Contains(record, json, StringComparison.Ordinal);
         string three = json
             .Replace(record, Version3Record(Note, QuestionKey), StringComparison.Ordinal)
-            .Replace(",\"reopened\":null", "", StringComparison.Ordinal)
+            .Replace(",\"reopened\":null,\"droppedComments\":[]", "", StringComparison.Ordinal)
             .Replace("\"version\":" + RequestStore.Version, "\"version\":3", StringComparison.Ordinal);
         File.Delete(path);
         File.WriteAllText(path, three);

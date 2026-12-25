@@ -19,7 +19,8 @@ public sealed class StoredRequest
     /// revision of the last update it kept (0 before the first).</summary>
     public required long Revision { get; init; }
 
-    /// <summary>Asker only: the comment ids taken so far, per author, to drop a replayed comment.</summary>
+    /// <summary>Asker: the comment ids taken so far, per author, to drop a replayed comment. Participant: the ids of
+    /// the comments this instance sent (job 996), so a <c>cap-refusal</c> can name one.</summary>
     public required IReadOnlyList<CommentKey> CommentIds { get; init; }
 
     /// <summary>Participant only: the deciders who gave a verdict, from the latest update.</summary>
@@ -38,9 +39,31 @@ public sealed class StoredRequest
     /// <summary>Asker only: when the asker reopened the request into its current round; null for round 1, for a
     /// request loaded from a file saved before version 5, and on a participant's copy.</summary>
     public required DateTimeOffset? Reopened { get; init; }
+
+    /// <summary>Participant only: this instance's comments the asker dropped over the comment cap (job 996), each
+    /// with the time the asker's <c>cap-refusal</c> was taken; empty on the asker's entries and for a file saved
+    /// before version 7.</summary>
+    public IReadOnlyList<DroppedComment> DroppedComments { get; init; } = [];
 }
 
-/// <summary>A comment id the asker took from one author.</summary>
+/// <summary>One of this instance's comments the asker dropped over the cap: its id and when the notice was
+/// taken.</summary>
+public sealed class DroppedComment
+{
+    public DroppedComment(string commentId, DateTimeOffset at)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(commentId);
+        CommentId = commentId;
+        At = at;
+    }
+
+    public string CommentId { get; }
+
+    public DateTimeOffset At { get; }
+}
+
+/// <summary>A comment id the asker took from one author; on a participant's copy, an id of a comment this instance
+/// sent (job 996).</summary>
 public sealed class CommentKey
 {
     public CommentKey(ParticipantId author, string commentId)

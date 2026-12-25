@@ -181,6 +181,11 @@ else
                                 <p class="suggestion-note-text helper-note wrap-text">@Texts.Format(
                                     "SuggestionNote", SafeText.Clean(suggestion.Note))</p>
                             }
+                            @if (suggestion.Status == SuggestionStatus.Dropped)
+                            {
+                                <p class="cap-dropped-suggestion helper-note" role="status">@Texts.Get(
+                                    "CapDroppedSuggestion")</p>
+                            }
                         </li>
                     }
                 </ul>
@@ -306,6 +311,11 @@ else
                         </article>
                     }
                 </div>
+            }
+            @foreach (DateTimeOffset dropped in view.DroppedComments)
+            {
+                <p class="cap-dropped helper-note" role="status">@Texts.Format(
+                    "CapDroppedComment", Texts.Date(dropped, App.Time))</p>
             }
             @if (view.CanComment)
             {
@@ -766,7 +776,7 @@ else
         return status switch
         {
             SuggestionStatus.Accepted => "suggestion-status status-pill status-decided",
-            SuggestionStatus.Rejected => "suggestion-status status-pill status-escalated",
+            SuggestionStatus.Rejected or SuggestionStatus.Dropped => "suggestion-status status-pill status-escalated",
             _ => "suggestion-status status-pill status-waiting",
         };
     }
@@ -777,6 +787,7 @@ else
         {
             SuggestionStatus.Accepted => "SuggestionAccepted",
             SuggestionStatus.Rejected => "SuggestionRejected",
+            SuggestionStatus.Dropped => "SuggestionDropped",
             _ => "SuggestionWaiting",
         });
     }

@@ -1,3 +1,4 @@
+using Verdict.Core.Identity;
 using Verdict.Core.Messages;
 using Verdict.Core.Outputs;
 
@@ -352,6 +353,51 @@ public sealed class SuggestionTests
         Assert.Equal(SuggestionStatus.Rejected, request.Suggestions[0].Status);
         Assert.Equal("No.", request.Suggestions[0].Note);
         Refused(request, "The suggestion was already answered.", r => r.RecordAnswer("s1", true, null));
+    }
+
+    // Job 996 AC-10: a participant's copy marks its own pending suggestion Dropped once, with no note; a dropped
+    // suggestion is no longer pending and takes no answer, and the status survives the record and its JSON.
+    [Fact]
+    public void RecordDropped_OnceForAPendingSuggestion()
+    {
+        DecisionRequest request = Open();
+        request.Suggest(Requests.Bob, "s1", Edit(SuggestionChange.AddPro, "a", null, null, "simple"), null);
+        request.Suggest(Requests.Bob, "s2", Edit(SuggestionChange.AddPro, "a", null, null, "small"), null);
+        request.RecordAnswer("s2", false, "No.");
+
+        Refused(request, "The suggestion is not known.", r => r.RecordDropped("s9"));
+        Refused(request, "The suggestion was already answered.", r => r.RecordDropped("s2"));
+        request.RecordDropped("s1");
+
+        Assert.Equal(SuggestionStatus.Dropped, request.Suggestions[0].Status);
+        Assert.Null(request.Suggestions[0].Note);
+        Refused(request, "The suggestion was already answered.", r => r.RecordDropped("s1"));
+        Refused(request, "The suggestion was already answered.", r => r.RecordAnswer("s1", true, null));
+        Refused(request, "The suggestion was already answered.", r => r.RejectSuggestion(Requests.Asker, "s1", null));
+        Refused(request, "The suggestion was already answered.", r => r.AcceptSuggestion(Requests.Asker, "s1"));
+
+        byte[] bytes = Bytes(request);
+        string text = System.Text.Encoding.UTF8.GetString(bytes);
+        Assert.Contains("\"status\":\"Dropped\"", text, StringComparison.Ordinal);
+        DecisionRequest loaded = DecisionRequest.FromRecord(RequestRecords.FromBytes(bytes), clock);
+        Assert.Equal(SuggestionStatus.Dropped, loaded.Suggestions[0].Status);
+        Assert.Equal(bytes, Bytes(loaded));
+    }
+
+    // Job 996 AC-10: a record with a note on a dropped suggestion is refused.
+    [Fact]
+    public void FromBytes_DroppedWithANote_Refused()
+    {
+        DecisionRequest request = Open();
+        request.Suggest(Requests.Bob, "s1", Edit(SuggestionChange.AddPro, "a", null, null, "simple"), null);
+        request.RecordAnswer("s1", false, "No.");
+        string json = System.Text.Encoding.UTF8.GetString(Bytes(request))
+            .Replace("\"status\":\"Rejected\"", "\"status\":\"Dropped\"", StringComparison.Ordinal);
+        Assert.Contains("\"Dropped\"", json, StringComparison.Ordinal);
+
+        IdentityException error = Assert.Throws<IdentityException>(
+            () => RequestRecords.FromBytes(System.Text.Encoding.UTF8.GetBytes(json)));
+        Assert.Equal(RequestRecords.Error, error.Message);
     }
 
     // Job 826 Scope: after a round that ended without a decision the published record supersedes the last decided

@@ -467,6 +467,8 @@ public sealed class DeadlineReminderTests : IDisposable
         file["version"] = 1;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
+            // Job 996: droppedComments came with version 7.
+            Assert.True(entry!.AsObject().Remove("droppedComments"));
             // Job 826: suggestions and argumentsChangedAt came with version 6.
             Assert.True(entry!["record"]!.AsObject().Remove("suggestions"));
             Assert.True(entry["record"]!.AsObject().Remove("argumentsChangedAt"));
@@ -533,6 +535,8 @@ public sealed class DeadlineReminderTests : IDisposable
         file["version"] = 2;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
+            // Job 996: droppedComments came with version 7.
+            Assert.True(entry!.AsObject().Remove("droppedComments"));
             // Job 826: suggestions and argumentsChangedAt came with version 6.
             Assert.True(entry!["record"]!.AsObject().Remove("suggestions"));
             Assert.True(entry["record"]!.AsObject().Remove("argumentsChangedAt"));
@@ -586,6 +590,8 @@ public sealed class DeadlineReminderTests : IDisposable
         file["version"] = 3;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
+            // Job 996: droppedComments came with version 7.
+            Assert.True(entry!.AsObject().Remove("droppedComments"));
             // Job 826: suggestions and argumentsChangedAt came with version 6.
             Assert.True(entry!["record"]!.AsObject().Remove("suggestions"));
             Assert.True(entry["record"]!.AsObject().Remove("argumentsChangedAt"));
@@ -639,6 +645,8 @@ public sealed class DeadlineReminderTests : IDisposable
         file["version"] = 4;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
+            // Job 996: droppedComments came with version 7.
+            Assert.True(entry!.AsObject().Remove("droppedComments"));
             // Job 826: suggestions and argumentsChangedAt came with version 6.
             Assert.True(entry!["record"]!.AsObject().Remove("suggestions"));
             Assert.True(entry["record"]!.AsObject().Remove("argumentsChangedAt"));
@@ -680,20 +688,22 @@ public sealed class DeadlineReminderTests : IDisposable
     }
 
     // Job 826 AC-10: a version 5 requests.json (before suggestions) loads with no suggestions and no arguments change;
-    // the next save writes version 6 after keeping requests.v5.json as it was, and a later version 5 file never
-    // overwrites that copy.
+    // the next save writes the current version (job 996: 7) after keeping requests.v5.json as it was, and a later
+    // version 5 file never overwrites that copy.
     [Fact]
-    public async Task RequestsFile_Version5_LoadsWithoutSuggestionsThenSavesVersion6()
+    public async Task RequestsFile_Version5_LoadsWithoutSuggestionsThenSavesTheCurrentVersion()
     {
         string key = await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.Escalate));
         string folder = net.FolderOf("Alice");
         string path = Path.Combine(folder, RequestStore.FileName);
         StoredRequest original = StoredAt("Alice");
         JsonObject file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(6, (int)file["version"]!);
+        Assert.Equal(RequestStore.Version, (int)file["version"]!);
         file["version"] = 5;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
+            // Job 996: droppedComments came with version 7.
+            Assert.True(entry!.AsObject().Remove("droppedComments"));
             Assert.True(entry!["record"]!.AsObject().Remove("suggestions"));
             Assert.True(entry["record"]!.AsObject().Remove("argumentsChangedAt"));
             Assert.True(entry.AsObject().ContainsKey("reopened"));
@@ -712,7 +722,7 @@ public sealed class DeadlineReminderTests : IDisposable
         VerdictApp reopened = net.Open("Alice", 11);
         Assert.Null(reopened.Comment(key, "Still open."));
         JsonObject saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        Assert.Equal(6, (int)saved["version"]!);
+        Assert.Equal(RequestStore.Version, (int)saved["version"]!);
         JsonObject record = saved["requests"]![0]!["record"]!.AsObject();
         Assert.Equal("[]", record["suggestions"]!.ToJsonString());
         Assert.True(record.ContainsKey("argumentsChangedAt"));
@@ -726,7 +736,60 @@ public sealed class DeadlineReminderTests : IDisposable
         RequestStore store = new(folder);
         store.Save(store.Load());
         Assert.Equal(version5, File.ReadAllBytes(copy));
-        Assert.Equal(6, (int)JsonNode.Parse(File.ReadAllText(path))!["version"]!);
+        Assert.Equal(RequestStore.Version, (int)JsonNode.Parse(File.ReadAllText(path))!["version"]!);
+    }
+
+    // Job 996 AC-11: a version 6 requests.json (before dropped comments) loads with none; the next save writes
+    // version 7 with an empty droppedComments after keeping requests.v6.json as it was, and a later version 6 file
+    // never overwrites that copy. A version 6 entry with droppedComments is refused.
+    [Fact]
+    public async Task RequestsFile_Version6_LoadsWithoutDroppedCommentsThenSavesVersion7()
+    {
+        string key = await AskAsync(Draft([b], [], DecisionRule.SingleOwner, 72, DeadlineOutcome.Escalate));
+        string folder = net.FolderOf("Alice");
+        string path = Path.Combine(folder, RequestStore.FileName);
+        StoredRequest original = StoredAt("Alice");
+        JsonObject file = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        Assert.Equal(7, (int)file["version"]!);
+        file["version"] = 6;
+        string withDropped = file.ToJsonString();
+        foreach (JsonNode? entry in file["requests"]!.AsArray())
+        {
+            Assert.True(entry!.AsObject().Remove("droppedComments"));
+            Assert.True(entry["record"]!.AsObject().ContainsKey("suggestions"));
+        }
+
+        File.WriteAllText(path, withDropped);
+        IdentityException refused = Assert.Throws<IdentityException>(() => new RequestStore(folder).Load());
+        Assert.Equal("The request file is not valid.", refused.Message);
+
+        File.WriteAllText(path, file.ToJsonString());
+        byte[] version6 = File.ReadAllBytes(path);
+        string copy = Path.Combine(folder, RequestStore.CopyFileName(6));
+        Assert.Equal("requests.v6.json", Path.GetFileName(copy));
+
+        StoredRequest loaded = StoredAt("Alice");
+        Assert.Equal(RequestRecords.ToBytes(original.Record), RequestRecords.ToBytes(loaded.Record));
+        Assert.Empty(loaded.DroppedComments);
+        Assert.False(File.Exists(copy));
+
+        VerdictApp reopened = net.Open("Alice", 11);
+        Assert.Empty(reopened.Find(key)!.DroppedComments);
+        Assert.Null(reopened.Comment(key, "Still open."));
+        JsonObject saved = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        Assert.Equal(7, (int)saved["version"]!);
+        Assert.Equal("[]", saved["requests"]![0]!["droppedComments"]!.ToJsonString());
+        Assert.Equal(version6, File.ReadAllBytes(copy));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(copy));
+        }
+
+        File.WriteAllText(path, file.ToJsonString() + "\n");
+        RequestStore store = new(folder);
+        store.Save(store.Load());
+        Assert.Equal(version6, File.ReadAllBytes(copy));
+        Assert.Equal(7, (int)JsonNode.Parse(File.ReadAllText(path))!["version"]!);
     }
 
     // Job 724 AC-5: version 5 keeps "reopened" in every entry and round-trips it, set and null, through a new store.

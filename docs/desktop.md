@@ -25,7 +25,7 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `settings.json` | `SettingsStore` | `{"version":4,"name","relayUrl","updates":{"enabled","channel","intervalHours"},"appearance":{"theme"},"language"}`; `language` is `system`, `en` or `de` (any other value refuses the file as not valid); no file: no name, no relay, update defaults, theme `verdict`, language `system`; version 3 (without `language`) loads with language `system`, version 2 (also without `appearance`) with theme `verdict`, version 1 (also without `updates`) with the update defaults as well, and the next save first keeps the older file as `settings.v3.json`, `settings.v2.json` or `settings.v1.json`, byte for byte, owner-only, never overwriting an existing copy ([update.md](update.md), [themes.md](themes.md), [Language](#language)) |
 | `themes/` | `ThemeStore` | custom themes, one `<slug>.json` each, in Context's format ([themes.md](themes.md)) |
 | `update.log` | `UpdateLog` | one line per update check, the newest 100 ([update.md](update.md)) |
-| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant `reminded` (when the reminder was sent or taken, else null) and `reopened` (asker only: when the asker reopened the request into its current round, else null; job 724; also set when an accepted suggestion starts a new round, job 826); version 6 (version 5, without the record's `suggestions` and `argumentsChangedAt`, loads with no suggestions; version 4, also without `reopened`, loads with no reopen time as well; version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 6, after it first keeps the older file as it is in `requests.v5.json`, `requests.v4.json`, `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy; when that copy cannot be written the save stops with `RequestCopyException` before `requests.json` is touched, and the copy is tried again on the next save; a `requests.json` that cannot be read for the copy keeps its own error); at most 64 MiB, and a received change is saved only while the file stays within the inbound byte budget (`Save(requests, maxBytes)` refuses a larger file with `RequestFileFullException` before writing anything) |
+| `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant `reminded` (when the reminder was sent or taken, else null) and `reopened` (asker only: when the asker reopened the request into its current round, else null; job 724; also set when an accepted suggestion starts a new round, job 826) and `droppedComments` (job 996: `[{"commentId","at"}]`, a participant's own comments the asker dropped over the cap, with the time the notice came; empty on the asker); version 7 (version 6, without `droppedComments`, loads with none; version 5, without the record's `suggestions` and `argumentsChangedAt`, loads with no suggestions; version 4, also without `reopened`, loads with no reopen time as well; version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 7, after it first keeps the older file as it is in `requests.v6.json`, `requests.v5.json`, `requests.v4.json`, `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy; when that copy cannot be written the save stops with `RequestCopyException` before `requests.json` is touched, and the copy is tried again on the next save; a `requests.json` that cannot be read for the copy keeps its own error); at most 64 MiB, and a received change is saved only while the file stays within the inbound byte budget (`Save(requests, maxBytes)` refuses a larger file with `RequestFileFullException` before writing anything) |
 | `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
 
@@ -147,7 +147,8 @@ Actions return null or a fixed text (never peer text):
   refusal. The Propose page calls it on every render to disable Send.
 - `Comment(key, text)` and `GiveVerdict(key, option, reason)`: the model checks them on a copy first. The asker
   applies them at once and sends an update; any other participant sends a `comment` or signed `verdict` message to
-  the asker (and keeps its own verdict choice to show). The asker is the authority: participants see comments and
+  the asker (and keeps its own verdict choice to show; since job 996 it also keeps its own sent comment ids in
+  `CommentIds`, so a `cap-refusal` can name one). The asker is the authority: participants see comments and
   the decision once the asker's update arrives. A verdict is final: once the asker has it (its own record, or the
   asker's latest update lists the decider in `answered`) `GiveVerdict` refuses ("Your verdict is already given.").
   Until then the control shows "Your verdict is sent; the proposer has not taken it yet." and, while the rule allows a
@@ -156,6 +157,10 @@ Actions return null or a fixed text (never peer text):
   stuck; a copy the asker already took is dropped there as an identical repeat (job 729): deleted from the relay,
   nothing changed or answered, and not counted as refused, so a good-faith resend does not look like a forged one.
   It counts in Repeated verdicts instead (job 866, see "Every other blob is dropped" below).
+
+- Comment cap (job 996): a participant that already holds `MaxComments` (200) comments of its own on the request, in
+  every round of the asker's latest update, gets "You already have 200 comments on this request." from `Comment`;
+  nothing is stored or sent. The asker's own comments are never capped.
 
 - `Reopen(key, deadline)` (job 709): only the asker ("Only the proposer can reopen a request."; an unknown key: "The
   request is not known."); the model's refusals as text ("Only a decided request can be reopened.", "The deadline
@@ -176,6 +181,9 @@ Actions return null or a fixed text (never peer text):
   `Cons` (for `AddOption`) are one argument per line; a blank reason is none.
 - A copy holds only this instance's own suggestions, and they are kept across updates (an update never carries
   suggestions); the asker's copy holds every suggestion it took.
+- Suggestion cap (job 996): a participant with `MaxPendingSuggestions` (20) own suggestions still `Pending` on the
+  request gets "You already have 20 pending suggestions on this request." from `Suggest`; nothing is stored or sent.
+  An answered (accepted, rejected or dropped) suggestion frees its slot.
 - `CheckSuggestion(key, id)` on the asker: the model's `CheckSuggestion`, null when Accept would succeed.
 - `AcceptSuggestion(key, id)`: a due deadline is applied first, as for comments. The change is saved and sent as an
   update (with the options, [messages.md](messages.md)) to every participant, and a `suggestion-answer` goes to the
@@ -188,7 +196,8 @@ Actions return null or a fixed text (never peer text):
 - `RequestView` adds `Suggestions` (`SuggestionView`: author name and verified flag, time, change, option title,
   old and new text, the new option's arguments, reason, status, note and, on the asker for a pending one, the
   `CheckSuggestion` refusal), `CanSuggest` (a decider or consulted person on an open request), `CanAnswerSuggestions`
-  (the asker on an open request) and `ArgumentsChangedAt`.
+  (the asker on an open request) and `ArgumentsChangedAt`; job 996 adds `DroppedComments` (the times of the own
+  comments the asker dropped).
 
 ## Deadlines and reminders
 
@@ -257,7 +266,7 @@ state lock), and the first read that succeeds, there or in `Receive`, clears it,
 - `request`: it names this instance as decider or consulted, and its (asker, id) is new;
 - `update`: it comes from the asker of a known request and its revision is above the stored one;
 - `comment`: it is for a request this instance asked, from a participant, with a comment id not taken from that
-  author before;
+  author before, and (job 996) from a sender with fewer than 200 comments on the request (see the caps below);
 - `verdict`: it is for a request this instance asked, for its current round ("The verdict is for another round."),
   from a decider who has no verdict on it yet: a verdict is final, because its payload has no id or counter and a
   replayed older verdict must not replace a newer one. When the decider already has one (job 729), an identical
@@ -274,10 +283,16 @@ state lock), and the first read that succeeds, there or in `Receive`, clears it,
 - `suggestion` (job 826): it is for a request this instance asked ("The suggestion is for a request this instance did
   not propose."), its id is new ("The suggestion was already taken.", so a replay is dropped), the request is open
   and the sender a decider or consulted person, with an option and argument that exist (the model's texts), and the
-  file has room in the inbound byte budget. It is stored as pending; nothing is sent until the asker answers;
+  file has room in the inbound byte budget, and (job 996) the sender has fewer than 20 pending suggestions on it. It
+  is stored as pending; nothing is sent until the asker answers;
 - `suggestion-answer` (job 826): it comes from the asker of a known request ("The suggestion answer is for an
   unknown request."), for a suggestion of this instance's copy ("The suggestion is not known.") that is still pending
   ("The suggestion was already answered."), within the asker's share. It records the status and note on the copy;
+- `cap-refusal` (job 996): it comes from the asker of a known request, never from this instance itself ("The cap
+  refusal is for an unknown request."), and names a pending own suggestion or an own comment id of the copy ("The
+  cap refusal names an unknown item."). The suggestion becomes `Dropped` (no note); the comment id moves from
+  `CommentIds` to `droppedComments` with the clock's time. It is saved within the asker's share and the inbound byte
+  budget, so a replay is refused as an unknown item. A taken notice raises `Changed`;
 - any other kind is refused.
 
 Every other blob is dropped: it changes nothing, is never answered, is deleted from the relay (accepted, so 100
@@ -318,6 +333,21 @@ verified envelope, never a payload field:
   and reopening is checked again. Requests this instance proposed never count, and `comment` and `verdict` (which
   change only those) are not checked against the share. The open caps are checked first; the share is checked
   before the byte budget, so when both would be exceeded the text is the share's.
+
+Per participant and request (job 996; `VerdictApp.MaxPendingSuggestions` and `VerdictApp.MaxComments`, fixed, not
+options), counted for the verified envelope's sender after the "already taken" replay check:
+
+- a `suggestion` from a sender who already has 20 suggestions with status `Pending` on the request is dropped with
+  "The participant already has 20 pending suggestions on this request."; accepted, rejected and dropped ones do not
+  count;
+- a `comment` from a sender who already has 200 comments on the request (all rounds) is dropped with "The
+  participant already has 200 comments on this request."; the asker's own comments are never capped.
+
+Such a drop leaves `requests.json` byte-for-byte unchanged and enqueues one sealed `cap-refusal` to the sender
+(`{"requestId","item","itemId"}`, [messages.md](messages.md)), at most once per (sender, request, item, id) since
+start (kept in memory); when the outbox cannot be saved the blob stays on the relay. A participant checks the caps
+against its own copy only, so comments sent before the asker's update arrives can still be dropped there; the
+notice tells it so. The inbound byte budget and the asker's share are unchanged.
 
 These drops behave like every other: deleted from the relay, counted, the last reason shown in Settings. An update
 that reopens a request is not checked against the open caps (only against the byte budget).
@@ -403,7 +433,10 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   `p.suggest-error` (`role="alert"`) and the form stays. Opening a form moves focus to its first field (the text
   field, or the reason for a drop; `ElementReference.FocusAsync`, job 968). The page has no `<select>`. "Your suggestions" lists this
   instance's own suggestions: a line describing the change, the status pill "Waiting", "Accepted" or "Rejected" and
-  the asker's note. While `ArgumentsChangedAt` is set a participant sees "The proposer changed the arguments on
+  the asker's note; a dropped one (job 996) shows "Dropped" and below it "The proposer dropped this suggestion: you
+  already had 20 pending suggestions on this request." (`p.cap-dropped-suggestion`, `role="status"`). Each entry of
+  `DroppedComments` shows in the comments section as "The proposer dropped your comment of <date>: you already had
+  200 comments on this request." (`p.cap-dropped`, `role="status"`). While `ArgumentsChangedAt` is set a participant sees "The proposer changed the arguments on
   <date>." (`p.arguments-changed`, `role="status"`) above the options. On the asker a "Suggestions" section lists
   each suggestion (`article.suggestion`): the author with the verified mark, the time, the change line, the new
   option's arguments and "Reason: …"; a pending one has an optional note, "Accept" and "Reject". Accept is disabled

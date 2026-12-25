@@ -55,8 +55,8 @@ sent to peers.
 
 A decider or consulted person can suggest a change of an open request's options and arguments; the asker accepts
 or rejects it. `Suggestion` holds the id (16 random bytes, base64url, from the author), the author, the time, a
-`SuggestionEdit`, an optional reason, the `SuggestionStatus` (`Pending`, `Accepted`, `Rejected`) and the asker's
-optional note (only on a reject). `SuggestionEdit` is one of nine `SuggestionChange`s:
+`SuggestionEdit`, an optional reason, the `SuggestionStatus` (`Pending`, `Accepted`, `Rejected`, and since job 996
+`Dropped`) and the asker's optional note (only on a reject). `SuggestionEdit` is one of nine `SuggestionChange`s:
 
 | Change | `OptionId` | `Index` | `Old` | `Text` | `Pros`, `Cons` |
 |--------|-----------|---------|-------|--------|----------------|
@@ -89,8 +89,12 @@ Any other combination throws `ArgumentException`.
   and `Verdicts` and sets `ArgumentsChangedAt` to the clock's now; every new round (and `Reopen`) clears it.
 - `RecordAnswer(id, accepted, note)` keeps the asker's answer on a participant's copy: only for a known, pending
   suggestion ("The suggestion is not known.", "The suggestion was already answered.").
+- `RecordDropped(id)` (job 996) marks a participant's own suggestion `Dropped`, with no note, when the asker dropped it
+  over the cap: only for a known, pending suggestion (the same two texts). A dropped suggestion counts as answered:
+  `AcceptSuggestion`, `RejectSuggestion`, `RecordAnswer` and `RecordDropped` refuse it ("The suggestion was already
+  answered.").
 - `FromRecord` refuses suggestions with a duplicate id, an author who is not a decider or consulted person, a note
-  on a pending or accepted one, or any suggestion on a draft.
+  on a pending, accepted or dropped one, or any suggestion on a draft.
 - `DecisionRecord.From` of a round 2 or later supersedes the request's last past round; with no past round (a
   new round after an accepted option change) it takes the request's own `Supersedes`.
 
