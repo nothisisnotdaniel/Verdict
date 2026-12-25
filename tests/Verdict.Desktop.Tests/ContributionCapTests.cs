@@ -30,6 +30,7 @@ public sealed class ContributionCapTests : IDisposable
     {
         Assert.Equal(20, VerdictApp.MaxPendingSuggestions);
         Assert.Equal(200, VerdictApp.MaxComments);
+        Assert.Equal(20, VerdictApp.MaxCapNotices);
         Assert.Equal("You already have 20 pending suggestions on this request.", VerdictApp.SuggestionCapSender);
         Assert.Equal("You already have 200 comments on this request.", VerdictApp.CommentCapSender);
         Assert.Equal(
@@ -84,6 +85,63 @@ public sealed class ContributionCapTests : IDisposable
         // Bob holds no suggestion s21, so the notice for the posted one names an unknown item there.
         await trio.B.PollOnceAsync(CancellationToken.None);
         Assert.Equal((1, VerdictApp.CapRefusalItemUnknown), (trio.B.RefusedCount, trio.B.LastRefusal));
+    }
+
+    // AC-8: notices are limited per (sender, request, item). Bob at both caps posts MaxCapNotices + 30 over-cap
+    // suggestions and as many over-cap comments, each with a fresh id: every one is dropped, counted and leaves the
+    // relay, and Alice sends exactly MaxCapNotices notices for each item type, no more.
+    [Fact]
+    public async Task Notices_LimitedPerSenderRequestAndItem()
+    {
+        string key = await AskBothAsync();
+        string requestId = trio.A.Find(key)!.Id;
+        for (int index = 0; index < VerdictApp.MaxPendingSuggestions; index++)
+        {
+            Assert.Null(trio.B.Suggest(key, AddPro(index)));
+        }
+
+        await Network.PollAsync(trio.B, trio.A);
+        Assert.Equal(VerdictApp.MaxPendingSuggestions, PendingFrom(trio.A, key, "Bob"));
+        await PostCommentsAsync(requestId, 0, VerdictApp.MaxComments);
+        Assert.Equal(VerdictApp.MaxComments, CommentsFrom(trio.A, key, "Bob"));
+
+        // Alice's updates go out and Bob takes them, so his mailbox holds only the notices below.
+        await trio.A.PollOnceAsync(CancellationToken.None);
+        await DrainAsync(trio.B);
+        Assert.Empty(await trio.Net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
+        Assert.Equal(0, trio.A.RefusedCount + trio.B.RefusedCount);
+
+        byte[] before = RequestsBytes("Alice");
+        int outbox = Outbox("Alice").Count;
+        const int Over = VerdictApp.MaxCapNotices + 30;
+        const int Batch = 40;
+        for (int start = 0; start < Over; start += Batch)
+        {
+            for (int index = start; index < Math.Min(start + Batch, Over); index++)
+            {
+                string id = index.ToString(CultureInfo.InvariantCulture);
+                await PostAsync("Bob", "Alice", Seal("Bob", "Alice", SuggestionMessages.Kind,
+                    SuggestionMessages.Payload(requestId, "over-s" + id, AddProEdit("over"), null)));
+                await PostAsync("Bob", "Alice", Seal("Bob", "Alice", CommentMessages.Kind,
+                    CommentMessages.Payload(requestId, "over-c" + id, "over")));
+            }
+
+            await trio.A.PollOnceAsync(CancellationToken.None);
+        }
+
+        Assert.Empty(await trio.Net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
+        Assert.Equal(2 * Over, trio.A.RefusedCount);
+        Assert.Equal(before, RequestsBytes("Alice"));
+        IReadOnlyList<OutboxItem> items = Outbox("Alice");
+        Assert.Equal(outbox + 2 * VerdictApp.MaxCapNotices, items.Count);
+        Assert.All(items.Skip(outbox), item => Assert.Equal(Keys("Bob").SigningKey, item.RecipientKey));
+
+        await trio.A.PollOnceAsync(CancellationToken.None);
+        IReadOnlyList<CapRefusalPayload> notices = await NoticesInMailboxAsync("Bob");
+        Assert.Equal(VerdictApp.MaxCapNotices, notices.Count(notice => notice.Item == CapRefusalMessages.Suggestion));
+        Assert.Equal(VerdictApp.MaxCapNotices, notices.Count(notice => notice.Item == CapRefusalMessages.Comment));
+        Assert.Equal(2 * VerdictApp.MaxCapNotices, notices.Select(notice => notice.ItemId).Distinct().Count());
+        Assert.All(notices, notice => Assert.Equal(requestId, notice.RequestId));
     }
 
     // AC-4, AC-5: a rejected or accepted suggestion frees its slot: Bob, at the cap, can suggest once Alice answers
@@ -427,6 +485,21 @@ public sealed class ContributionCapTests : IDisposable
             .Select(message => Instances.Envelope.Open(keys, book, message.Blob))
             .Last(message => message.Kind == CapRefusalMessages.Kind);
         return opened.Payload;
+    }
+
+    /// <summary>Every <c>cap-refusal</c> payload in <paramref name="to"/>'s mailbox, opened with its keys. Deletes
+    /// nothing.</summary>
+    private async Task<IReadOnlyList<CapRefusalPayload>> NoticesInMailboxAsync(string to)
+    {
+        InstanceKeys keys = Keys(to);
+        PeerBook book = new(keys.Identity(to));
+        book.Add(Keys("Alice").Identity("Alice"));
+        IReadOnlyList<RelayMessage> messages = await trio.Net.ClientFor(keys).FetchAsync(CancellationToken.None);
+        return messages
+            .Select(message => Instances.Envelope.Open(keys, book, message.Blob))
+            .Where(message => message.Kind == CapRefusalMessages.Kind)
+            .Select(message => CapRefusalMessages.Read(message.Payload))
+            .ToList();
     }
 
     /// <summary>The pending suggestions of <paramref name="author"/> the request under <paramref name="key"/> holds

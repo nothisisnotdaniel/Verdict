@@ -345,7 +345,10 @@ options), counted for the verified envelope's sender after the "already taken" r
 
 Such a drop leaves `requests.json` byte-for-byte unchanged and enqueues one sealed `cap-refusal` to the sender
 (`{"requestId","item","itemId"}`, [messages.md](messages.md)), at most once per (sender, request, item, id) since
-start (kept in memory); when the outbox cannot be saved the blob stays on the relay. A participant checks the caps
+start and at most `VerdictApp.MaxCapNotices` (20) per (sender, request, item) since start (kept in memory, at
+most 20 ids per (sender, request, item)); once 20 notices have gone out for one, every further over-cap blob for it
+is dropped and counted the same way with no notice, so a participant posting fresh ids cannot fill the asker's
+`outbox.json`. When the outbox cannot be saved the blob stays on the relay. A participant checks the caps
 against its own copy only, so comments sent before the asker's update arrives can still be dropped there; the
 notice tells it so. The inbound byte budget and the asker's share are unchanged.
 

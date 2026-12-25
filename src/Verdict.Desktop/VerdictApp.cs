@@ -147,6 +147,11 @@ internal sealed partial class VerdictApp : IDisposable
     /// comments are never capped.</summary>
     public const int MaxComments = 200;
 
+    /// <summary>The most <c>cap-refusal</c> notices the proposer sends per (sender, request, item) since start (job
+    /// 996): a further over-cap blob for it is dropped and counted with no notice, so a participant posting fresh ids
+    /// cannot fill the proposer's outbox.</summary>
+    public const int MaxCapNotices = 20;
+
     public const string SuggestionCapSender = "You already have 20 pending suggestions on this request.";
     public const string CommentCapSender = "You already have 200 comments on this request.";
     public const string SuggestionCapReceived =
@@ -173,9 +178,10 @@ internal sealed partial class VerdictApp : IDisposable
 
     private readonly Lock gate = new();
 
-    // The cap-refusal notices sent since start, one per (sender, request, item, id), so a replayed over-cap blob is
-    // never answered twice. Read and written under gate.
-    private readonly HashSet<string> capNotices = new(StringComparer.Ordinal);
+    // The cap-refusal notices sent since start: per (sender, request, item) the ids noticed, at most MaxCapNotices,
+    // so a replayed over-cap blob is never answered twice and fresh ids past the limit get none. Read and written
+    // under gate.
+    private readonly Dictionary<string, HashSet<string>> capNotices = new(StringComparer.Ordinal);
 
     // Held over one whole TakeIntake (scan, save, deletes), so two calls never scan the same file. Always taken
     // before gate, never while gate is held; Changed is raised after both are released.
@@ -1941,12 +1947,18 @@ internal sealed partial class VerdictApp : IDisposable
     }
 
     /// <summary>The proposer's answer to an over-cap blob (job 996): one sealed <c>cap-refusal</c> to the verified
-    /// sender, at most once per (sender, request, item, id) since start; the request file is not touched. Throws
-    /// <see cref="StoreException"/> when the outbox cannot be saved, so the blob stays on the relay.</summary>
+    /// sender, at most once per (sender, request, item, id) and at most <see cref="MaxCapNotices"/> per (sender,
+    /// request, item) since start; past that the blob is dropped with no notice. The request file is not touched.
+    /// Throws <see cref="StoreException"/> when the outbox cannot be saved, so the blob stays on the relay.</summary>
     private void NoticeCap(ParticipantId sender, string requestId, string item, string itemId)
     {
-        string notice = string.Join('\n', sender.Value, requestId, item, itemId);
-        if (capNotices.Contains(notice))
+        string notice = string.Join('\n', sender.Value, requestId, item);
+        if (!capNotices.TryGetValue(notice, out HashSet<string>? noticed))
+        {
+            noticed = new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        if (noticed.Contains(itemId) || noticed.Count >= MaxCapNotices)
         {
             return;
         }
@@ -1967,7 +1979,8 @@ internal sealed partial class VerdictApp : IDisposable
             throw new StoreException();
         }
 
-        capNotices.Add(notice);
+        noticed.Add(itemId);
+        capNotices[notice] = noticed;
     }
 
     /// <summary>The proposer's <c>cap-refusal</c> for one of this instance's items of a known request (job 996),
