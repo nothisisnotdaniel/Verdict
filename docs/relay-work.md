@@ -24,6 +24,8 @@ the files. Run the test below before giving colleagues the URL.
   request body limit and `reverse_proxy 127.0.0.1:5480`. No path on `reverse_proxy` and no rewrite: clients sign the
   request path, so the relay must see it unchanged.
 - `.env.example`: one `RELAY_HOST=` line with an example name; copy it to `.env` (ignored by git).
+- `certs/` and `data/` are ignored by git, so the TLS private key and `relay.db` are never committed from this
+  checkout (`.gitignore`, checked by `WorkIgnoreTests`).
 
 ## Why Caddy shares the relay's network namespace
 
