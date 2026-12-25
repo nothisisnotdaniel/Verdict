@@ -398,12 +398,16 @@ Windows has no FIFOs in folders. There the ADR open (job 752) is one `CreateFile
 `FILE_FLAG_OPEN_REPARSE_POINT`, so a symbolic link or junction opens as itself instead of being followed (and with
 `SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS`, as `File.OpenHandle` passes, so a named pipe at the path cannot
 impersonate the caller), and the check runs on that handle (`GetFileInformationByHandle`, `GetFileType`): it refuses
-any reparse point, folder or non-disk file on the opened handle, and nothing is decided by the path, so an entry
+any reparse point, folder or non-disk file on the opened handle, and no link is decided by the path, so an entry
 swapped for a link around the open is never followed. Any reparse point is refused, also a cloud placeholder that
 shows the attribute. Every failure is an `IOException` with a fixed text ("open failed", "stat failed", "not a regular
-file"), also a file the user may not read. The path is passed as a full path in the `\\?\` form (`\\?\UNC\` for a
-share), so long paths open. The webhook secret file (`OpenRead` without `noFollow`) still opens with `File.OpenHandle`
-and follows a link. Tests: `GitAdrSpecialFileTests`, `RegularFileTests`; each publish there runs within a 10 s bound,
+file"), also a file the user may not read. A device path is refused by its form before `CreateFileW` is called, with
+the same "open failed" (job 892): any full path that starts with `\\.\` (also `//./`, which `Path.GetFullPath` turns
+into it), and any `\\?\` path that is neither `\\?\<letter>:\…` nor `\\?\UNC\…` (such as `\\?\GLOBALROOT\…`), so
+no device is opened at all; the handle check stays as the second line of defence.
+The path is passed as a full path in the `\\?\` form (`\\?\UNC\` for a share), so long paths open. The webhook
+secret file (`OpenRead` without `noFollow`) still opens with `File.OpenHandle` and follows a link.
+Tests: `GitAdrSpecialFileTests`, `RegularFileTests`; each publish there runs within a 10 s bound,
 so one that blocks fails the test by name instead of hanging the run. The relative-path test of `RegularFileTests`
 runs on every OS in a Guid-named folder inside the current folder (`CurrentFolderScratch`, which removes it itself),
 because the system temp path may be on another drive and `TempFolders.Delete` refuses any path outside it.
