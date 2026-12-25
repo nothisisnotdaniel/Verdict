@@ -106,7 +106,8 @@ internal sealed partial class VerdictApp
     /// refusal: <see cref="InviteNeedsName"/> and <see cref="InviteNeedsRelay"/> (nothing is uploaded),
     /// <see cref="InviteRelayFull"/>, <see cref="InviteNotOffered"/> or <see cref="RelayUnreachable"/>. The request
     /// runs outside the state lock. A code that is not stored as open has its reply key cleared before this
-    /// returns or throws.</summary>
+    /// returns or throws. When the upload ends after <see cref="Dispose"/>, this returns null with nothing
+    /// changed and no <see cref="Changed"/> event, and the code's reply key is cleared.</summary>
     public async Task<string?> CreateInviteAsync()
     {
         RelayClient client;
@@ -148,6 +149,13 @@ internal sealed partial class VerdictApp
 
             lock (gate)
             {
+                // Dispose ran during the upload: the code is never opened, so the finally clears its reply key,
+                // and nothing changes.
+                if (disposed)
+                {
+                    return null;
+                }
+
                 DropExpiredInvites();
                 if (openInvites.Count >= MaxOpenInvites)
                 {
@@ -328,14 +336,14 @@ internal sealed partial class VerdictApp
     }
 
     /// <summary>True when <paramref name="peer"/>'s name reads (<see cref="NameKey"/>) as the own name or as the
-    /// name of a peer of <paramref name="current"/> with another signing key. Also true, the safe way, when one
-    /// of these names has no key (<see cref="NameKey"/> gave null), so such a reply is never marked Verified by
-    /// itself.</summary>
+    /// name of a peer of <paramref name="current"/> with another signing key: any key of the sender's name equals
+    /// any key of the other name. Also true, the safe way, when one of these names has no key (<see cref="NameKey"/>
+    /// gave null), so such a reply is never marked Verified by itself.</summary>
     private bool ReadsAsAnother(PeerBook current, PublicIdentity peer)
     {
-        string? key = NameKey(peer.Name);
-        string? own = NameKey(settings.Name);
-        if (key is null || own is null || string.Equals(own, key, StringComparison.Ordinal))
+        string[]? keys = NameKey(peer.Name);
+        string[]? own = NameKey(settings.Name);
+        if (keys is null || own is null || SharesAKey(own, keys))
         {
             return true;
         }
@@ -347,8 +355,8 @@ internal sealed partial class VerdictApp
                 continue;
             }
 
-            string? otherKey = NameKey(other.Name);
-            if (otherKey is null || string.Equals(otherKey, key, StringComparison.Ordinal))
+            string[]? otherKeys = NameKey(other.Name);
+            if (otherKeys is null || SharesAKey(otherKeys, keys))
             {
                 return true;
             }
@@ -357,28 +365,74 @@ internal sealed partial class VerdictApp
         return false;
     }
 
-    /// <summary>The key two names are compared by for the decision to mark an invite reply's sender Verified, and
-    /// for nothing else: <see cref="SafeText.OneLine"/>, then without every invisible code point
+    private static bool SharesAKey(string[] left, string[] right)
+    {
+        foreach (string key in left)
+        {
+            if (Array.Exists(right, other => string.Equals(other, key, StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The keys two names are compared by for the decision to mark an invite reply's sender Verified, and
+    /// for nothing else; two names read alike when any key of one equals any key of the other. The first key
+    /// (reading A): <see cref="SafeText.OneLine"/>, then without every invisible code point
     /// (<see cref="IsInvisible"/>: Cf, the variation selectors, the Mongolian free variation selectors, U+2800,
-    /// the reserved default-ignorables and the others listed there), every Unicode noncharacter (U+FFFE, U+FFFF
-    /// and the others, which <see cref="string.Normalize()"/> may refuse) as U+FFFD, normalised to NFKC (through
-    /// <see cref="nameNormalizer"/> when a test set one; so a composed and a decomposed letter, and a letter and
-    /// its compatibility forms, are one), every Unicode white space a space, runs of spaces one space, and
-    /// trimmed.
-    /// Two names that differ only in these ways get the same key; every other difference, letters of other
-    /// scripts that look alike (homoglyphs) among them, gives another key and stays with the fingerprint compare.
-    /// Null when the name still cannot be normalised (the normaliser threw <see cref="ArgumentException"/>): the
-    /// caller then takes the safe side. The name is a peer's text, so this never throws.</summary>
-    private string? NameKey(string name)
+    /// the Hangul fillers, the reserved default-ignorables and the others listed there), every Unicode
+    /// noncharacter (U+FFFE, U+FFFF and the others, which <see cref="string.Normalize()"/> may refuse) as U+FFFD,
+    /// normalised to NFKC (through <see cref="nameNormalizer"/> when a test set one; so a composed and a
+    /// decomposed letter, and a letter and its compatibility forms, are one), every Unicode white space a space,
+    /// runs of spaces one space, and trimmed. A second key (reading B) only when the name holds a blank filler that
+    /// can stand for a space (<see cref="IsBlankFiller"/>: U+2800, U+3164, U+FFA0): the same, but each of these
+    /// becomes a space before NFKC instead of being dropped (U+115F and U+1160 stay dropped), so "Bob", U+2800,
+    /// "Doe" reads as "BobDoe" and as "Bob Doe".
+    /// Two names that differ only in these ways share a key; every other difference, letters of other scripts
+    /// that look alike (homoglyphs) among them, gives other keys and stays with the fingerprint compare.
+    /// Null when the name cannot be normalised in one of its readings (the normaliser threw
+    /// <see cref="ArgumentException"/>): the caller then takes the safe side. The name is a peer's text, so this
+    /// never throws.</summary>
+    private string[]? NameKey(string name)
+    {
+        string line = SafeText.OneLine(name);
+        string? dropped = NameReading(line, false);
+        if (dropped is null)
+        {
+            return null;
+        }
+
+        bool filler = line.EnumerateRunes().Any(IsBlankFiller);
+
+        if (!filler)
+        {
+            return [dropped];
+        }
+
+        string? spaced = NameReading(line, true);
+        return spaced is null ? null : [dropped, spaced];
+    }
+
+    /// <summary>One reading of <see cref="NameKey"/> for <paramref name="line"/> (already
+    /// <see cref="SafeText.OneLine"/>): with <paramref name="fillerAsSpace"/> each blank filler
+    /// (<see cref="IsBlankFiller"/>) becomes a space, else it is dropped as every other invisible code point.
+    /// Null when the normaliser threw <see cref="ArgumentException"/>.</summary>
+    private string? NameReading(string line, bool fillerAsSpace)
     {
         // Invisible code points go first, so a letter and its combining mark with one of them in between still
         // compose; EnumerateRunes reads a lone surrogate as U+FFFD, so Normalize never sees one.
         StringBuilder visible = new();
-        foreach (Rune rune in SafeText.OneLine(name).EnumerateRunes())
+        foreach (Rune rune in line.EnumerateRunes())
         {
             if (IsNoncharacter(rune))
             {
                 visible.Append('\uFFFD');
+            }
+            else if (fillerAsSpace && IsBlankFiller(rune))
+            {
+                visible.Append(' ');
             }
             else if (!IsInvisible(rune))
             {
@@ -422,6 +476,15 @@ internal sealed partial class VerdictApp
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>True for the blank fillers a page shows as a gap as wide as a letter, so they can stand for a
+    /// space: the Braille pattern blank (U+2800) and the Hangul fillers U+3164 and U+FFA0. Not U+115F and U+1160,
+    /// which stay dropped only.</summary>
+    private static bool IsBlankFiller(Rune rune)
+    {
+        int value = rune.Value;
+        return value == 0x2800 || value == 0x3164 || value == 0xFFA0;
     }
 
     /// <summary>True for the 66 Unicode noncharacters: U+FDD0 to U+FDEF and the last two code points of every
