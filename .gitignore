@@ -483,3 +483,7 @@ $RECYCLE.BIN/
 
 # Verdict: the relay publish profile lives in deploy/relay/ and is committed.
 !deploy/relay/SingleFile.pubxml
+
+# Verdict: the work relay's TLS key (certs/) and relay.db (data/) live in the checkout and are never committed.
+deploy/relay/work/certs/
+deploy/relay/work/data/
