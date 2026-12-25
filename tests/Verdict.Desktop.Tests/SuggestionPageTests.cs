@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -48,7 +47,8 @@ public sealed class SuggestionPageTests : IDisposable
         Assert.Equal(2, cut.FindAll(".option-slot").Count);
         Assert.Empty(cut.FindAll("select"));
         Assert.Empty(cut.FindAll("section.own-suggestions"));
-        Click(cut, () => (slot < 0 ? cut.Find(".suggest-new-option") : cut.FindAll(".option-slot")[slot]).QuerySelectorAll(control)[nth]);
+        StaleClick.Click(cut, () => (slot < 0 ? cut.Find(".suggest-new-option") : cut.FindAll(".option-slot")[slot])
+            .QuerySelectorAll(control)[nth]);
         cut.WaitForAssertion(() => Assert.Equal("group", cut.Find(".suggest-form").GetAttribute("role")), Wait.Limit);
         if (change is SuggestionChange.RenameOption)
         {
@@ -59,7 +59,7 @@ public sealed class SuggestionPageTests : IDisposable
 
         if (text is not null)
         {
-            Change(cut, () => cut.Find(".suggest-form input.suggest-text"), text);
+            StaleClick.Change(cut, () => cut.Find(".suggest-form input.suggest-text"), text);
         }
         else
         {
@@ -68,12 +68,12 @@ public sealed class SuggestionPageTests : IDisposable
 
         if (change is SuggestionChange.AddOption)
         {
-            Change(cut, () => cut.Find(".suggest-form textarea.suggest-pros"), "known\nfree");
+            StaleClick.Change(cut, () => cut.Find(".suggest-form textarea.suggest-pros"), "known\nfree");
         }
 
-        Change(cut, () => cut.Find(".suggest-form input.suggest-reason"), "because");
+        StaleClick.Change(cut, () => cut.Find(".suggest-form input.suggest-reason"), "because");
         Assert.Empty(cut.FindAll("select"));
-        Click(cut, () => cut.Find("button.send-suggestion"));
+        StaleClick.Click(cut, () => cut.Find("button.send-suggestion"));
 
         cut.WaitForAssertion(
             () =>
@@ -133,8 +133,8 @@ public sealed class SuggestionPageTests : IDisposable
     {
         string key = await trio.AskAsync();
         IRenderedComponent<RequestPage> cut = Render(trio.C, key);
-        Click(cut, () => cut.Find(".option-slot button.suggest-add-pro"));
-        Click(cut, () => cut.Find("button.send-suggestion"));
+        StaleClick.Click(cut, () => cut.Find(".option-slot button.suggest-add-pro"));
+        StaleClick.Click(cut, () => cut.Find("button.send-suggestion"));
 
         cut.WaitForAssertion(
             () =>
@@ -147,7 +147,7 @@ public sealed class SuggestionPageTests : IDisposable
             Wait.Limit);
         Assert.Empty(trio.C.Find(key)!.Suggestions);
 
-        Click(cut, () => cut.Find("button.cancel-suggestion"));
+        StaleClick.Click(cut, () => cut.Find("button.cancel-suggestion"));
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".suggest-form")), Wait.Limit);
     }
 
@@ -186,14 +186,14 @@ public sealed class SuggestionPageTests : IDisposable
         Assert.Equal("status", refusal.GetAttribute("role"));
         Assert.Equal("A request needs at least two options.", refusal.QuerySelector("span")!.TextContent);
 
-        Click(cut, () => Article(cut, "Carol").QuerySelector("button.accept-suggestion"));
+        StaleClick.Click(cut, () => Article(cut, "Carol").QuerySelector("button.accept-suggestion"));
         cut.WaitForAssertion(
             () => Assert.Equal("Accepted", Article(cut, "Carol").QuerySelector(".suggestion-status")!.TextContent),
             Wait.Limit);
         Assert.Equal(["small", "no server", "fast"], trio.A.Find(key)!.Options[0].Pros);
 
-        Change(cut, () => Article(cut, "Bob").QuerySelector("input.suggestion-note"), "We need both.");
-        Click(cut, () => Article(cut, "Bob").QuerySelector("button.reject-suggestion"));
+        StaleClick.Change(cut, () => Article(cut, "Bob").QuerySelector("input.suggestion-note"), "We need both.");
+        StaleClick.Click(cut, () => Article(cut, "Bob").QuerySelector("button.reject-suggestion"));
         cut.WaitForAssertion(
             () => Assert.Equal("Rejected", Article(cut, "Bob").QuerySelector(".suggestion-status")!.TextContent),
             Wait.Limit);
@@ -226,7 +226,7 @@ public sealed class SuggestionPageTests : IDisposable
         string blocker = Path.Combine(trio.Net.FolderOf("Alice"), RequestStore.FileName + ".new");
         Directory.CreateDirectory(blocker);
 
-        Click(cut, () => cut.Find("button.accept-suggestion"));
+        StaleClick.Click(cut, () => cut.Find("button.accept-suggestion"));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("p.suggestion-error")), Wait.Limit);
         cut.WaitForAssertion(
@@ -318,11 +318,11 @@ public sealed class SuggestionPageTests : IDisposable
             atB.FindAll(".option-slot")[0].QuerySelectorAll(".suggest-actions button").Select(b => b.TextContent));
         Assert.Equal("Ändern", atB.Find("li.suggest-argument button").TextContent);
         Assert.Equal("Option vorschlagen", atB.Find("button.suggest-add-option").TextContent);
-        Click(atB, () => atB.Find(".option-slot button.suggest-rename"));
+        StaleClick.Click(atB, () => atB.Find(".option-slot button.suggest-rename"));
         atB.WaitForAssertion(
             () => Assert.Equal("Vorschlag senden", atB.Find("button.send-suggestion").TextContent), Wait.Limit);
-        Change(atB, () => atB.Find(".suggest-form input.suggest-text"), "SQLite 3");
-        Click(atB, () => atB.Find("button.send-suggestion"));
+        StaleClick.Change(atB, () => atB.Find(".suggest-form input.suggest-text"), "SQLite 3");
+        StaleClick.Click(atB, () => atB.Find("button.send-suggestion"));
         atB.WaitForAssertion(() => Assert.Single(atB.FindAll("li.own-suggestion")), Wait.Limit);
         Assert.Equal("Ihre Vorschläge", atB.Find("section.own-suggestions h2").TextContent);
         Assert.Equal("Wartet", atB.Find("li.own-suggestion .suggestion-status").TextContent);
@@ -334,7 +334,7 @@ public sealed class SuggestionPageTests : IDisposable
         Assert.Equal("Vorschläge", atA.Find("section.suggestions h2").TextContent);
         Assert.Equal("Annehmen", atA.Find("button.accept-suggestion").TextContent);
         Assert.Equal("Ablehnen", atA.Find("button.reject-suggestion").TextContent);
-        Click(atA, () => atA.Find("button.reject-suggestion"));
+        StaleClick.Click(atA, () => atA.Find("button.reject-suggestion"));
         atA.WaitForAssertion(
             () => Assert.Equal("Abgelehnt", atA.Find("article.suggestion .suggestion-status").TextContent), Wait.Limit);
 
@@ -361,7 +361,7 @@ public sealed class SuggestionPageTests : IDisposable
         cut.WaitForAssertion(() => Assert.NotNull(cut.Find("article.request-detail")), Wait.Limit);
         int before = FocusCalls(context).Count;
 
-        Click(cut, () => (slot < 0 ? cut.Find(".suggest-new-option") : cut.FindAll(".option-slot")[slot])
+        StaleClick.Click(cut, () => (slot < 0 ? cut.Find(".suggest-new-option") : cut.FindAll(".option-slot")[slot])
             .QuerySelectorAll(control)[nth]);
 
         cut.WaitForAssertion(() => Assert.Equal(before + 1, FocusCalls(context).Count), Wait.Limit);
@@ -402,11 +402,11 @@ public sealed class SuggestionPageTests : IDisposable
             Assert.Equal("Add the pro “fast” to “SQLite”", carolLine);
         }
 
-        Click(cut, () => Article(cut, "Carol").QuerySelector("button.accept-suggestion"));
+        StaleClick.Click(cut, () => Article(cut, "Carol").QuerySelector("button.accept-suggestion"));
         cut.WaitForAssertion(
             () => Assert.Equal(accepted + carolLine, cut.Find("div.suggestion-live").TextContent), Wait.Limit);
 
-        Click(cut, () => Article(cut, "Bob").QuerySelector("button.reject-suggestion"));
+        StaleClick.Click(cut, () => Article(cut, "Bob").QuerySelector("button.reject-suggestion"));
         cut.WaitForAssertion(
             () => Assert.Equal(rejected + bobLine, cut.Find("div.suggestion-live").TextContent), Wait.Limit);
         Assert.Empty(cut.FindAll("p.suggestion-error"));
@@ -425,13 +425,13 @@ public sealed class SuggestionPageTests : IDisposable
         string blocker = Path.Combine(trio.Net.FolderOf("Alice"), RequestStore.FileName + ".new");
         Directory.CreateDirectory(blocker);
 
-        Click(cut, () => cut.Find("button.accept-suggestion"));
+        StaleClick.Click(cut, () => cut.Find("button.accept-suggestion"));
         cut.WaitForAssertion(
             () => Assert.Equal(VerdictApp.SaveFailed, cut.Find("p.suggestion-error").TextContent), Wait.Limit);
         Assert.Equal("alert", cut.Find("p.suggestion-error").GetAttribute("role"));
         Assert.Equal("", cut.Find("div.suggestion-live").TextContent);
 
-        Click(cut, () => cut.Find("button.reject-suggestion"));
+        StaleClick.Click(cut, () => cut.Find("button.reject-suggestion"));
         cut.WaitForAssertion(
             () => Assert.Equal(VerdictApp.SaveFailed, cut.Find("p.suggestion-error").TextContent), Wait.Limit);
         Assert.Equal("", cut.Find("div.suggestion-live").TextContent);
@@ -449,7 +449,7 @@ public sealed class SuggestionPageTests : IDisposable
         IRenderedComponent<RequestPage> cut = Render(trio.A, key);
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("article.suggestion")), Wait.Limit);
 
-        Click(cut, () => cut.Find("button.accept-suggestion"));
+        StaleClick.Click(cut, () => cut.Find("button.accept-suggestion"));
 
         cut.WaitForAssertion(
             () => Assert.StartsWith(
@@ -477,52 +477,5 @@ public sealed class SuggestionPageTests : IDisposable
     {
         return cut.FindAll("article.suggestion")
             .Single(article => article.QuerySelector(".suggestion-author")!.TextContent == author);
-    }
-
-    // Finds the element and acts on it in one step on the renderer's dispatcher, so no render replaces it in
-    // between; a stale handler (directly or wrapped) retries until the limit, any other exception is thrown.
-    private static void Act(IRenderedComponent<IComponent> cut, Func<IElement?> find, Action<IElement> act)
-    {
-        Stopwatch watch = Stopwatch.StartNew();
-        while (true)
-        {
-            try
-            {
-                cut.WaitForAssertion(() => Assert.NotNull(find()), Wait.Limit);
-                cut.InvokeAsync(() => act(find()!)).GetAwaiter().GetResult();
-                return;
-            }
-            catch (Exception exception) when (IsStaleHandler(exception) && watch.Elapsed < Wait.Limit)
-            {
-            }
-        }
-    }
-
-    private static void Click(IRenderedComponent<IComponent> cut, Func<IElement?> find)
-    {
-        Act(cut, find, element => element.Click());
-    }
-
-    private static void Change(IRenderedComponent<IComponent> cut, Func<IElement?> find, string value)
-    {
-        Act(cut, find, element => element.Change(value));
-    }
-
-    private static bool IsStaleHandler(Exception? exception)
-    {
-        for (Exception? current = exception; current != null; current = current.InnerException)
-        {
-            if (current is Bunit.Rendering.UnknownEventHandlerIdException)
-            {
-                return true;
-            }
-
-            if (current is AggregateException aggregate && aggregate.InnerExceptions.Any(IsStaleHandler))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }
