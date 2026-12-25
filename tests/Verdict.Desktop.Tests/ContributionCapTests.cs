@@ -93,7 +93,7 @@ public sealed class ContributionCapTests : IDisposable
     [Fact]
     public async Task Notices_LimitedPerSenderRequestAndItem()
     {
-        string key = await AskBothAsync();
+        string key = await AskBobAsync();
         string requestId = trio.A.Find(key)!.Id;
         for (int index = 0; index < VerdictApp.MaxPendingSuggestions; index++)
         {
@@ -180,13 +180,7 @@ public sealed class ContributionCapTests : IDisposable
     [Fact]
     public async Task Comments_AtTheCap_TakenThenDropped()
     {
-        ProposeDraft draft = trio.Draft();
-        draft.Rule = DecisionRule.SingleOwner;
-        draft.Consulted.Clear();
-        (string? sent, string? error) = trio.A.Send(draft);
-        Assert.Null(error);
-        string key = sent!;
-        await Network.PollAsync(trio.A, trio.B);
+        string key = await AskBobAsync();
         string requestId = trio.A.Find(key)!.Id;
 
         await PostCommentsAsync(requestId, 0, 100);
@@ -327,7 +321,7 @@ public sealed class ContributionCapTests : IDisposable
     [InlineData(true)]
     public async Task Page_ShowsTheSenderRefusals(bool inGerman)
     {
-        string key = await trio.AskAsync();
+        string key = await AskBobAsync();
         string requestId = trio.A.Find(key)!.Id;
         for (int index = 0; index < VerdictApp.MaxPendingSuggestions; index++)
         {
@@ -381,6 +375,19 @@ public sealed class ContributionCapTests : IDisposable
         return key!;
     }
 
+    /// <summary>A asks B alone to decide (single owner, no one consulted); the request reaches B. Each comment
+    /// Alice takes then sends one update, not two, which keeps the 200-comment tests cheap (PR #113).</summary>
+    private async Task<string> AskBobAsync()
+    {
+        ProposeDraft draft = trio.Draft();
+        draft.Rule = DecisionRule.SingleOwner;
+        draft.Consulted.Clear();
+        (string? key, string? error) = trio.A.Send(draft);
+        Assert.Null(error);
+        await Network.PollAsync(trio.A, trio.B);
+        return key!;
+    }
+
     private static SuggestionDraft AddPro(int index)
     {
         return new SuggestionDraft
@@ -400,7 +407,8 @@ public sealed class ContributionCapTests : IDisposable
     /// Alice and has her take them, in batches below the relay's 100 per fetch; each is taken.</summary>
     private async Task PostCommentsAsync(string requestId, int from, int to)
     {
-        const int Batch = 50;
+        // Below the relay's 100 listed per fetch; fewer, larger batches mean fewer of Alice's polls (PR #113).
+        const int Batch = 99;
         for (int start = from; start < to; start += Batch)
         {
             for (int index = start; index < Math.Min(start + Batch, to); index++)
