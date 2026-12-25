@@ -419,9 +419,13 @@ public sealed class ReleaseWorkflowTests
             Assert.Matches(pinned, line);
         }
 
+        // ci.yml has each pin once per job (job 888), the same in each.
         string ci = RepoFiles.ReadText(".github", "workflows", "ci.yml");
-        Assert.Equal(Shas(ci, "actions/checkout").Single(), Shas(text, "actions/checkout").Distinct().Single());
-        Assert.Equal(Shas(ci, "actions/setup-dotnet").Single(), Shas(text, "actions/setup-dotnet").Distinct().Single());
+        Assert.Equal(
+            Shas(ci, "actions/checkout").Distinct().Single(), Shas(text, "actions/checkout").Distinct().Single());
+        Assert.Equal(
+            Shas(ci, "actions/setup-dotnet").Distinct().Single(),
+            Shas(text, "actions/setup-dotnet").Distinct().Single());
 
         foreach (string step in Jobs(text).Values.SelectMany(Steps))
         {
