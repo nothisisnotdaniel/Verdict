@@ -309,10 +309,13 @@ joined by `, `. An entry is `<name> (<short id>)` when the name lookup (`Render`
 `Func<ParticipantId, string?>`) gives a name that is non-blank after the single-line cleaning below and trimming, else
 the short id alone; without a lookup every entry is the short id. The short id is the cleaned id in full when it has 9
 or fewer Unicode scalar values, else its first 4 and last 4 joined by `..` (a surrogate pair is never split), so a
-43-character key reads `q3Xa..9fGk`. In each entry every `\` is written as `\\` and every `"` as `\"`; with control
+43-character key reads `q3Xa..9fGk`. When two or more different ids in the ADR (deciders and consulted taken
+together, each id counted once, so the same id in both lists is no collision) have the same short id, each of those
+colliding participants is written with its full id (cleaned the same way) in place of the short id: `<name> (<full
+id>)` when named, else the full id alone; every other participant keeps its short id. In each entry every `\` is written as `\\` and every `"` as `\"`; with control
 characters removed by the cleaning, the list is valid YAML and valid JSON, and a crafted name or id (`"`, `\`, `,`, `[`,
 `{`, `:`, `#`, line breaks) stays one string. `AdrDocument.Person` and `AdrDocument.ShortId` build one entry (unquoted)
-and the short id. `ParticipantNames.From(peerBook, ownName)` is the lookup: the own id gives `ownName` (null when blank),
+and the short id; `AdrDocument.Person(id, name, fullId: true)` builds an entry with the full id. `ParticipantNames.From(peerBook, ownName)` is the lookup: the own id gives `ownName` (null when blank),
 a peer's id that peer's name, any other id null. `GitAdrChannel` takes the lookup as its last optional constructor
 argument and `OutputChannels.Create(config, time, names)` hands it to each ADR channel; it is asked at publish time,
 so a retry after a peer renames itself writes the new name. Committed ADRs are never rewritten: an older ADR keeps its
