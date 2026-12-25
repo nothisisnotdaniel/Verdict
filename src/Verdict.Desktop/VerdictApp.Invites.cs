@@ -396,15 +396,7 @@ internal sealed partial class VerdictApp
             return null;
         }
 
-        bool filler = false;
-        foreach (Rune rune in line.EnumerateRunes())
-        {
-            if (IsBlankFiller(rune))
-            {
-                filler = true;
-                break;
-            }
-        }
+        bool filler = line.EnumerateRunes().Any(IsBlankFiller);
 
         if (!filler)
         {
