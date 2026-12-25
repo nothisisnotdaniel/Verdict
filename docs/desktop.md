@@ -397,14 +397,18 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   cards, "Suggest an option" opens a form with the title and the pros and cons, one per line. Every control opens one
   inline form (`div.suggest-form`, `role="group"`): the text field its change needs (Rename and Change start with the
   old text; a drop has none), an optional reason, "Send suggestion" and "Cancel"; a refusal shows in
-  `p.suggest-error` (`role="alert"`) and the form stays. The page has no `<select>`. "Your suggestions" lists this
+  `p.suggest-error` (`role="alert"`) and the form stays. Opening a form moves focus to its first field (the text
+  field, or the reason for a drop; `ElementReference.FocusAsync`, job 968). The page has no `<select>`. "Your suggestions" lists this
   instance's own suggestions: a line describing the change, the status pill "Waiting", "Accepted" or "Rejected" and
   the asker's note. While `ArgumentsChangedAt` is set a participant sees "The proposer changed the arguments on
   <date>." (`p.arguments-changed`, `role="status"`) above the options. On the asker a "Suggestions" section lists
   each suggestion (`article.suggestion`): the author with the verified mark, the time, the change line, the new
   option's arguments and "Reason: …"; a pending one has an optional note, "Accept" and "Reject". Accept is disabled
   while `CheckSuggestion` refuses, with that text below (`p.suggestion-refusal`, `role="status"`); a refused answer
-  shows in `p.suggestion-error` (`role="alert"`); an answered one shows its status pill and note. Every peer text
+  shows in `p.suggestion-error` (`role="alert"`) and announces nothing; an answered one shows its status pill and
+  note. A successful Accept or Reject is announced in a visually hidden region that is always in the DOM
+  (`div.suggestion-live`, `aria-live="polite"`, job 968): "Suggestion accepted: <change line>" or "Suggestion
+  rejected: <change line>" (German "Vorschlag angenommen: …", "Vorschlag abgelehnt: …"). Every peer text
   (titles, arguments, reasons, notes, names) goes through `SafeText.Clean` or `OneLine` ("Peer text").
 - **Drafts**: drafts pushed from Context, newest first: the question, "From Context: <note>", Open (the Propose page
   filled from the draft, showing "From Context: <note> (?d <key>)"; Send opens that draft) and Discard. Inbox and
@@ -469,10 +473,15 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   group ("Compare fingerprints", `tabindex="-1"`): Verify moves focus into it and Cancel puts focus back on that peer's
   Verify button; Confirm moves none (job 736). A Verified peer has "Remove verification", which calls
   `RemovePeerVerificationAsync`; while another program holds the identity lock the clicked button is disabled and
-  `aria-busy="true"` until the change ends (job 814), and a click on another peer's button meanwhile does nothing; a
+  `aria-busy="true"` until the change ends (job 814), and every other peer's Verify, Remove verification and They
+  match button is disabled meanwhile (job 968), so a click on it cannot be lost; a
   refusal shows in `p.verify-error` (`role="alert"`), for a lock held past the wait "The data folder is in use by
   another program.". The user compares the two fingerprints with the peer out of band (in person or on a call); the flag
-  is advisory and changes no inbound rule.
+  is advisory and changes no inbound rule. Busy texts (job 968): one visually hidden region that is always in the DOM
+  (`div.peers-busy`, `role="status"`, `aria-live="polite"`) holds "Creating invite code…" while Create invite code
+  runs, "Adding peer…" while Add runs and "Saving verification…" while a peer's Verified flag changes (German
+  "Einladungscode wird erstellt…", "Kontakt wird hinzugefügt…", "Bestätigung wird gespeichert…"; texts of actions
+  that run at once are joined with a space), and is empty otherwise.
 - **Verified mark**: `VerifiedMark` puts `<span class="verified verified-icon" role="img" title="Verified peer"
   aria-label="Verified peer">` with the tick icon after a Verified peer's name on the Peers list, the Inbox asker, the Request page asker ("Proposed by …"), the
   participant chips (Request page) and rows (Sent), the "Decided by" names and comment authors; outside the

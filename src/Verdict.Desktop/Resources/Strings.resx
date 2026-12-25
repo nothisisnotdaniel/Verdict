@@ -711,6 +711,15 @@
   <data name="CreateInviteCode" xml:space="preserve">
     <value>Create invite code</value>
   </data>
+  <data name="BusyCreatingInvite" xml:space="preserve">
+    <value>Creating invite code…</value>
+  </data>
+  <data name="BusyAddingPeer" xml:space="preserve">
+    <value>Adding peer…</value>
+  </data>
+  <data name="BusySavingVerification" xml:space="preserve">
+    <value>Saving verification…</value>
+  </data>
   <data name="InviteCode" xml:space="preserve">
     <value>Invite code</value>
   </data>
@@ -926,6 +935,12 @@
   </data>
   <data name="RejectSuggestionLabel" xml:space="preserve">
     <value>Reject the suggestion of {0}</value>
+  </data>
+  <data name="SuggestionAcceptedAnnounce" xml:space="preserve">
+    <value>Suggestion accepted: {0}</value>
+  </data>
+  <data name="SuggestionRejectedAnnounce" xml:space="preserve">
+    <value>Suggestion rejected: {0}</value>
   </data>
   <data name="ArgumentsChanged" xml:space="preserve">
     <value>The proposer changed the arguments on {0}.</value>

@@ -254,6 +254,8 @@ else
                 </div>
             </section>
         }
+        @* Always in the DOM, so a screen reader announces a successful Accept or Reject, naming the suggestion. *@
+        <div class="suggestion-live visually-hidden" aria-live="polite">@answered</div>
         @if (Selectable)
         {
             @* A live region that stays in the DOM, so a screen reader announces the chosen card; the eye reads the
@@ -466,7 +468,7 @@ else
             @if (form.Change == SuggestionChange.AddOption)
             {
                 <input class="suggest-text input" placeholder="@Texts.Get("Title")" aria-label="@Texts.Get("Title")"
-                       @bind="form.Text" />
+                       @ref="textField" @bind="form.Text" />
                 <textarea class="suggest-pros textarea" rows="2" placeholder="@Texts.Get("ProsPlaceholder")"
                           aria-label="@Texts.Get("ProsPlaceholder")" @bind="form.Pros"></textarea>
                 <textarea class="suggest-cons textarea" rows="2" placeholder="@Texts.Get("ConsPlaceholder")"
@@ -475,10 +477,10 @@ else
             else if (TextKey(form.Change) is { } textKey)
             {
                 <input class="suggest-text input" placeholder="@Texts.Get(textKey)" aria-label="@Texts.Get(textKey)"
-                       @bind="form.Text" />
+                       @ref="textField" @bind="form.Text" />
             }
             <input class="suggest-reason input" placeholder="@Texts.Get("ReasonOptional")"
-                   aria-label="@Texts.Get("ReasonOptional")" @bind="form.Reason" />
+                   aria-label="@Texts.Get("ReasonOptional")" @ref="reasonField" @bind="form.Reason" />
             <div class="suggest-form-buttons">
                 <button class="send-suggestion btn btn-sm btn-primary" @onclick="SendSuggestion">@Texts.Get("SendSuggestion")</button>
                 <button class="cancel-suggestion btn btn-sm btn-ghost" @onclick="CloseForm">@Texts.Get("Cancel")</button>
@@ -513,6 +515,12 @@ else
     private readonly Dictionary<string, string> notes = new(StringComparer.Ordinal);
     private string? answerFor;
     private string? answerMessage;
+    // The announcement of the last successful Accept or Reject ("Suggestion accepted: <change line>"), or null.
+    private string? answered;
+    // The form's first field gets focus after the render that opened it: the text field, or the reason for a drop.
+    private bool focusForm;
+    private ElementReference textField;
+    private ElementReference reasonField;
 
     [Parameter]
     public string Key { get; set; } = "";
@@ -624,6 +632,27 @@ else
             Text = keepsText ? old ?? "" : "",
         };
         suggestMessage = null;
+        focusForm = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusForm || draft is null)
+        {
+            return;
+        }
+
+        focusForm = false;
+        bool hasText = draft.Change == SuggestionChange.AddOption || TextKey(draft.Change) is not null;
+        try
+        {
+            await (hasText ? textField : reasonField).FocusAsync();
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException
+            or TaskCanceledException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Focus is a help only; the window may be closing.
+        }
     }
 
     private void CloseForm()
@@ -650,21 +679,34 @@ else
 
     private void Accept(string id)
     {
+        // The change line is taken before the answer, as the suggestion read when it was clicked.
+        string? line = AnswerLine(id);
         answerFor = id;
         answerMessage = App.AcceptSuggestion(Key, id);
+        answered = answerMessage is null && line is not null ? Texts.Format("SuggestionAcceptedAnnounce", line) : null;
         Refresh();
     }
 
     private void Reject(string id)
     {
+        string? line = AnswerLine(id);
         answerFor = id;
         answerMessage = App.RejectSuggestion(Key, id, notes.GetValueOrDefault(id));
+        answered = answerMessage is null && line is not null ? Texts.Format("SuggestionRejectedAnnounce", line) : null;
         if (answerMessage is null)
         {
             notes.Remove(id);
         }
 
         Refresh();
+    }
+
+    // The change line of the suggestion with this id (its peer text cleaned by ChangeLine), or null when it is gone.
+    private string? AnswerLine(string id)
+    {
+        return view?.Suggestions.FirstOrDefault(suggestion => suggestion.Id == id) is { } shown
+            ? ChangeLine(shown)
+            : null;
     }
 
     // The resource key of the text field a change asks for, or null when it has none (a drop).

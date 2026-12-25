@@ -711,6 +711,15 @@
   <data name="CreateInviteCode" xml:space="preserve">
     <value>Einladungscode erstellen</value>
   </data>
+  <data name="BusyCreatingInvite" xml:space="preserve">
+    <value>Einladungscode wird erstellt…</value>
+  </data>
+  <data name="BusyAddingPeer" xml:space="preserve">
+    <value>Kontakt wird hinzugefügt…</value>
+  </data>
+  <data name="BusySavingVerification" xml:space="preserve">
+    <value>Bestätigung wird gespeichert…</value>
+  </data>
   <data name="InviteCode" xml:space="preserve">
     <value>Einladungscode</value>
   </data>
@@ -926,6 +935,12 @@
   </data>
   <data name="RejectSuggestionLabel" xml:space="preserve">
     <value>Den Vorschlag von {0} ablehnen</value>
+  </data>
+  <data name="SuggestionAcceptedAnnounce" xml:space="preserve">
+    <value>Vorschlag angenommen: {0}</value>
+  </data>
+  <data name="SuggestionRejectedAnnounce" xml:space="preserve">
+    <value>Vorschlag abgelehnt: {0}</value>
   </data>
   <data name="ArgumentsChanged" xml:space="preserve">
     <value>Die vorschlagende Person hat die Argumente am {0} geändert.</value>
