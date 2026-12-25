@@ -180,16 +180,20 @@ What the code gives and does not give:
   U+FFFF and the last two code points of each further plane) as U+FFFD, because the runtime refuses to
   normalise U+FFFE; then normalised to NFKC, so a composed and a decomposed letter ("ë" as one code point or as
   "e" with a combining mark) and a letter and its compatibility forms (a fullwidth "Ｂ") are one; then every
-  Unicode white space as one space, runs collapsed, trimmed. NFKC and not NFC because the key only decides
-  whether a sender is marked Verified without a compare, so folding more is the safe side; the key is never
-  stored or shown. A name that still cannot be normalised has no key, and the reply is then not marked
-  Verified: taking a reply never throws on a name (a test seam, `VerdictAppOptions.NameNormalizer`, which the
-  app never sets, makes the normaliser throw to check this). This check catches only names that differ in
+  Unicode white space as one space, runs collapsed, trimmed. A name that holds a blank filler that can stand for
+  a space (U+2800, U+3164 or U+FFA0) gets a second key: the same steps, but each of these three becomes a space
+  before NFKC instead of being dropped (U+115F and U+1160 stay dropped in both), so "Bob", U+2800, "Doe" reads
+  both as "BobDoe" and as "Bob Doe", and "Bo", U+2800, "b Doe" both as "Bob Doe" and as "Bo b Doe". Two names
+  read alike when any key of one equals any key of the other; a name without these three has its one key, as
+  before. NFKC and not NFC because the key only decides whether a sender is marked Verified without a compare,
+  so folding more is the safe side; the key is never stored or shown. A name that still cannot be normalised (in
+  one of its readings) has no key, and the reply is then not marked Verified: taking a reply never throws on a
+  name (a test seam, `VerdictAppOptions.NameNormalizer`, which the app never sets, makes the normaliser throw to
+  check this). This check catches only names that differ in
   these ways; any other difference gives another key, even where the pages show the two names alike. One known
-  gap is letters of another script that look the same (homoglyphs, a Cyrillic "о" for a Latin "o"); another is
-  a blank-looking code point in place of a space (U+2800 is dropped, so "Bob", U+2800, "Doe" reads as
-  "BobDoe", not as "Bob Doe"). A sender with such a name is still marked Verified, so these stay with the
-  fingerprint compare, as for a pasted card. With the exact name
+  gap is letters of another script that look the same (homoglyphs, a Cyrillic "о" for a Latin "o"), and any
+  other blank-looking code point than the three fillers above in place of a space. A sender with such a name
+  is still marked Verified, so these stay with the fingerprint compare, as for a pasted card. With the exact name
   of a known peer, `PeerBook.Add` also clears that peer's Verified flag, as a pasted card of that name does:
   whoever holds a code can so make the inviter compare one fingerprint again, and nothing more.
   The Peers page says so in a fixed line under the note

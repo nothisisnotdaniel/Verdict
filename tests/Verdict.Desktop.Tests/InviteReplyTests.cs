@@ -391,6 +391,21 @@ public sealed class InviteReplyTests : IDisposable
     [InlineData("Bo\U000E01F0b Doe", "Bob Doe", false)]
     [InlineData("Bo\U000E0FFFb Doe", "Bob Doe", false)]
     [InlineData("Alice\u2800 Doe", "Alice Doe", true)]
+    // Job 985: U+2800, U+3164 and U+FFA0 read both ways, dropped and as a space: in place of a space and inside a
+    // word, against another peer's name and the own name. U+115F stays dropped only.
+    [InlineData("Bob\u2800Doe", "Bob Doe", false)]
+    [InlineData("Bob\u3164Doe", "Bob Doe", false)]
+    [InlineData("Bob\uFFA0Doe", "Bob Doe", false)]
+    [InlineData("Bob\u2800Doe", "Bob Doe", true)]
+    [InlineData("Bob\u3164Doe", "Bob Doe", true)]
+    [InlineData("Bob\uFFA0Doe", "Bob Doe", true)]
+    [InlineData("Bo\u3164b Doe", "Bob Doe", false)]
+    [InlineData("Bo\uFFA0b Doe", "Bob Doe", false)]
+    [InlineData("Bo\u2800b Doe", "Bob Doe", true)]
+    [InlineData("Bo\u3164b Doe", "Bob Doe", true)]
+    [InlineData("Bo\uFFA0b Doe", "Bob Doe", true)]
+    [InlineData("Bo\u115Fb Doe", "Bob Doe", false)]
+    [InlineData("Bo\u1160b Doe", "Bob Doe", false)]
     public async Task Reply_FromAKnownPeerWhoseNameReadsAsAnother_StaysUnverified(string name, string taken, bool own)
     {
         VerdictApp alice = net.Open("Alice", 1);
@@ -447,6 +462,64 @@ public sealed class InviteReplyTests : IDisposable
         Assert.False(alice.Peers[1].Verified);
         Assert.Equal("Bob", alice.InviteAcceptedBy);
         Assert.Equal(VerdictApp.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
+        Assert.Null(alice.Invite);
+        Assert.Equal(0, alice.RefusedCount);
+    }
+
+    // Job 985 AC-5: a name with U+2800 has two readings, "Bob Doe" (as a space) and "BobDoe" (dropped); when the
+    // normaliser throws for either of them, the name has no key and the sender is added Unverified, no throw.
+    [Theory]
+    [InlineData("Bob Doe")]
+    [InlineData("BobDoe")]
+    public async Task Reply_WhenOneReadingOfAFillerNameHasNoKey_StaysUnverified(string throwsFor)
+    {
+        VerdictApp alice = net.Open("Alice", 1, nameNormalizer: input => ThrowFor(input, throwsFor));
+        VerdictApp bob = net.Open("Mallory", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(bob.SaveSettings("Bob\u2800Doe", net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        Waits.Until(() => alice.Peers.Count == 2, "Peers has two entries");
+        Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
+        Assert.False(alice.Peers[1].Verified);
+        Assert.Equal("Bob\u2800Doe", alice.InviteAcceptedBy);
+        Assert.Equal(VerdictApp.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
+        Assert.Null(alice.Invite);
+        Assert.Equal(0, alice.RefusedCount);
+    }
+
+    // Job 985 AC-3 and AC-6: U+115F and U+1160 are only dropped, so "Bob", U+1160, "Doe" reads as "BobDoe" and not
+    // as the known "Bob Doe"; and a filler name that reads as no other name in either reading ("BobDave", "Bob
+    // Dave") is marked Verified as usual.
+    [Theory]
+    [InlineData("Bob\u1160Doe")]
+    [InlineData("Bob\u115FDoe")]
+    [InlineData("Bob\u2800Dave")]
+    public async Task Reply_UnderANameThatReadsAsNoOther_IsMarkedVerified(string name)
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        VerdictApp bob = net.Open("Mallory", 2);
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(carol.SaveSettings("Bob Doe", net.RelayUrl.AbsoluteUri));
+        Assert.Null(bob.SaveSettings(name, net.RelayUrl.AbsoluteUri));
+        Assert.Null(alice.AddPeer(carol.OwnCard!));
+        Assert.Null(alice.MarkVerified(carol.OwnId));
+        Assert.Null(await alice.CreateInviteAsync());
+
+        Assert.Null(await bob.AcceptInviteAsync(alice.Invite!.Code));
+        await Network.PollAsync(bob, alice);
+
+        Waits.Until(() => alice.Peers.Count == 2, "Peers has two entries");
+        Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
+        Assert.True(alice.Peers[0].Verified);
+        Assert.Equal(name, alice.Peers[1].Name);
+        Assert.True(alice.Peers[1].Verified);
+        Assert.Equal(name, alice.InviteAcceptedBy);
+        Assert.Null(alice.InviteAcceptedWarning);
         Assert.Null(alice.Invite);
         Assert.Equal(0, alice.RefusedCount);
     }
@@ -620,6 +693,15 @@ public sealed class InviteReplyTests : IDisposable
     [InlineData("Bo\uFFFEb Doe", "Bo\uFFFDb Doe")]
     [InlineData("Al\uFDD0ice Doe", "Al\uFFFEice Doe")]
     [InlineData("Alice\U000E0020 Do\uFE00e", "Alice Doe")]
+    // Job 985: a blank filler in place of a space reads as a space too; inside a word it still reads as dropped.
+    [InlineData("Bob\u2800Doe", "Bob Doe")]
+    [InlineData("Bob\u3164Doe", "Bob Doe")]
+    [InlineData("Bob\uFFA0Doe", "Bob Doe")]
+    [InlineData("Alice\u2800Doe", "Alice Doe")]
+    [InlineData("Alice\uFFA0Doe", "Alice Doe")]
+    [InlineData("Bo\uFFA0b Doe", "Bob Doe")]
+    [InlineData("Al\u3164ice Doe", "Alice Doe")]
+    [InlineData("Bo\u115Fb Doe", "Bob Doe")]
     public async Task Reply_UnderANameThatReadsAsAKnownOrTheOwnName_IsAddedUnverified(string name, string taken)
     {
         Assert.NotEqual(taken, name);
