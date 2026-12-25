@@ -309,10 +309,13 @@ joined by `, `. An entry is `<name> (<short id>)` when the name lookup (`Render`
 `Func<ParticipantId, string?>`) gives a name that is non-blank after the single-line cleaning below and trimming, else
 the short id alone; without a lookup every entry is the short id. The short id is the cleaned id in full when it has 9
 or fewer Unicode scalar values, else its first 4 and last 4 joined by `..` (a surrogate pair is never split), so a
-43-character key reads `q3Xa..9fGk`. In each entry every `\` is written as `\\` and every `"` as `\"`; with control
+43-character key reads `q3Xa..9fGk`. When two or more different ids in the ADR (deciders and consulted taken
+together, each id counted once, so the same id in both lists is no collision) have the same short id, each of those
+colliding participants is written with its full id (cleaned the same way) in place of the short id: `<name> (<full
+id>)` when named, else the full id alone; every other participant keeps its short id. In each entry every `\` is written as `\\` and every `"` as `\"`; with control
 characters removed by the cleaning, the list is valid YAML and valid JSON, and a crafted name or id (`"`, `\`, `,`, `[`,
 `{`, `:`, `#`, line breaks) stays one string. `AdrDocument.Person` and `AdrDocument.ShortId` build one entry (unquoted)
-and the short id. `ParticipantNames.From(peerBook, ownName)` is the lookup: the own id gives `ownName` (null when blank),
+and the short id; `AdrDocument.Person(id, name, fullId: true)` builds an entry with the full id. `ParticipantNames.From(peerBook, ownName)` is the lookup: the own id gives `ownName` (null when blank),
 a peer's id that peer's name, any other id null. `GitAdrChannel` takes the lookup as its last optional constructor
 argument and `OutputChannels.Create(config, time, names)` hands it to each ADR channel; it is asked at publish time,
 so a retry after a peer renames itself writes the new name. Committed ADRs are never rewritten: an older ADR keeps its
@@ -395,12 +398,16 @@ Windows has no FIFOs in folders. There the ADR open (job 752) is one `CreateFile
 `FILE_FLAG_OPEN_REPARSE_POINT`, so a symbolic link or junction opens as itself instead of being followed (and with
 `SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS`, as `File.OpenHandle` passes, so a named pipe at the path cannot
 impersonate the caller), and the check runs on that handle (`GetFileInformationByHandle`, `GetFileType`): it refuses
-any reparse point, folder or non-disk file on the opened handle, and nothing is decided by the path, so an entry
+any reparse point, folder or non-disk file on the opened handle, and no link is decided by the path, so an entry
 swapped for a link around the open is never followed. Any reparse point is refused, also a cloud placeholder that
 shows the attribute. Every failure is an `IOException` with a fixed text ("open failed", "stat failed", "not a regular
-file"), also a file the user may not read. The path is passed as a full path in the `\\?\` form (`\\?\UNC\` for a
-share), so long paths open. The webhook secret file (`OpenRead` without `noFollow`) still opens with `File.OpenHandle`
-and follows a link. Tests: `GitAdrSpecialFileTests`, `RegularFileTests`; each publish there runs within a 10 s bound,
+file"), also a file the user may not read. A device path is refused by its form before `CreateFileW` is called, with
+the same "open failed" (job 892): any full path that starts with `\\.\` (also `//./`, which `Path.GetFullPath` turns
+into it), and any `\\?\` path that is neither `\\?\<letter>:\…` nor `\\?\UNC\…` (such as `\\?\GLOBALROOT\…`), so
+no device is opened at all; the handle check stays as the second line of defence.
+The path is passed as a full path in the `\\?\` form (`\\?\UNC\` for a share), so long paths open. The webhook
+secret file (`OpenRead` without `noFollow`) still opens with `File.OpenHandle` and follows a link.
+Tests: `GitAdrSpecialFileTests`, `RegularFileTests`; each publish there runs within a 10 s bound,
 so one that blocks fails the test by name instead of hanging the run. The relative-path test of `RegularFileTests`
 runs on every OS in a Guid-named folder inside the current folder (`CurrentFolderScratch`, which removes it itself),
 because the system temp path may be on another drive and `TempFolders.Delete` refuses any path outside it.

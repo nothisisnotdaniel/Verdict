@@ -26,7 +26,9 @@ public static partial class AdrDocument
     /// <summary>The ADR text for the record with the given number. With <paramref name="supersededFile"/> (the file
     /// name of the superseded ADR, <c>NNNN-slug.md</c>) it gets <c>supersedes:</c> in the front matter and a
     /// "Supersedes" link under the title. <paramref name="names"/> gives a participant's display name (or null) for
-    /// the <c>deciders</c> and <c>consulted</c> lines; without it they hold the short ids only.</summary>
+    /// the <c>deciders</c> and <c>consulted</c> lines; without it they hold the short ids only. A participant whose
+    /// short id equals that of a different participant (deciders and consulted together) is written with its full
+    /// id instead.</summary>
     public static string Render(
         DecisionRecord record,
         int number,
@@ -45,15 +47,16 @@ public static partial class AdrDocument
             }
         }
 
+        HashSet<ParticipantId> colliding = Colliding(record.Deciders.Concat(record.Consulted));
         StringBuilder text = new();
         text.Append("---\n");
         text.Append("status: accepted\n");
         text.Append("date: ").Append(record.DecidedAt.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
             .Append('\n');
-        text.Append("deciders: ").Append(Participants(record.Deciders, names)).Append('\n');
+        text.Append("deciders: ").Append(Participants(record.Deciders, names, colliding)).Append('\n');
         if (record.Consulted.Count > 0)
         {
-            text.Append("consulted: ").Append(Participants(record.Consulted, names)).Append('\n');
+            text.Append("consulted: ").Append(Participants(record.Consulted, names, colliding)).Append('\n');
         }
 
         text.Append(RequestKey).Append(": ").Append(SingleLine(record.Id)).Append('\n');
@@ -405,10 +408,40 @@ public static partial class AdrDocument
     /// </summary>
     public static string Person(ParticipantId id, string? name)
     {
+        return Person(id, name, false);
+    }
+
+    /// <summary>
+    /// One participant as <see cref="Person(ParticipantId, string?)"/> writes it, but with the full
+    /// <see cref="SingleLine"/> id in place of the short id when <paramref name="fullId"/> is true (for ids whose
+    /// short ids collide).
+    /// </summary>
+    public static string Person(ParticipantId id, string? name, bool fullId)
+    {
         ArgumentNullException.ThrowIfNull(id);
-        string shortId = ShortId(id.Value);
+        string shown = fullId ? SingleLine(id.Value) : ShortId(id.Value);
         string cleanName = SingleLine(name ?? "").Trim();
-        return cleanName.Length == 0 ? shortId : cleanName + " (" + shortId + ")";
+        return cleanName.Length == 0 ? shown : cleanName + " (" + shown + ")";
+    }
+
+    /// <summary>The distinct participants (by value) whose <see cref="ShortId"/> equals the short id of a different
+    /// participant among <paramref name="participants"/>.</summary>
+    private static HashSet<ParticipantId> Colliding(IEnumerable<ParticipantId> participants)
+    {
+        Dictionary<string, List<ParticipantId>> byShortId = new(StringComparer.Ordinal);
+        foreach (ParticipantId participant in participants.Distinct())
+        {
+            string shortId = ShortId(participant.Value);
+            if (!byShortId.TryGetValue(shortId, out List<ParticipantId>? group))
+            {
+                group = [];
+                byShortId[shortId] = group;
+            }
+
+            group.Add(participant);
+        }
+
+        return [.. byShortId.Values.Where(group => group.Count > 1).SelectMany(group => group)];
     }
 
     /// <summary>
@@ -441,12 +474,16 @@ public static partial class AdrDocument
     }
 
     /// <summary>A YAML flow list of double-quoted entries (only <c>\\</c> and <c>\"</c> escapes, so it is JSON
-    /// too), one per participant in the given order.</summary>
+    /// too), one per participant in the given order; a participant in <paramref name="colliding"/> shows its full
+    /// id.</summary>
     private static string Participants(
-        IEnumerable<ParticipantId> participants, Func<ParticipantId, string?>? names)
+        IEnumerable<ParticipantId> participants,
+        Func<ParticipantId, string?>? names,
+        HashSet<ParticipantId> colliding)
     {
         IEnumerable<string> entries = participants.Select(
-            participant => Quoted(Person(participant, names?.Invoke(participant))));
+            participant => Quoted(Person(
+                participant, names?.Invoke(participant), colliding.Contains(participant))));
         return "[" + string.Join(", ", entries) + "]";
     }
 

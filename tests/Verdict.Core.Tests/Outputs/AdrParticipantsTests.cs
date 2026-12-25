@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Verdict.Core.Outputs;
 
@@ -115,6 +116,102 @@ public sealed class AdrParticipantsTests
         Assert.Equal("request-1", AdrDocument.RequestIdOf(lines));
         Assert.Equal(2, AdrDocument.RoundOf(lines));
         Assert.Equal("0001-which-database.md", AdrDocument.SupersedesOf(lines));
+    }
+
+    // Job 959 AC-1, AC-5: two unnamed ids with the same first and last 4 characters show their full ids.
+    [Fact]
+    public void UnnamedCollidingIdsShowTheirFullIds()
+    {
+        const string First = "abcdXXXXXXXXwxyz";
+        const string Second = "abcdYYYYYYYYwxyz";
+        DecisionRecord record = Record(
+            [new ParticipantId(First), new ParticipantId(Second), new ParticipantId(LongA)], []);
+
+        string[] lines = AdrDocument.Render(record, 1).Split('\n');
+
+        string[] entries = Parse(Value(lines, "deciders"));
+        Assert.NotEqual(entries[0], entries[1]);
+        Assert.Equal([First, Second, "q3Xa..9fGk"], entries);
+    }
+
+    // Job 959 AC-2: without a collision every entry is written exactly as before.
+    [Fact]
+    public void NonCollidingShortIdsAreUnchanged()
+    {
+        Dictionary<string, string> known = new(StringComparer.Ordinal) { [LongA] = "Ann" };
+        DecisionRecord record = Record(
+            [new ParticipantId(LongA), new ParticipantId(LongB), new ParticipantId("abcdefghi")],
+            [new ParticipantId(LongC)]);
+
+        string[] lines = AdrDocument.Render(record, 1, null, id => known.GetValueOrDefault(id.Value)).Split('\n');
+
+        Assert.Contains("deciders: [\"Ann (q3Xa..9fGk)\", \"Zz00..789Y\", \"abcdefghi\"]", lines);
+        Assert.Contains("consulted: [\"Cc11..89Ww\"]", lines);
+    }
+
+    // Job 959 AC-5, AC-7: full ids are SingleLine-cleaned; a named colliding entry is "<name> (<full id>)".
+    [Fact]
+    public void NamedCollidingIdsShowNameAndCleanedFullId()
+    {
+        const string First = "abcd\u200B12345\r\n6wxyz";
+        const string Second = "abcd99999wxyz";
+        Dictionary<string, string> known = new(StringComparer.Ordinal) { [First] = " Ann\u200B\r\nB " };
+        DecisionRecord record = Record(
+            [new ParticipantId(First), new ParticipantId(Second), new ParticipantId(LongB)], []);
+
+        string[] lines = AdrDocument.Render(record, 1, null, id => known.GetValueOrDefault(id.Value)).Split('\n');
+
+        Assert.Equal(
+            ["Ann B (abcd12345 6wxyz)", "abcd99999wxyz", "Zz00..789Y"], Parse(Value(lines, "deciders")));
+        Assert.Equal("Ann (abcd12345 6wxyz)", AdrDocument.Person(new ParticipantId(First), "Ann", true));
+        Assert.Equal("abcd..wxyz", AdrDocument.Person(new ParticipantId(First), null, false));
+    }
+
+    // Job 959 AC-6: deciders and consulted are checked together; the same id in both lists is no collision.
+    [Fact]
+    public void CollisionsSpanBothListsButTheSameIdIsNoCollision()
+    {
+        const string Decider = "abcd11111111wxyz";
+        const string Consulted = "abcd22222222wxyz";
+        DecisionRecord across = Record([new ParticipantId(Decider)], [new ParticipantId(Consulted)]);
+        DecisionRecord same = Record(
+            [new ParticipantId(Decider), new ParticipantId(LongA)], [new ParticipantId(Decider)]);
+
+        string[] acrossLines = AdrDocument.Render(across, 1).Split('\n');
+        string[] sameLines = AdrDocument.Render(same, 1).Split('\n');
+
+        Assert.Contains("deciders: [\"abcd11111111wxyz\"]", acrossLines);
+        Assert.Contains("consulted: [\"abcd22222222wxyz\"]", acrossLines);
+        Assert.Contains("deciders: [\"abcd..wxyz\", \"q3Xa..9fGk\"]", sameLines);
+        Assert.Contains("consulted: [\"abcd..wxyz\"]", sameLines);
+    }
+
+    // Job 959 AC-8: short ids of 9 or fewer scalar values stay in full and a colliding pair with surrogate pairs
+    // shows both full ids, never a split pair.
+    [Fact]
+    public void CollidingSurrogatePairIdsShowFullIdsAndShortIdsStayWhole()
+    {
+        string first = "\U0001F600abc" + "1111" + "xyz\U0001F601";
+        string second = "\U0001F600abc" + "2222" + "xyz\U0001F601";
+        DecisionRecord record = Record(
+            [new ParticipantId(first), new ParticipantId(second), new ParticipantId("\U0001F600abcdefgh")], []);
+
+        string[] lines = AdrDocument.Render(record, 1).Split('\n');
+
+        Assert.Equal("\U0001F600abc..xyz\U0001F601", AdrDocument.ShortId(first));
+        Assert.Equal(AdrDocument.ShortId(first), AdrDocument.ShortId(second));
+        Assert.Equal([first, second, "\U0001F600abcdefgh"], Parse(Value(lines, "deciders")));
+        _ = new UTF8Encoding(false, true).GetBytes(string.Join('\n', lines));
+    }
+
+    // Job 959 AC-3: docs/outputs.md says how colliding short ids are shown.
+    [Fact]
+    public void OutputsDocDescribesCollidingShortIds()
+    {
+        string doc = RepoFiles.ReadText("docs", "outputs.md").ReplaceLineEndings(" ");
+
+        Assert.Contains("colliding", doc, StringComparison.Ordinal);
+        Assert.Contains("full id", doc, StringComparison.Ordinal);
     }
 
     /// <summary>The flow list read as JSON (double-quoted strings with only \\ and \" escapes are JSON too).
