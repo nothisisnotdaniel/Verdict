@@ -154,9 +154,12 @@ inviter's mailbox.
   this id (`409` `conflict`; the stored card stays as it was). A refused post stores nothing.
   The client is counted as for messages: the HMAC of its address under the in-memory key, never the address.
 - The network is wider than the client: an IPv6 address counts by its /48 prefix, an IPv4 address (also
-  IPv4-mapped IPv6) by its /24. A 6to4 address (`2002::/16`) counts by the IPv4 /24 embedded in its bits 16-48
-  (`2002:c633:6407::1` by `198.51.100.0/24`), the same bucket as native IPv4 clients of that /24, so one /24 cannot
-  get 256 networks over 6to4. Only invites count by network; messages (`ClientMaxBytes`) and `RequestsPerMinute`
+  IPv4-mapped IPv6) by its /24. A 6to4 address (`2002::/16`) whose embedded IPv4 (bits 16-48) is global counts by
+  that IPv4's /24 (`2002:0801:0203::1` by `8.1.2.0/24`), the same bucket as native IPv4 clients of that /24, so one
+  /24 cannot get 256 networks over 6to4. When the embedded IPv4 is in an IANA special-purpose range (0/8, 10/8,
+  100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15,
+  198.51.100/24, 203.0.113/24, 224/4, 240/4), the address keeps its /48 (`2002:0a00:0001::1` by
+  `2002:a00:1::/48`), so clients behind a misconfigured 6to4 relay do not share one private /24. Only invites count by network; messages (`ClientMaxBytes`) and `RequestsPerMinute`
   keep the client (/64 or address). Each invite row keeps a second HMAC under the same in-memory key, of the
   network prefix, never the prefix itself, so after a restart earlier invites count for no network, as they count
   for no client. An invite stored before this column existed (a `relay.db` of an earlier version) has no network
