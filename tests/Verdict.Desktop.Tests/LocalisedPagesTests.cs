@@ -58,15 +58,17 @@ public sealed partial class LocalisedPagesTests : IDisposable
         ];
         foreach ((string nav, string title, string file) in visits)
         {
-            cut.FindAll("nav.nav button").Single(button => button.TextContent.Contains(nav, StringComparison.Ordinal))
-                .Click();
+            StaleClick.Click(
+                cut,
+                () => cut.FindAll("nav.nav button")
+                    .Single(button => button.TextContent.Contains(nav, StringComparison.Ordinal)));
             cut.WaitForAssertion(() => Assert.Equal(title, cut.Find("h1.page-title").TextContent), Wait.Limit);
             AssertNoEnglish(cut.Nodes, file, "Sidebar.razor", "RelayStatus.razor");
         }
 
-        cut.FindAll("nav.nav button")[0].Click();
+        StaleClick.Click(cut, () => cut.FindAll("nav.nav button")[0]);
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".request button.open")), Wait.Limit);
-        cut.Find(".request button.open").Click();
+        StaleClick.Click(cut, () => cut.Find(".request button.open"));
         cut.WaitForAssertion(() => Assert.NotNull(cut.Find("article.request-detail")), Wait.Limit);
         Assert.Equal("Zurück", cut.Find("button.back").TextContent);
         Assert.Equal("Ihr Votum", cut.Find("section.verdict h2").TextContent);
@@ -146,7 +148,7 @@ public sealed partial class LocalisedPagesTests : IDisposable
         IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(trio.A);
 
         cut.Find("textarea.paste").Change("not a card");
-        cut.Find("button.add").Click();
+        StaleClick.Click(cut, () => cut.Find("button.add"));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".error")), Wait.Limit);
         string shown = cut.Find(".error").TextContent;

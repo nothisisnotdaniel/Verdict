@@ -31,9 +31,9 @@ public sealed class RelayStatusTests : IDisposable
         context.Services.AddSingleton(new StartResult(solo.App, null));
         IRenderedComponent<App> cut = context.Render<App>();
 
-        IElement button = cut.Find(".sidebar-footer button.relay-status");
-        Assert.Equal("No relay — set one in Settings", button.TextContent.Trim());
-        button.Click();
+        Assert.Equal(
+            "No relay — set one in Settings", cut.Find(".sidebar-footer button.relay-status").TextContent.Trim());
+        StaleClick.Click(cut, () => cut.Find(".sidebar-footer button.relay-status"));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("input.relay")), Wait.Limit);
         IElement current = Assert.Single(cut.FindAll("nav button[aria-current=page]"));

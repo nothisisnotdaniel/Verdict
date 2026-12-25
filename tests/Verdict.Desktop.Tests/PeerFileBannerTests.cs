@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using AngleSharp.Dom;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
@@ -244,23 +243,7 @@ public sealed class PeerFileBannerTests : IDisposable
 
     private static void Show(IRenderedComponent<App> cut, string label)
     {
-        // Find and click in one step on the renderer's dispatcher, so no render replaces the button in between;
-        // a stale handler still seen (directly or wrapped) finds the button again until the limit.
-        Stopwatch watch = Stopwatch.StartNew();
-        bool clicked = false;
-        while (!clicked)
-        {
-            try
-            {
-                cut.WaitForAssertion(() => Assert.Single(NavButtons(cut, label)), Wait.Limit);
-                cut.InvokeAsync(() => NavButtons(cut, label).Single().Click()).GetAwaiter().GetResult();
-                clicked = true;
-            }
-            catch (Exception exception) when (IsStaleHandler(exception) && watch.Elapsed < Wait.Limit)
-            {
-            }
-        }
-
+        StaleClick.Click(cut, () => NavButtons(cut, label).Single());
         cut.WaitForAssertion(() => Assert.Equal(label, cut.Find("h1.page-title").TextContent), Wait.Limit);
     }
 
@@ -268,23 +251,5 @@ public sealed class PeerFileBannerTests : IDisposable
     {
         return cut.FindAll("nav.nav button").Where(item => item.TextContent.Contains(
             label, StringComparison.Ordinal));
-    }
-
-    private static bool IsStaleHandler(Exception? exception)
-    {
-        for (Exception? current = exception; current != null; current = current.InnerException)
-        {
-            if (current is Bunit.Rendering.UnknownEventHandlerIdException)
-            {
-                return true;
-            }
-
-            if (current is AggregateException aggregate && aggregate.InnerExceptions.Any(IsStaleHandler))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }
