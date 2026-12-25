@@ -225,6 +225,8 @@ public sealed class RequestCopyFailureTests : IDisposable
         file["version"] = Older;
         foreach (JsonNode? entry in file["requests"]!.AsArray())
         {
+            // Job 996: droppedComments came with version 7.
+            Assert.True(entry!.AsObject().Remove("droppedComments"));
             // Job 826: suggestions and argumentsChangedAt came with version 6.
             Assert.True(entry!["record"]!.AsObject().Remove("suggestions"));
             Assert.True(entry["record"]!.AsObject().Remove("argumentsChangedAt"));

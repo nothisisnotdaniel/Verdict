@@ -15,7 +15,7 @@ public sealed class DesktopStoreTests : IDisposable
 {
     private const UnixFileMode OwnerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
-    private static readonly Regex Version = new("\"version\":\\s*[1-6]", RegexOptions.None, TimeSpan.FromSeconds(1));
+    private static readonly Regex Version = new("\"version\":\\s*[1-7]", RegexOptions.None, TimeSpan.FromSeconds(1));
 
     private readonly TempFolder temp = new();
 
@@ -115,6 +115,66 @@ public sealed class DesktopStoreTests : IDisposable
         Assert.Equal(suffix, written[^suffix.Length..]);
     }
 
+    // Job 996 AC-11: version 7 writes droppedComments on every entry (empty when there are none) and reads it back in
+    // order; a dropped entry of another shape is refused with the file error and the file left as it is.
+    [Fact]
+    public void RequestStore_Version7_DroppedComments()
+    {
+        Write(RequestStore.FileName);
+        string path = Path.Combine(temp.Path, RequestStore.FileName);
+        RequestStore store = new(temp.Path);
+        StoredRequest first = Assert.Single(store.Load());
+        Assert.Empty(first.DroppedComments);
+        Assert.Contains("\"version\":7,", File.ReadAllText(path), StringComparison.Ordinal);
+        Assert.Contains("\"reopened\":null,\"droppedComments\":[]}", File.ReadAllText(path), StringComparison.Ordinal);
+        StoredRequest dropped = new()
+        {
+            Record = first.Record,
+            At = first.At,
+            Revision = first.Revision,
+            CommentIds = [],
+            Answered = first.Answered,
+            OwnVerdict = first.OwnVerdict,
+            Deliveries = first.Deliveries,
+            Reminded = first.Reminded,
+            Reopened = first.Reopened,
+            DroppedComments =
+            [
+                new DroppedComment("c2", Requests.Start.AddMinutes(1)),
+                new DroppedComment("c1", Requests.Start.AddMinutes(2)),
+            ],
+        };
+
+        store.Save([dropped]);
+
+        StoredRequest loaded = Assert.Single(new RequestStore(temp.Path).Load());
+        Assert.Equal(
+            [("c2", Requests.Start.AddMinutes(1)), ("c1", Requests.Start.AddMinutes(2))],
+            loaded.DroppedComments.Select(item => (item.CommentId, item.At)));
+        string good = File.ReadAllText(path);
+        Assert.Contains("\"droppedComments\":[{\"commentId\":\"c2\",\"at\":", good, StringComparison.Ordinal);
+        foreach (string bad in new[]
+        {
+            good.Replace("\"droppedComments\":[", "\"droppedComments\":[{},", StringComparison.Ordinal),
+            good.Replace("{\"commentId\":\"c2\",", "{\"commentId\":\"c2\",\"extra\":1,", StringComparison.Ordinal),
+            good.Replace("{\"commentId\":\"c2\",", "{\"commentId\":\"bad id\",", StringComparison.Ordinal),
+            good.Replace("\"droppedComments\":[", "\"droppedComments\":null,\"x\":[", StringComparison.Ordinal),
+        })
+        {
+            Assert.NotEqual(good, bad);
+            File.WriteAllText(path, bad);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(path, OwnerReadWrite);
+            }
+
+            IdentityException error = Assert.Throws<IdentityException>(() => new RequestStore(temp.Path).Load());
+
+            Assert.Equal("The request file is not valid.", error.Message);
+            Assert.Equal(bad, File.ReadAllText(path));
+        }
+    }
+
     [UnixTheory]
     [MemberData(nameof(Stores))]
     [UnsupportedOSPlatform("windows")]
@@ -143,7 +203,7 @@ public sealed class DesktopStoreTests : IDisposable
         string good = File.ReadAllText(path);
         foreach (string bad in new[]
         {
-            Version.Replace(good, file == RequestStore.FileName ? "\"version\":7" : "\"version\":5", 1),
+            Version.Replace(good, file == RequestStore.FileName ? "\"version\":8" : "\"version\":5", 1),
             Version.Replace(good, "$0,\"extra\":true", 1),
             Version.Replace(good, "\"version\":\"1\"", 1),
             "[]",

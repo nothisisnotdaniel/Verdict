@@ -139,6 +139,27 @@ internal sealed partial class VerdictApp : IDisposable
     public const string StoreFull = "The request file has no room for received messages.";
     public const string AskerShareFull = "The proposer has no room left here for more requests.";
 
+    /// <summary>The most pending suggestions one participant may have on one request (job 996): the proposer drops a
+    /// received one over it, and the participant's app refuses to send one past it.</summary>
+    public const int MaxPendingSuggestions = 20;
+
+    /// <summary>The most comments one participant may have on one request, all rounds (job 996); the proposer's own
+    /// comments are never capped.</summary>
+    public const int MaxComments = 200;
+
+    /// <summary>The most <c>cap-refusal</c> notices the proposer sends per (sender, request, item) since start (job
+    /// 996): a further over-cap blob for it is dropped and counted with no notice, so a participant posting fresh ids
+    /// cannot fill the proposer's outbox.</summary>
+    public const int MaxCapNotices = 20;
+
+    public const string SuggestionCapSender = "You already have 20 pending suggestions on this request.";
+    public const string CommentCapSender = "You already have 200 comments on this request.";
+    public const string SuggestionCapReceived =
+        "The participant already has 20 pending suggestions on this request.";
+    public const string CommentCapReceived = "The participant already has 200 comments on this request.";
+    public const string CapRefusalUnknown = "The cap refusal is for an unknown request.";
+    public const string CapRefusalItemUnknown = "The cap refusal names an unknown item.";
+
     /// <summary>The name used for the own key in the peer book until the user sets one.</summary>
     private const string UnsetName = "Verdict";
 
@@ -156,6 +177,11 @@ internal sealed partial class VerdictApp : IDisposable
     private static readonly string QuietRepeat = new(['r', 'e', 'p', 'e', 'a', 't']);
 
     private readonly Lock gate = new();
+
+    // The cap-refusal notices sent since start: per (sender, request, item) the ids noticed, at most MaxCapNotices,
+    // so a replayed over-cap blob is never answered twice and fresh ids past the limit get none. Read and written
+    // under gate.
+    private readonly Dictionary<string, HashSet<string>> capNotices = new(StringComparer.Ordinal);
 
     // Held over one whole TakeIntake (scan, save, deletes), so two calls never scan the same file. Always taken
     // before gate, never while gate is held; Changed is raised after both are released.
@@ -1071,7 +1097,9 @@ internal sealed partial class VerdictApp : IDisposable
     }
 
     /// <summary>Comments on a request: the proposer adds it at once and sends an update; a participant sends it to the
-    /// proposer (it shows once the proposer's update arrives).</summary>
+    /// proposer (it shows once the proposer's update arrives) and keeps its id in the copy. A participant whose copy
+    /// already holds <see cref="MaxComments"/> of its own comments gets <see cref="CommentCapSender"/> (job
+    /// 996).</summary>
     public string? Comment(string key, string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -1081,6 +1109,13 @@ internal sealed partial class VerdictApp : IDisposable
             if (stored is null)
             {
                 return "The request is not known.";
+            }
+
+            // The participant's cap counts what its copy holds: its own comments in the latest update (job 996).
+            if (stored.Record.Asker != own
+                && stored.Record.Comments.Count(comment => comment.Author == own) >= MaxComments)
+            {
+                return CommentCapSender;
             }
 
             string? due = ApplyDueDeadline(stored, out StoredRequest current);
@@ -1108,9 +1143,14 @@ internal sealed partial class VerdictApp : IDisposable
             }
             else
             {
-                byte[] payload = CommentMessages.Payload(request.Id, NewId(), text);
+                // The copy keeps the sent comment's id, so a cap-refusal of the proposer can name it (job 996).
+                string commentId = NewId();
+                byte[] payload = CommentMessages.Payload(request.Id, commentId, text);
                 OutboxItem? item = Seal(request.Asker, CommentMessages.Kind, payload, time.GetUtcNow());
-                failed = item is null ? "The comment is too large to send." : Commit(requests, [item]);
+                StoredRequest next = With(
+                    stored, stored.Record, stored.Revision, stored.Answered, stored.OwnVerdict,
+                    new CommentKey(own, commentId));
+                failed = item is null ? "The comment is too large to send." : Commit(Replace(stored, next), [item]);
             }
 
             if (failed is null)
@@ -1464,6 +1504,7 @@ internal sealed partial class VerdictApp : IDisposable
             InviteReplyMessages.Kind => ReceiveInviteReply(opened.Sender.SigningKey, opened.Payload, held),
             SuggestionMessages.Kind => ReceiveSuggestion(sender, opened.Payload),
             SuggestionAnswerMessages.Kind => ReceiveSuggestionAnswer(sender, opened.Payload),
+            CapRefusalMessages.Kind => ReceiveCapRefusal(sender, opened.Payload),
             _ => "The message kind is not known.",
         };
     }
@@ -1732,6 +1773,7 @@ internal sealed partial class VerdictApp : IDisposable
             Deliveries = stored.Deliveries,
             Reminded = record.Round > stored.Record.Round ? null : stored.Reminded,
             Reopened = record.Round > stored.Record.Round ? reopened : stored.Reopened,
+            DroppedComments = stored.DroppedComments,
         };
     }
 
@@ -1748,6 +1790,27 @@ internal sealed partial class VerdictApp : IDisposable
             Deliveries = stored.Deliveries,
             Reminded = reminded,
             Reopened = stored.Reopened,
+            DroppedComments = stored.DroppedComments,
+        };
+    }
+
+    /// <summary>The participant's copy with the own comment <paramref name="key"/> moved from
+    /// <see cref="StoredRequest.CommentIds"/> to <see cref="StoredRequest.DroppedComments"/> at
+    /// <paramref name="at"/>.</summary>
+    private static StoredRequest WithDroppedComment(StoredRequest stored, CommentKey key, DateTimeOffset at)
+    {
+        return new StoredRequest
+        {
+            Record = stored.Record,
+            At = stored.At,
+            Revision = stored.Revision,
+            CommentIds = stored.CommentIds.Where(held => !ReferenceEquals(held, key)).ToList(),
+            Answered = stored.Answered,
+            OwnVerdict = stored.OwnVerdict,
+            Deliveries = stored.Deliveries,
+            Reminded = stored.Reminded,
+            Reopened = stored.Reopened,
+            DroppedComments = [.. stored.DroppedComments, new DroppedComment(key.CommentId, at)],
         };
     }
 
@@ -1857,6 +1920,13 @@ internal sealed partial class VerdictApp : IDisposable
             return "The comment was already taken.";
         }
 
+        // Counted by the verified sender, all rounds; the proposer's own comments never come in here (job 996).
+        if (stored.Record.Comments.Count(held => held.Author == sender) >= MaxComments)
+        {
+            NoticeCap(sender, stored.Record.Id, CapRefusalMessages.Comment, comment.CommentId);
+            return CommentCapReceived;
+        }
+
         stored = ApplyDueDeadlineOrThrow(stored);
 
         DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
@@ -1873,6 +1943,93 @@ internal sealed partial class VerdictApp : IDisposable
             throw new StoreException();
         }
 
+        return null;
+    }
+
+    /// <summary>The proposer's answer to an over-cap blob (job 996): one sealed <c>cap-refusal</c> to the verified
+    /// sender, at most once per (sender, request, item, id) and at most <see cref="MaxCapNotices"/> per (sender,
+    /// request, item) since start; past that the blob is dropped with no notice. The request file is not touched.
+    /// Throws <see cref="StoreException"/> when the outbox cannot be saved, so the blob stays on the relay.</summary>
+    private void NoticeCap(ParticipantId sender, string requestId, string item, string itemId)
+    {
+        string notice = string.Join('\n', sender.Value, requestId, item);
+        if (!capNotices.TryGetValue(notice, out HashSet<string>? noticed))
+        {
+            noticed = new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        if (noticed.Contains(itemId) || noticed.Count >= MaxCapNotices)
+        {
+            return;
+        }
+
+        byte[] payload = CapRefusalMessages.Payload(requestId, item, itemId);
+        OutboxItem? sealedNotice = Seal(sender, CapRefusalMessages.Kind, payload, time.GetUtcNow());
+        if (sealedNotice is null)
+        {
+            return;
+        }
+
+        try
+        {
+            outbox.AddRange([sealedNotice]);
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            throw new StoreException();
+        }
+
+        noticed.Add(itemId);
+        capNotices[notice] = noticed;
+    }
+
+    /// <summary>The proposer's <c>cap-refusal</c> for one of this instance's items of a known request (job 996),
+    /// taken once: a pending own suggestion becomes <see cref="SuggestionStatus.Dropped"/>
+    /// (<see cref="DecisionRequest.RecordDropped"/>), an own comment id moves to
+    /// <see cref="StoredRequest.DroppedComments"/> with the clock's time; saved within the proposer's share and the
+    /// inbound byte budget.</summary>
+    private string? ReceiveCapRefusal(ParticipantId sender, byte[] payload)
+    {
+        CapRefusalPayload notice = CapRefusalMessages.Read(payload);
+        StoredRequest? stored = Find(sender, notice.RequestId);
+        if (stored is null || sender == own)
+        {
+            return CapRefusalUnknown;
+        }
+
+        StoredRequest next;
+        if (notice.IsSuggestion)
+        {
+            bool pending = stored.Record.Suggestions.Any(suggestion => suggestion.Author == own
+                && suggestion.Status == SuggestionStatus.Pending
+                && string.Equals(suggestion.Id, notice.ItemId, StringComparison.Ordinal));
+            if (!pending)
+            {
+                return CapRefusalItemUnknown;
+            }
+
+            DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+            request.RecordDropped(notice.ItemId);
+            next = With(stored, request.ToRecord(), stored.Revision, stored.Answered, stored.OwnVerdict);
+        }
+        else
+        {
+            CommentKey? key = stored.CommentIds.FirstOrDefault(held => held.Author == own
+                && string.Equals(held.CommentId, notice.ItemId, StringComparison.Ordinal));
+            if (key is null)
+            {
+                return CapRefusalItemUnknown;
+            }
+
+            next = WithDroppedComment(stored, key, time.GetUtcNow());
+        }
+
+        if (OverShare(sender, stored, next))
+        {
+            return AskerShareFull;
+        }
+
+        CommitOrThrow(Replace(stored, next), [], inboundStoreBytes);
         return null;
     }
 
@@ -2432,6 +2589,7 @@ internal sealed partial class VerdictApp : IDisposable
             ContextNote = request.ContextSource?.Note,
             ContextKey = request.ContextSource?.QuestionKey,
             Suggestions = request.Suggestions.Select(suggestion => SuggestionViewOf(request, suggestion)).ToList(),
+            DroppedComments = stored.DroppedComments.Select(dropped => dropped.At).ToList(),
             CanSuggest = open && !mine && (isDecider || request.Consulted.Contains(own)),
             CanAnswerSuggestions = open && mine,
             ArgumentsChangedAt = request.ArgumentsChangedAt,

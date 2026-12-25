@@ -6,44 +6,49 @@ using Verdict.Native;
 namespace Verdict.Identity;
 
 /// <summary>Keeps every <see cref="StoredRequest"/> in <c>requests.json</c> in the data folder (docs/desktop.md):
-/// <c>{"version":6,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
-/// "reminded","reopened"}]}</c>, the record as <see cref="RequestRecords"/> writes it; read and written like
-/// <c>peers.json</c> (<see cref="JsonFile"/>). A version 5 file (records without <c>suggestions</c> and
-/// <c>argumentsChangedAt</c>, job 826) loads with no suggestions and arguments not changed; a version 4 file (no <c>reopened</c>) loads with no reopen time; a
+/// <c>{"version":7,"requests":[{"record":{…},"at","revision","commentIds","answered","ownVerdict","deliveries",
+/// "reminded","reopened","droppedComments":[{"commentId","at"}]}]}</c>, the record as <see cref="RequestRecords"/>
+/// writes it; read and written like <c>peers.json</c> (<see cref="JsonFile"/>). A version 6 file (no
+/// <c>droppedComments</c>, job 996) loads with no dropped comments; a version 5 file (records without
+/// <c>suggestions</c> and <c>argumentsChangedAt</c>, job 826) loads with no suggestions and arguments not changed; a
+/// version 4 file (no <c>reopened</c>) loads with no reopen time; a
 /// version 3 file (records without <c>round</c>, <c>pastRounds</c> and <c>supersedes</c>) loads as round 1, no past
 /// rounds, superseding nothing; a version 2 file (records also without <c>contextSource</c>) loads with no source as
 /// well; a version 1 file (no <c>reminded</c>, records also without <c>escalatedAt</c> and <c>decidedByAsker</c>)
 /// loads with no reminder, not escalated and not decided by the asker as well. The first save after such a load
-/// first keeps a copy of the older file, as it is, in <see cref="CopyFileName"/> (<c>requests.v5.json</c>,
-/// <c>requests.v4.json</c>,
-/// <c>requests.v3.json</c>, <c>requests.v2.json</c> or <c>requests.v1.json</c>, owner-only); an existing copy is
-/// never overwritten. Load checks the shape only; the desktop checks each record with
-/// <c>DecisionRequest.FromRecord</c>.</summary>
+/// first keeps a copy of the older file, as it is, in <see cref="CopyFileName"/> (<c>requests.v6.json</c>,
+/// <c>requests.v5.json</c>, <c>requests.v4.json</c>, <c>requests.v3.json</c>, <c>requests.v2.json</c> or
+/// <c>requests.v1.json</c>, owner-only); an existing copy is never overwritten. Load checks the shape only; the
+/// desktop checks each record with <c>DecisionRequest.FromRecord</c>.</summary>
 public sealed class RequestStore
 {
     public const string FileName = "requests.json";
 
     private const long MaxFileBytes = 64L * 1024 * 1024;
 
-    public const int Version = 6;
+    public const int Version = 7;
 
     private static readonly string[] Names =
     [
         "record", "at", "revision", "commentIds", "answered", "ownVerdict", "deliveries", "reminded", "reopened",
+        "droppedComments",
     ];
 
+    /// <summary>The keys of a version 5 or 6 entry: no <c>droppedComments</c>.</summary>
+    private static readonly string[] Version6Names = Names[..^1];
+
     /// <summary>The keys of a version 2, 3 or 4 entry: no <c>reopened</c>.</summary>
-    private static readonly string[] Version4Names = Names[..^1];
+    private static readonly string[] Version4Names = Names[..^2];
 
     /// <summary>The keys of a version 1 entry: no <c>reminded</c> and no <c>reopened</c>.</summary>
-    private static readonly string[] Version1Names = Names[..^2];
+    private static readonly string[] Version1Names = Names[..^3];
 
     private readonly JsonFile file;
     private readonly string folder;
     private readonly uint? owner;
     private readonly NativePlatform platform;
 
-    /// <summary>The version of the older file the last load read (1 to 5), until a save keeps its copy.</summary>
+    /// <summary>The version of the older file the last load read (1 to 6), until a save keeps its copy.</summary>
     private int? olderVersion;
 
     public RequestStore(string folder)
@@ -209,6 +214,16 @@ public sealed class RequestStore
         writer.WriteEndArray();
         StrictJson.WriteTime(writer, "reminded", request.Reminded);
         StrictJson.WriteTime(writer, "reopened", request.Reopened);
+        writer.WriteStartArray("droppedComments");
+        foreach (DroppedComment dropped in request.DroppedComments)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("commentId", dropped.CommentId);
+            StrictJson.WriteTime(writer, "at", dropped.At);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
         writer.WriteEndObject();
     }
 
@@ -262,6 +277,7 @@ public sealed class RequestStore
         {
             1 => Version1Names,
             < 5 => Version4Names,
+            < Version => Version6Names,
             _ => Names,
         };
         StrictJson json = StrictJson.Object(element, error, names);
@@ -285,6 +301,16 @@ public sealed class RequestStore
             deliveries.Add(new Delivery(delivery.ParticipantOf("participant"), outboxId));
         }
 
+        List<DroppedComment> dropped = [];
+        if (version >= Version)
+        {
+            foreach (JsonElement item in json.Array("droppedComments"))
+            {
+                StrictJson entry = StrictJson.Object(item, error, "commentId", "at");
+                dropped.Add(new DroppedComment(entry.Id("commentId"), entry.Time("at")));
+            }
+        }
+
         long revision = json.Long("revision");
         if (revision < 0)
         {
@@ -298,7 +324,7 @@ public sealed class RequestStore
                 1 => RequestRecords.ReadVersion1(json.Value("record")),
                 2 => RequestRecords.ReadVersion2(json.Value("record")),
                 3 => RequestRecords.ReadVersion3(json.Value("record")),
-                < Version => RequestRecords.ReadVersion5(json.Value("record")),
+                < 6 => RequestRecords.ReadVersion5(json.Value("record")),
                 _ => RequestRecords.Read(json.Value("record")),
             },
             At = json.Time("at"),
@@ -309,6 +335,7 @@ public sealed class RequestStore
             Deliveries = deliveries,
             Reminded = version1 ? null : json.TimeOrNull("reminded"),
             Reopened = version < 5 ? null : json.TimeOrNull("reopened"),
+            DroppedComments = dropped,
         };
     }
 }

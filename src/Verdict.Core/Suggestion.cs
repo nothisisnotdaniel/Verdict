@@ -82,4 +82,10 @@ public sealed class Suggestion
             accepted ? SuggestionStatus.Accepted : SuggestionStatus.Rejected,
             accepted ? null : note);
     }
+
+    /// <summary>This suggestion, dropped by the asker over the cap (no note).</summary>
+    public Suggestion Dropped()
+    {
+        return new Suggestion(Id, Author, At, Edit, Reason, SuggestionStatus.Dropped);
+    }
 }

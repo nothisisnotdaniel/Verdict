@@ -206,6 +206,10 @@ internal sealed class RequestView
 
     /// <summary>When the proposer last accepted a pro or con change in this round, or null.</summary>
     public required DateTimeOffset? ArgumentsChangedAt { get; init; }
+
+    /// <summary>Participant only: when the proposer's <c>cap-refusal</c> for each of this instance's dropped comments
+    /// was taken (job 996), oldest first; empty on the proposer's instance.</summary>
+    public IReadOnlyList<DateTimeOffset> DroppedComments { get; init; } = [];
 }
 
 /// <summary>One suggestion of a shown request (job 826). Titles, arguments, reason and note are peer text.</summary>

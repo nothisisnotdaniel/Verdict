@@ -1038,4 +1038,13 @@
   <data name="IdentityEndingNot32" xml:space="preserve">
     <value>{0} does not have 32 bytes.</value>
   </data>
+  <data name="SuggestionDropped" xml:space="preserve">
+    <value>Dropped</value>
+  </data>
+  <data name="CapDroppedSuggestion" xml:space="preserve">
+    <value>The proposer dropped this suggestion: you already had 20 pending suggestions on this request.</value>
+  </data>
+  <data name="CapDroppedComment" xml:space="preserve">
+    <value>The proposer dropped your comment of {0}: you already had 200 comments on this request.</value>
+  </data>
 </root>

@@ -482,6 +482,21 @@ public sealed class DecisionRequest
         Replace(suggestion.Answered(accepted, note));
     }
 
+    /// <summary>A participant's copy records that the asker dropped its own pending suggestion <paramref name="id"/>
+    /// over the cap (job 996): it becomes <see cref="SuggestionStatus.Dropped"/> with no note. Refused when the
+    /// suggestion is unknown or not pending.</summary>
+    public void RecordDropped(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        Suggestion suggestion = FindSuggestion(id) ?? throw new DecisionException(UnknownSuggestion);
+        if (suggestion.Status != SuggestionStatus.Pending)
+        {
+            throw new DecisionException(AlreadyAnswered);
+        }
+
+        Replace(suggestion.Dropped());
+    }
+
     /// <summary>Everything this request holds, as plain data (copies of the lists).</summary>
     public RequestRecord ToRecord()
     {

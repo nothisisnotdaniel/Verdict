@@ -14,6 +14,7 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
 | `verdict` | decider to asker | `SignedVerdicts`: `{"requestId","round","optionId","reason"}` | see identity.md |
 | `suggestion` | decider or consulted person to asker | `{"requestId","suggestionId","change","optionId","index","old","text","pros":[],"cons":[],"reason"}` | The suggestion payload is not valid. |
 | `suggestion-answer` | asker to the suggestion's author | `{"requestId","suggestionId","accepted","note"}` | The suggestion answer payload is not valid. |
+| `cap-refusal` | asker to a participant | `{"requestId","item","itemId"}` | The cap refusal payload is not valid. |
 | `invite-reply` | invitee to inviter | `{"card","proof"}` | The invite reply payload is not valid. |
 
 - `request`: `RequestMessages.Read(asker, payload, time)` gives the participant's copy: open, no comments or verdicts,
@@ -56,6 +57,13 @@ types, enum values by their exact names, ids 1 to 64 base64url characters, depth
   update changes the options without a new round."); a later round may change them (an accepted option change).
 - Upgrade (job 826): an instance before job 826 refuses `suggestion` and `suggestion-answer` as unknown kinds and
   the second `update` shape as not valid; upgrade the group before anyone accepts a suggestion.
+- `cap-refusal` (job 996, `CapRefusalMessages`): the asker's notice that it dropped a participant's suggestion or
+  comment over the cap ([desktop.md](desktop.md), "Inbound rules"). `item` is exactly `suggestion` or `comment`,
+  `requestId` and `itemId` are ids (`StrictJson.Id`); every other shape (a missing, extra or duplicate property,
+  another item name, a wrong type, a bad id) is refused with the payload error. `SuggestionStatus.Dropped` never goes
+  on the wire: `update` and `suggestion-answer` are unchanged.
+- Upgrade (job 996): an instance before job 996 refuses `cap-refusal` as an unknown kind (counted, nothing changes)
+  and a `requests.json` of version 7 through its version check, so it never misreads `Dropped`.
 - `reminder`: one per decider and request, sent by the asker at the reminder time; the decider only notes it
   ([desktop.md](desktop.md)).
 
@@ -70,7 +78,7 @@ rest). Since job 709 a record ends with `"round"`, `"pastRounds":[{"round","deci
 "verdicts":[{"decider","optionId","at","reason"}]}]` and `"supersedes"` (`{"id","round"}` or null).
 Since job 826 it ends with `"suggestions":[{"id","author","at","change","optionId","index","old","text","pros",
 "cons","reason","status","note"}]` (the edit fields as in the `suggestion` payload, `status` a `SuggestionStatus`
-name) and `"argumentsChangedAt"` (a time or null); `RequestRecords.ReadVersion5` reads the shape before them (no
+name; job 996 added `Dropped`, which takes no note) and `"argumentsChangedAt"` (a time or null); `RequestRecords.ReadVersion5` reads the shape before them (no
 suggestions, null), for `requests.json` versions 4 and 5. `RequestRecords.ReadVersion3` reads the shape before the
 rounds (round 1, no past rounds, null), for `requests.json`
 version 3; `ReadVersion2` also without `contextSource` (no source), for version 2; `ReadVersion1` also without

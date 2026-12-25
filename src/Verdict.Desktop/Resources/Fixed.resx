@@ -450,4 +450,25 @@
   <data name="The suggestion answer is for an unknown request." xml:space="preserve">
     <value>The suggestion answer is for an unknown request.</value>
   </data>
+  <data name="You already have 20 pending suggestions on this request." xml:space="preserve">
+    <value>You already have 20 pending suggestions on this request.</value>
+  </data>
+  <data name="You already have 200 comments on this request." xml:space="preserve">
+    <value>You already have 200 comments on this request.</value>
+  </data>
+  <data name="The participant already has 20 pending suggestions on this request." xml:space="preserve">
+    <value>The participant already has 20 pending suggestions on this request.</value>
+  </data>
+  <data name="The participant already has 200 comments on this request." xml:space="preserve">
+    <value>The participant already has 200 comments on this request.</value>
+  </data>
+  <data name="The cap refusal is for an unknown request." xml:space="preserve">
+    <value>The cap refusal is for an unknown request.</value>
+  </data>
+  <data name="The cap refusal names an unknown item." xml:space="preserve">
+    <value>The cap refusal names an unknown item.</value>
+  </data>
+  <data name="The cap refusal payload is not valid." xml:space="preserve">
+    <value>The cap refusal payload is not valid.</value>
+  </data>
 </root>
