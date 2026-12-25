@@ -606,6 +606,10 @@ restart; a value other than `system`, `en` or `de` is refused with `VerdictApp.L
   unknown file name) stays as it is. To add a file name or an ending, add its key to both resx files and its line to
   the matching dictionary in `Texts`; `IdentityMessagesTests` reads Identity's sources and fails when a name or an
   ending has no key.
+- **Address** (job 971, decision record 003): German texts address the user formally (`Sie`, `Ihr`) or not at all
+  (`Kontaktkarte oder Einladungscode einfügen.`), never with `du`. `GermanAddressTests` fails on an informal form
+  (du, dich, dir, dein…, euch, euer…, du imperatives such as `Versuche`, `Füge`, `Wähle`) in any value of
+  `Strings.de.resx` or `Fixed.de.resx`, naming the key and the word; it has no exclusion list.
 - **Not translated**: Core's `Outputs/` texts, `update.log` and other logs. The contrast warnings of a custom theme
   are translated ([themes.md](themes.md), "Contrast").
 

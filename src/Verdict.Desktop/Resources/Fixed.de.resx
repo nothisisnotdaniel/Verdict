@@ -280,7 +280,7 @@
     <value>Der Einladungscode ist ungültig.</value>
   </data>
   <data name="The relay refused the invite. Try again later." xml:space="preserve">
-    <value>Das Relay hat die Einladung abgelehnt. Versuche es später noch einmal.</value>
+    <value>Das Relay hat die Einladung abgelehnt. Bitte versuchen Sie es später erneut.</value>
   </data>
   <data name="Set your name before you accept an invite." xml:space="preserve">
     <value>Legen Sie Ihren Namen fest, bevor Sie eine Einladung annehmen.</value>

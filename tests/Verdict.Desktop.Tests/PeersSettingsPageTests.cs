@@ -36,7 +36,7 @@ public sealed class PeersSettingsPageTests : IDisposable
 
     [Theory]
     [InlineData("en", "Add a peer", "Paste a peer card or an invite code.")]
-    [InlineData("de", "Kontakt hinzufügen", "Füge eine Kontaktkarte oder einen Einladungscode ein.")]
+    [InlineData("de", "Kontakt hinzufügen", "Kontaktkarte oder Einladungscode einfügen.")]
     public void Peers_AddPeerHint_FollowsHeadingAndIsDescribedBy(string language, string heading, string hint)
     {
         VerdictApp alice = net.Open("Alice", 1);
