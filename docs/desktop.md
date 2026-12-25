@@ -120,9 +120,16 @@ Actions return null or a fixed text (never peer text):
   responsive and the state lock stays free (polls, other pages), and `Changed` fires there on success. The sync
   `AddPeer`, `MarkPeerVerified` and `RemovePeerVerification` keep the same rules and wait on the caller's thread, still outside the state
   lock. `AcceptInviteAsync` adds the inviter the same way (`AddPeerAsync`'s path) and queues the `invite-reply`
-  under the state lock afterwards. A received `invite-reply` (the poller, under the state lock) tries the lock
-  once without waiting: while another program holds it, `Receive` returns false at once and the blob stays for
-  the next poll.
+  under the state lock afterwards. A received `invite-reply` (the poller, under the state lock) first tries the
+  lock once without waiting. When that try finds it busy (a UI peer change or another program holds it; job 965),
+  `Receive` releases the state lock, waits up to `VerdictApp.InviteReplyLockWait` (2 s, a constant, no setting)
+  for the identity lock on the poller's thread, then takes the state lock again and handles the same blob anew
+  holding both, identity lock first as every peer change does (peers.json is read again and the invite looked up
+  again, so nothing is applied twice). UI peer changes that take the lock around every poll so no longer delay the
+  reply for ever, and the UI never waits for the poller. When the lock stays held past the wait, `Receive` returns
+  false: the blob stays on the relay, the invite stays open and the next poll tries again. Other kinds never wait:
+  only an `invite-reply` changes `peers.json`, and its kind is known only after the blob is opened under the state
+  lock.
 - `TakeIntake()`, `DiscardDraft(key)`: drafts pushed from Context ([intake.md](intake.md)); `Send` with
   `ProposeDraft.DraftKey` opens that draft (same id and source) instead of a new request ("The draft is not known.").
 - `Send(draft)`: builds the request (id: 16 bytes from `IRandomSource`, base64url; option ids `o1`, `o2`, ...;
@@ -241,7 +248,9 @@ state lock), and the first read that succeeds, there or in `Receive`, clears it,
   `InviteAcceptedWarning` for a peer added Unverified for its name) and fires `Changed`.
   A refused reply is counted and deleted like every refused blob, uses up no invite, changes no peer and is
   never answered. When `peers.json` cannot be saved, `Receive` returns false: the blob stays on the relay and the
-  invite stays open for the next poll;
+  invite stays open for the next poll. When the identity lock is busy, the reply waits for it up to
+  `InviteReplyLockWait` (2 s) with the state lock released, then is handled again holding it; when the lock stays
+  held past that, it is the same as a failed save (see "The wait for the identity lock" above);
 - `request`: it names this instance as decider or consulted, and its (asker, id) is new;
 - `update`: it comes from the asker of a known request and its revision is above the stored one;
 - `comment`: it is for a request this instance asked, from a participant, with a comment id not taken from that

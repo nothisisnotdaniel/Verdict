@@ -135,7 +135,8 @@ internal sealed class Network : IDisposable
 
     /// <summary>A new instance on the data folder <paramref name="name"/> (created on first use), named
     /// <paramref name="name"/> with the relay URL set; <paramref name="nameNormalizer"/> is the app's
-    /// <see cref="VerdictAppOptions.NameNormalizer"/> (job 825).</summary>
+    /// <see cref="VerdictAppOptions.NameNormalizer"/> (job 825); <paramref name="inviteReplyLockWait"/> is its
+    /// <see cref="VerdictAppOptions.InviteReplyLockWait"/> (job 965; null: the app's own).</summary>
     public VerdictApp Open(
         string name,
         byte seed,
@@ -144,9 +145,11 @@ internal sealed class Network : IDisposable
         RelaySwitch? relaySwitch = null,
         InboundCaps? caps = null,
         PeerStore? peerStore = null,
-        Func<string, string>? nameNormalizer = null)
+        Func<string, string>? nameNormalizer = null,
+        TimeSpan? inviteReplyLockWait = null)
     {
-        VerdictApp app = Create(name, seed, random, time, relaySwitch, caps, peerStore, nameNormalizer);
+        VerdictApp app = Create(
+            name, seed, random, time, relaySwitch, caps, peerStore, nameNormalizer, inviteReplyLockWait);
         Assert.Null(app.SaveSettings(name, RelayUrl.AbsoluteUri));
         return app;
     }
@@ -157,11 +160,11 @@ internal sealed class Network : IDisposable
     public VerdictApp OpenUnnamed(string name, byte seed, RelaySwitch? relaySwitch = null)
     {
         // The first instance creates the data folder and the keys, as a first start does.
-        VerdictApp first = Create(name, seed, null, null, relaySwitch, null, null, null);
+        VerdictApp first = Create(name, seed, null, null, relaySwitch, null, null, null, null);
         apps.Remove(first);
         first.Dispose();
         new SettingsStore(FolderOf(name)).Save(new VerdictSettings("", RelayUrl.AbsoluteUri));
-        return Create(name, seed, null, null, relaySwitch, null, null, null);
+        return Create(name, seed, null, null, relaySwitch, null, null, null, null);
     }
 
     private VerdictApp Create(
@@ -172,7 +175,8 @@ internal sealed class Network : IDisposable
         RelaySwitch? relaySwitch,
         InboundCaps? caps,
         PeerStore? peerStore,
-        Func<string, string>? nameNormalizer)
+        Func<string, string>? nameNormalizer,
+        TimeSpan? inviteReplyLockWait)
     {
         HttpClient http = relaySwitch is null ? relay.CreateClient() : relay.CreateDefaultClient(relaySwitch);
         clients.Add(http);
@@ -207,6 +211,7 @@ internal sealed class Network : IDisposable
             InboundBytesPerAsker = caps?.BytesPerAsker ?? defaults.InboundBytesPerAsker,
             PeerStore = peerStore,
             NameNormalizer = nameNormalizer,
+            InviteReplyLockWait = inviteReplyLockWait ?? VerdictApp.InviteReplyLockWait,
         });
         apps.Add(app);
         return app;
