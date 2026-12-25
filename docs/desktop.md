@@ -363,12 +363,20 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   A banner without a reason is as tall as the mockup's (78.58 px, measured in WKWebView, macOS, 1100 x 760 view).
   With the mockup's reason the banner is 124.27 px
   tall at the default window (measured in WKWebView, macOS, 1100 x 760 view; the mockup's 105.42 px, 143.11 px
-  before job 829): the quote takes two lines beside the row where the mockup's takes one. Below 760 px window
-  width (`@media (max-width: 760px)`, CSS px of the viewport, about the window width in Photino) the Reopen row
-  stacks under the decision text, at the left (`.decided-banner` becomes a column, `.reopen-section` is
-  `align-items: flex-start`), with any refusal under it; the row itself stays one line. With the mockup's reason
-  the banner is 221.38 px tall at an 800 px window, 331.53 px at 761 px and 172.27 px from 760 px down to 640 px
-  (126.58 px without a reason; measured in WKWebView, macOS, light and dark alike). The row does not wrap or
+  before job 829): the quote takes two lines beside the row where the mockup's takes one. When the banner is
+  narrower than 640 px the Reopen row stacks under the decision text, at the left (`.decided-banner` becomes a
+  column, `.reopen-section` is `align-items: flex-start`), with any refusal under it; the row itself stays one line
+  (job 988). The threshold is the banner's own width, not the window's: `.request-detail` (the page's `<article>`)
+  is `container: request-detail / inline-size`, and `@container request-detail (width < 640px)` holds the two rules;
+  the banner has no horizontal margin and the article no padding, so the container's width is the banner's
+  border-box width, and the sidebar and page layout do not matter. That is a window of about 912 px (estimated, not
+  measured: the measured content box of window less 306 px plus the banner's 34 px of padding and border), so
+  between about 912 px and 761 px the banner now stacks where it stayed side by side under the old 760 px window
+  breakpoint, and nothing changes at the 1100 px default. Stacked, with the mockup's reason, the banner was 172.27 px
+  tall at windows from 760 px down to 640 px (126.58 px without a reason; measured in WKWebView, macOS, light and
+  dark alike, under the old 760 px breakpoint; the stacked layout is the same). An engine without container
+  queries (before Safari/WKWebView 16, WebView2 105, WebKitGTK 2.40) ignores the block and keeps two columns at
+  every width. The row does not wrap or
   shrink, so below about 647 px window width (about 668 px in German) the stacked row is wider than the banner
   (measured in WKWebView, macOS: the banner's content box is the window width less 306 px below the 1100 px
   default); there is no minimum window size.
@@ -669,8 +677,9 @@ What the app's screens show differently from the mockup's (behaviour and texts s
   Sent is current; the "New deadline" field is on one row with the Reopen button, left of it, with its label text
   on two lines, so a banner without a reason keeps the mockup's height; each reason's author and quote share one
   line, but the quote has less room beside the row, so with a reason the banner is taller than the mockup's
-  (124.27 px against 105.42 px, measured in WKWebView at 1100 px); below 760 px the row stacks under the decision
-  text; a decider's chip says "Answered"; no "Published as ADR" line.
+  (124.27 px against 105.42 px, measured in WKWebView at 1100 px); when the banner is narrower than 640 px
+  (`@container request-detail (width < 640px)`) the row stacks under the decision text; a decider's chip says
+  "Answered"; no "Published as ADR" line.
 - Sent: the card's head also shows the rule and "N of M deciders answered".
 - Propose: the helper note under the preview says "Deciders get this request end-to-end encrypted and can comment
   before recording a verdict." instead of the mockup's "Deciders see encrypted options ...", because deciders see
