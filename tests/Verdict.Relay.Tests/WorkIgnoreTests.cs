@@ -13,8 +13,8 @@ namespace Verdict.Relay.Tests;
 public sealed class WorkIgnoreTests
 {
     private const string DocSentence =
-        "- `certs/` and `data/` are ignored by git, so the TLS private key and `relay.db` are never committed from this\n"
-        + "  checkout (`.gitignore`, checked by `WorkIgnoreTests`).";
+        "- `certs/` and `data/` are ignored by git, so the TLS private key and `relay.db` are never committed from this "
+        + "checkout (`.gitignore`, checked by `WorkIgnoreTests`).";
 
     /// <summary>The longest one git check-ignore call may run.</summary>
     private static readonly TimeSpan GitExitLimit = TimeSpan.FromSeconds(10);
@@ -46,7 +46,10 @@ public sealed class WorkIgnoreTests
     [Fact]
     public void WorkDocSaysCertsAndDataAreIgnoredByGit()
     {
-        Assert.Contains(DocSentence, RepoFiles.ReadText("docs", "relay-work.md"), StringComparison.Ordinal);
+        Assert.Contains(
+            DocSentence,
+            Regex.Replace(RepoFiles.ReadText("docs", "relay-work.md"), "\\s+", " "),
+            StringComparison.Ordinal);
     }
 
     private static (int Code, string Output, string Errors) CheckIgnore(string path)
