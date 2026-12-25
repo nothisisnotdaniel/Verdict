@@ -349,6 +349,123 @@ public sealed class SuggestionPageTests : IDisposable
             Render(trio.B, key).Find("p.arguments-changed").TextContent);
     }
 
+    // Job 968 AC-3: each control's form gets focus on its first field: the text field, or the reason for a drop.
+    [Theory]
+    [MemberData(nameof(Controls))]
+    public async Task Participant_OpenForm_FocusesFirstField(
+        string name, string control, int slot, int nth, string? text)
+    {
+        string key = await trio.AskAsync();
+        BunitContext context = pages.For(trio.C);
+        IRenderedComponent<RequestPage> cut = context.Render<RequestPage>(p => p.Add(x => x.Key, key));
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("article.request-detail")), Wait.Limit);
+        int before = FocusCalls(context).Count;
+
+        Click(cut, () => (slot < 0 ? cut.Find(".suggest-new-option") : cut.FindAll(".option-slot")[slot])
+            .QuerySelectorAll(control)[nth]);
+
+        cut.WaitForAssertion(() => Assert.Equal(before + 1, FocusCalls(context).Count), Wait.Limit);
+        string first = text is null ? ".suggest-form input.suggest-reason" : ".suggest-form input.suggest-text";
+        Assert.Equal(name.StartsWith("Drop", StringComparison.Ordinal), text is null);
+        Assert.Equal(
+            cut.Find(first).GetAttribute("blazor:elementreference"),
+            FocusCalls(context)[^1].Arguments[0] is ElementReference reference ? reference.Id : null);
+    }
+
+    // Job 968 AC-3, AC-7: a successful Accept or Reject is announced in the polite live region, naming the
+    // suggestion by its change line, in English and German; the region is in the DOM and empty before.
+    [Theory]
+    [InlineData("en", "Suggestion accepted: ", "Suggestion rejected: ")]
+    [InlineData("de", "Vorschlag angenommen: ", "Vorschlag abgelehnt: ")]
+    public async Task Proposer_AcceptAndReject_Announced(string language, string accepted, string rejected)
+    {
+        if (language == "de")
+        {
+            Assert.Null(trio.A.SetLanguage(VerdictSettings.LanguageGerman));
+        }
+
+        string key = await trio.AskAsync();
+        Assert.Null(trio.C.Suggest(
+            key, new SuggestionDraft { Change = SuggestionChange.AddPro, OptionId = "o1", Text = "fast" }));
+        Assert.Null(trio.B.Suggest(
+            key, new SuggestionDraft { Change = SuggestionChange.AddCon, OptionId = "o1", Text = "slow" }));
+        await Network.PollAsync(trio.C, trio.B, trio.A);
+        IRenderedComponent<RequestPage> cut = Render(trio.A, key);
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("article.suggestion").Count), Wait.Limit);
+        IElement live = cut.Find("div.suggestion-live");
+        Assert.Equal("polite", live.GetAttribute("aria-live"));
+        Assert.Equal("", live.TextContent);
+        string carolLine = Article(cut, "Carol").QuerySelector(".change-line")!.TextContent;
+        string bobLine = Article(cut, "Bob").QuerySelector(".change-line")!.TextContent;
+        if (language == "en")
+        {
+            Assert.Equal("Add the pro “fast” to “SQLite”", carolLine);
+        }
+
+        Click(cut, () => Article(cut, "Carol").QuerySelector("button.accept-suggestion"));
+        cut.WaitForAssertion(
+            () => Assert.Equal(accepted + carolLine, cut.Find("div.suggestion-live").TextContent), Wait.Limit);
+
+        Click(cut, () => Article(cut, "Bob").QuerySelector("button.reject-suggestion"));
+        cut.WaitForAssertion(
+            () => Assert.Equal(rejected + bobLine, cut.Find("div.suggestion-live").TextContent), Wait.Limit);
+        Assert.Empty(cut.FindAll("p.suggestion-error"));
+    }
+
+    // Job 968 AC-7: a refused answer announces nothing and keeps its role=alert error.
+    [Fact]
+    public async Task Proposer_AnswerRefused_AnnouncesNothing()
+    {
+        string key = await trio.AskAsync();
+        Assert.Null(trio.C.Suggest(
+            key, new SuggestionDraft { Change = SuggestionChange.AddCon, OptionId = "o1", Text = "slow" }));
+        await Network.PollAsync(trio.C, trio.A);
+        IRenderedComponent<RequestPage> cut = Render(trio.A, key);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("article.suggestion")), Wait.Limit);
+        string blocker = Path.Combine(trio.Net.FolderOf("Alice"), RequestStore.FileName + ".new");
+        Directory.CreateDirectory(blocker);
+
+        Click(cut, () => cut.Find("button.accept-suggestion"));
+        cut.WaitForAssertion(
+            () => Assert.Equal(VerdictApp.SaveFailed, cut.Find("p.suggestion-error").TextContent), Wait.Limit);
+        Assert.Equal("alert", cut.Find("p.suggestion-error").GetAttribute("role"));
+        Assert.Equal("", cut.Find("div.suggestion-live").TextContent);
+
+        Click(cut, () => cut.Find("button.reject-suggestion"));
+        cut.WaitForAssertion(
+            () => Assert.Equal(VerdictApp.SaveFailed, cut.Find("p.suggestion-error").TextContent), Wait.Limit);
+        Assert.Equal("", cut.Find("div.suggestion-live").TextContent);
+        Directory.Delete(blocker);
+    }
+
+    // Job 968 AC-8: peer text in the announcement is cleaned with SafeText and shown as text, never as markup.
+    [Fact]
+    public async Task Proposer_Announcement_PeerTextCleanedNoMarkup()
+    {
+        string key = await trio.AskAsync();
+        const string Title = "<b>My</b>\u202ESQL";
+        Assert.Null(trio.C.Suggest(key, new SuggestionDraft { Change = SuggestionChange.AddOption, Text = Title }));
+        await Network.PollAsync(trio.C, trio.A);
+        IRenderedComponent<RequestPage> cut = Render(trio.A, key);
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("article.suggestion")), Wait.Limit);
+
+        Click(cut, () => cut.Find("button.accept-suggestion"));
+
+        cut.WaitForAssertion(
+            () => Assert.StartsWith(
+                "Suggestion accepted: ", cut.Find("div.suggestion-live").TextContent, StringComparison.Ordinal),
+            Wait.Limit);
+        IElement live = cut.Find("div.suggestion-live");
+        Assert.Equal("Suggestion accepted: Add the option “" + SafeText.OneLine(Title) + "”", live.TextContent);
+        Assert.DoesNotContain('\u202E', live.TextContent);
+        Assert.Empty(live.Children);
+    }
+
+    private static List<JSRuntimeInvocation> FocusCalls(BunitContext context)
+    {
+        return context.JSInterop.Invocations.Where(call => call.Identifier.EndsWith("focus")).ToList();
+    }
+
     private IRenderedComponent<RequestPage> Render(VerdictApp app, string key)
     {
         IRenderedComponent<RequestPage> cut = pages.Render<RequestPage>(app, p => p.Add(x => x.Key, key));

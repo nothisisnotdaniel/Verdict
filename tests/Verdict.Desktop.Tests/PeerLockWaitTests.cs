@@ -397,6 +397,209 @@ public sealed class PeerLockWaitTests : IDisposable
         cut.WaitForAssertion(() => Assert.Equal(InUseGerman, cut.Find(".verify-error").TextContent), Wait.Limit);
     }
 
+    // Job 968 AC-1, AC-2, AC-6: while one peer's Verified flag changes (Remove verification or They match), every
+    // other peer's Verify, Remove verification and They match is disabled, the clicked one is busy, and the polite
+    // status region says "Saving verification…" (EN and DE); afterwards all are enabled and the region is empty.
+    [Theory]
+    [InlineData("unverify", "en", "Saving verification…")]
+    [InlineData("confirm", "en", "Saving verification…")]
+    [InlineData("unverify", "de", "Bestätigung wird gespeichert…")]
+    [InlineData("confirm", "de", "Bestätigung wird gespeichert…")]
+    public void Page_VerificationChange_LockHeld_OtherPeersDisabled_StatusText_ThenEnabled(
+        string trigger, string language, string busy)
+    {
+        VerdictApp alice = net.Open("Alice", 1, peerStore: net.PatientPeers("Alice"));
+        if (language == "de")
+        {
+            Assert.Null(alice.SetLanguage(VerdictSettings.LanguageGerman));
+        }
+
+        string bob = AddPeer(alice, "Bob", 70, verified: true);
+        string carol = AddPeer(alice, "Carol", 71, verified: true);
+        string dave = AddPeer(alice, "Dave", 72, verified: false);
+        string eve = AddPeer(alice, "Eve", 73, verified: false);
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        AssertStatusIdle(cut);
+        Row(cut, dave).QuerySelector("button.verify")!.Click();
+        cut.WaitForAssertion(() => Assert.NotNull(Row(cut, dave).QuerySelector(".compare")), Wait.Limit);
+        string clicked = trigger == "unverify" ? bob : dave;
+        string selector = trigger == "unverify" ? "button.unverify" : ".compare button.confirm";
+
+        using (net.HoldLock("Alice"))
+        {
+            Row(cut, clicked).QuerySelector(selector)!.Click();
+
+            cut.WaitForAssertion(
+                () =>
+                {
+                    AssertBusy(Row(cut, clicked).QuerySelector(selector)!);
+                    Assert.Equal(busy, cut.Find("div.peers-busy").TextContent);
+                },
+                Wait.Limit);
+            IElement status = cut.Find("div.peers-busy");
+            Assert.Equal("status", status.GetAttribute("role"));
+            Assert.Equal("polite", status.GetAttribute("aria-live"));
+            List<IElement> others = OtherPeerButtons(cut, clicked).ToList();
+            Assert.Equal(3, others.Count);
+            Assert.All(others, button =>
+            {
+                Assert.True(button.HasAttribute("disabled"));
+                Assert.False(button.HasAttribute("aria-busy"));
+            });
+            if (trigger == "unverify")
+            {
+                Assert.NotNull(Row(cut, dave).QuerySelector(".compare button.confirm[disabled]"));
+            }
+        }
+
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Equal(trigger == "confirm", alice.Peers.Single(peer => peer.Id == dave).Verified);
+                AssertStatusIdle(cut);
+                Assert.All(cut.FindAll("li.peer button"), button => Assert.False(button.HasAttribute("disabled")));
+            },
+            Wait.Limit);
+        Assert.NotEmpty(Row(cut, carol).QuerySelectorAll("button.unverify"));
+        Assert.NotEmpty(Row(cut, eve).QuerySelectorAll("button.verify"));
+        Assert.Empty(cut.FindAll(".verify-error"));
+    }
+
+    // Job 968 AC-2, AC-6: Add says "Adding peer…" in the status region while it waits for the lock (EN and DE); the
+    // region is in the DOM and empty before and after.
+    [Theory]
+    [InlineData("en", "Adding peer…")]
+    [InlineData("de", "Kontakt wird hinzugefügt…")]
+    public void Page_Add_LockHeld_StatusText_ThenEmpty(string language, string busy)
+    {
+        VerdictApp alice = net.Open("Alice", 1, peerStore: net.PatientPeers("Alice"));
+        if (language == "de")
+        {
+            Assert.Null(alice.SetLanguage(VerdictSettings.LanguageGerman));
+        }
+
+        VerdictApp bob = net.Open("Bob", 2);
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        AssertStatusIdle(cut);
+        cut.Find("textarea.paste").Change(bob.OwnCard!);
+
+        using (net.HoldLock("Alice"))
+        {
+            cut.Find("button.add").Click();
+
+            cut.WaitForAssertion(() => Assert.Equal(busy, cut.Find("div.peers-busy").TextContent), Wait.Limit);
+            AssertBusy(cut.Find("button.add"));
+        }
+
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Single(cut.FindAll("li.peer"));
+                AssertStatusIdle(cut);
+            },
+            Wait.Limit);
+    }
+
+    // Job 968 AC-2, AC-6: Create invite code says "Creating invite code…" while the upload is held open (EN and DE),
+    // a text of its own, and the region is empty once the code shows.
+    [Theory]
+    [InlineData("en", "Creating invite code…")]
+    [InlineData("de", "Einladungscode wird erstellt…")]
+    public void Page_CreateInvite_UploadHeld_StatusText_ThenEmpty(string language, string busy)
+    {
+        using RelaySwitch relay = new();
+        VerdictApp alice = net.Open("Alice", 1, relaySwitch: relay);
+        if (language == "de")
+        {
+            Assert.Null(alice.SetLanguage(VerdictSettings.LanguageGerman));
+        }
+
+        IRenderedComponent<PeersPage> cut = pages.Render<PeersPage>(alice);
+        AssertStatusIdle(cut);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        relay.Hold = release.Task;
+
+        cut.Find("button.create-invite").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(busy, cut.Find("div.peers-busy").TextContent), Wait.Limit);
+        AssertBusy(cut.Find("button.create-invite"));
+        release.SetResult();
+        cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Single(cut.FindAll("textarea.invite-code"));
+                AssertStatusIdle(cut);
+            },
+            Wait.Limit);
+    }
+
+    // Job 968 AC-6: the three busy texts differ, in each language.
+    [Fact]
+    public void BusyTexts_DifferPerAction()
+    {
+        VerdictApp alice = net.Open("Alice", 1);
+        foreach (string language in new[] { VerdictSettings.LanguageEnglish, VerdictSettings.LanguageGerman })
+        {
+            Assert.Null(alice.SetLanguage(language));
+            string[] texts =
+            [
+                alice.Texts.Get("BusyCreatingInvite"),
+                alice.Texts.Get("BusyAddingPeer"),
+                alice.Texts.Get("BusySavingVerification"),
+            ];
+            Assert.Equal(3, texts.Distinct(StringComparer.Ordinal).Count());
+            Assert.All(texts, text => Assert.EndsWith("…", text, StringComparison.Ordinal));
+        }
+    }
+
+    // Job 968 AC-4: docs/desktop.md says the other peers' buttons are disabled (the old "does nothing" sentence is
+    // gone) and documents the status region, the form focus and the announcement.
+    [Fact]
+    public void Docs_DescribeDisabledButtonsStatusFocusAndAnnouncement()
+    {
+        string docs = string.Join(' ', File.ReadAllText(Path.Combine(LocalisationTests.RepoRoot(), "docs", "desktop.md"))
+            .Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries));
+
+        Assert.DoesNotContain("a click on another peer's button meanwhile does nothing", docs, StringComparison.Ordinal);
+        Assert.Contains(
+            "every other peer's Verify, Remove verification and They match button is disabled meanwhile",
+            docs,
+            StringComparison.Ordinal);
+        Assert.Contains("`div.peers-busy`, `role=\"status\"`, `aria-live=\"polite\"`", docs, StringComparison.Ordinal);
+        Assert.Contains("Opening a form moves focus to its first field", docs, StringComparison.Ordinal);
+        Assert.Contains("\"Suggestion accepted: <change line>\"", docs, StringComparison.Ordinal);
+    }
+
+    /// <summary>The status region is in the DOM, polite, and holds no text.</summary>
+    private static void AssertStatusIdle(IRenderedComponent<PeersPage> cut)
+    {
+        IElement status = cut.Find("div.peers-busy");
+        Assert.Equal("polite", status.GetAttribute("aria-live"));
+        Assert.Equal("", status.TextContent);
+    }
+
+    /// <summary>Every Verify, Remove verification and They match button in the rows of the other peers.</summary>
+    private static IEnumerable<IElement> OtherPeerButtons(IRenderedComponent<PeersPage> cut, string clicked)
+    {
+        return cut.FindAll("li.peer")
+            .Where(row => row.GetAttribute("data-id") != clicked)
+            .SelectMany(row => row.QuerySelectorAll("button.verify, button.unverify, .compare button.confirm"));
+    }
+
+    /// <summary>Adds a peer with made-up keys (no instance of its own) and returns its id.</summary>
+    private static string AddPeer(VerdictApp app, string name, byte seed, bool verified)
+    {
+        PublicIdentity card = new(name, Instances.Bytes(seed), Instances.Bytes((byte)(seed + 40)));
+        Assert.Null(app.AddPeer(PeerCard.Format(card)));
+        string id = app.Peers.Single(peer => peer.Name == name).Id;
+        if (verified)
+        {
+            Assert.Null(app.MarkVerified(id));
+        }
+
+        return id;
+    }
+
     /// <summary>The state lock is free: <see cref="VerdictApp.Peers"/> and <see cref="VerdictApp.Find"/>, which take
     /// it, complete on another thread.</summary>
     private static void AssertStateLockFree(VerdictApp app)
