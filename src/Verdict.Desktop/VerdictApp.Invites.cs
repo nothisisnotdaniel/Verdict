@@ -550,7 +550,7 @@ internal sealed partial class VerdictApp
 
         string name = peer.Name;
         string? warning = null;
-        // Without the identity lock held: one try, no wait, as this runs under the state lock, which is never held
+        // When the identity lock is not already held: one try, no wait, as this runs under the state lock, which is never held
         // while waiting for it. When another program holds it, Receive waits for it outside the state lock.
         Action<PeerBook> change = current =>
         {
