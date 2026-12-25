@@ -54,8 +54,10 @@ internal sealed class ClientShare
     }
 
     /// <summary>The network an invite also counts for: <c>a.b.c.0/24</c> for IPv4 (also IPv4-mapped IPv6, and a
-    /// 6to4 address in <c>2002::/16</c>, by the IPv4 address in its bytes 2 to 5), <c>prefix::/48</c> for other
-    /// IPv6, the text itself when it is no address. Messages and the rate limit do not use it.</summary>
+    /// 6to4 address in <c>2002::/16</c> whose IPv4 address in bytes 2 to 5 is global), <c>prefix::/48</c> for other
+    /// IPv6 (also a 6to4 address whose embedded IPv4 is in an IANA special-purpose range, such as 10/8 or
+    /// 198.51.100/24, so clients behind a misconfigured 6to4 relay do not share one /24), the text itself when it is
+    /// no address. Messages and the rate limit do not use it.</summary>
     internal static string NetworkPrefixOf(string client)
     {
         if (!IPAddress.TryParse(client, out IPAddress? address))
@@ -75,12 +77,37 @@ internal sealed class ClientShare
             return new IPAddress(bytes).ToString() + "/24";
         }
 
-        if (bytes[0] == 0x20 && bytes[1] == 0x02)
+        if (bytes[0] == 0x20 && bytes[1] == 0x02 && IsGlobalIpv4(bytes.AsSpan(2, 4)))
         {
             return new IPAddress([bytes[2], bytes[3], bytes[4], 0]).ToString() + "/24";
         }
 
         Array.Clear(bytes, 6, 10);
         return new IPAddress(bytes).ToString() + "/48";
+    }
+
+    /// <summary>Whether the IPv4 address in <paramref name="ipv4"/> (4 bytes) is outside every IANA special-purpose
+    /// IPv4 range: 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24,
+    /// 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4 and 240/4.</summary>
+    private static bool IsGlobalIpv4(ReadOnlySpan<byte> ipv4)
+    {
+        byte a = ipv4[0];
+        byte b = ipv4[1];
+        byte c = ipv4[2];
+        bool special = a == 0
+            || a == 10
+            || (a == 100 && (b & 0xC0) == 64)
+            || a == 127
+            || (a == 169 && b == 254)
+            || (a == 172 && (b & 0xF0) == 16)
+            || (a == 192 && b == 0 && c == 0)
+            || (a == 192 && b == 0 && c == 2)
+            || (a == 192 && b == 88 && c == 99)
+            || (a == 192 && b == 168)
+            || (a == 198 && (b & 0xFE) == 18)
+            || (a == 198 && b == 51 && c == 100)
+            || (a == 203 && b == 0 && c == 113)
+            || a >= 224;
+        return !special;
     }
 }

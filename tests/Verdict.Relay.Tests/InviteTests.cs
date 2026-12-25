@@ -464,17 +464,18 @@ public sealed class InviteTests : IDisposable
         Assert.Equal(3, host.Store.InviteCount);
     }
 
-    // Job 820, AC-1 and AC-5: a 6to4 address shares the network bucket of the IPv4 /24 embedded in it.
+    // Job 820, AC-1 and AC-5; job 976, AC-8: a 6to4 address with a global embedded IPv4 shares the network bucket
+    // of that IPv4 /24; one with a non-global embedded IPv4 keeps its /48.
     [Fact]
     public async Task Post_WhenA6to4AddressAndItsEmbeddedIpv4Share24_Is429ForThat24()
     {
         using RelayHost host = new(folder, Relays.Clock(), Caps(1000, 20, networkMaxInvites: 2));
-        using HttpResponseMessage first = await PutAsync(host.Client, Id(1), Card, "198.51.100.1");
-        using HttpResponseMessage second = await PutAsync(host.Client, Id(2), Card, "2002:c633:6402::1");
+        using HttpResponseMessage first = await PutAsync(host.Client, Id(1), Card, "8.1.2.1");
+        using HttpResponseMessage second = await PutAsync(host.Client, Id(2), Card, "2002:0801:0202::1");
 
-        using HttpResponseMessage third = await PutAsync(host.Client, Id(3), Card, "2002:c633:6403:5::1");
+        using HttpResponseMessage third = await PutAsync(host.Client, Id(3), Card, "2002:0801:0203:5::1");
         int countAfterRefusal = host.Store.InviteCount;
-        using HttpResponseMessage other = await PutAsync(host.Client, Id(3), Card, "2002:c633:6501::1");
+        using HttpResponseMessage other = await PutAsync(host.Client, Id(3), Card, "2002:0801:0301::1");
 
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         Assert.Equal(HttpStatusCode.Created, second.StatusCode);
@@ -483,6 +484,22 @@ public sealed class InviteTests : IDisposable
         Assert.Equal(2, countAfterRefusal);
         Assert.Equal(HttpStatusCode.Created, other.StatusCode);
         Assert.Equal(3, host.Store.InviteCount);
+    }
+
+    // Job 976, AC-8: a 6to4 address that embeds 198.51.100/24 (special-purpose) is not counted in that /24.
+    [Fact]
+    public async Task Post_WhenA6to4AddressEmbedsANonGlobalIpv4_IsNotCountedInThat24()
+    {
+        using RelayHost host = new(folder, Relays.Clock(), Caps(1000, 20, networkMaxInvites: 1));
+        using HttpResponseMessage first = await PutAsync(host.Client, Id(1), Card, "198.51.100.1");
+        using HttpResponseMessage sixToFour = await PutAsync(host.Client, Id(2), Card, "2002:c633:6402::1");
+        using HttpResponseMessage native = await PutAsync(host.Client, Id(3), Card, "198.51.100.2");
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, sixToFour.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, native.StatusCode);
+        Assert.Equal("network full", await native.Content.ReadAsStringAsync());
+        Assert.Equal(2, host.Store.InviteCount);
     }
 
     // Job 747, AC-3: client full wins over network full, network full over an id that exists.
@@ -590,14 +607,63 @@ public sealed class InviteTests : IDisposable
     [InlineData("198.51.100.7", "198.51.100.7", "198.51.100.0/24")]
     [InlineData("::ffff:198.51.100.7", "198.51.100.7", "198.51.100.0/24")]
     [InlineData("unknown", "unknown", "unknown")]
-    // Job 820, AC-4 and AC-6: a 6to4 address counts by its embedded IPv4 /24; outside 2002::/16 the /48 stays.
-    [InlineData("2002:c633:6407:1:2:3:4:5", "2002:c633:6407:1::/64", "198.51.100.0/24")]
-    [InlineData("2002:c633:64ff::1", "2002:c633:64ff::/64", "198.51.100.0/24")]
-    [InlineData("2002:c633:6401:1:2:3:4:5", "2002:c633:6401:1::/64", "198.51.100.0/24")]
+    // Job 820, AC-4 and AC-6: outside 2002::/16 the /48 stays. Job 976, AC-6: 198.51.100/24 is special-purpose, so
+    // a 6to4 address embedding it keeps its /48; mapped special-purpose IPv4 still counts by its /24.
+    [InlineData("2002:c633:6407:1:2:3:4:5", "2002:c633:6407:1::/64", "2002:c633:6407::/48")]
+    [InlineData("2002:c633:64ff::1", "2002:c633:64ff::/64", "2002:c633:64ff::/48")]
+    [InlineData("2002:c633:6401:1:2:3:4:5", "2002:c633:6401:1::/64", "2002:c633:6401::/48")]
     [InlineData("2003:c633:6401::1", "2003:c633:6401::/64", "2003:c633:6401::/48")]
+    [InlineData("2003:0801:0203::1", "2003:801:203::/64", "2003:801:203::/48")]
+    [InlineData("10.0.0.1", "10.0.0.1", "10.0.0.0/24")]
+    [InlineData("::ffff:10.0.0.1", "10.0.0.1", "10.0.0.0/24")]
+    [InlineData("8.1.2.3", "8.1.2.3", "8.1.2.0/24")]
+    // Job 976, AC-1: a global embedded IPv4 still counts by its /24.
+    [InlineData("2002:0801:0203::", "2002:801:203::/64", "8.1.2.0/24")]
+    [InlineData("2002:0801:02ff:1:2:3:4:5", "2002:801:2ff:1::/64", "8.1.2.0/24")]
     public void Prefixes_AreThe64AndThe48_OrTheAddressAndThe24(string client, string prefix, string network)
     {
         Assert.Equal(prefix, ClientShare.PrefixOf(client));
+        Assert.Equal(network, ClientShare.NetworkPrefixOf(client));
+    }
+
+    // Job 976, AC-2 and AC-5: a 6to4 address whose embedded IPv4 is in an IANA special-purpose range keeps its /48;
+    // just outside a range (172.15.255.255, 172.32.0.0 and the other neighbours) the embedded /24 counts.
+    [Theory]
+    [InlineData("2002:0001:0203::1", "2002:1:203::/48")]
+    [InlineData("2002:0a00:0001::", "2002:a00:1::/48")]
+    [InlineData("2002:0aff:ffff::", "2002:aff:ffff::/48")]
+    [InlineData("2002:6440:0001::", "2002:6440:1::/48")]
+    [InlineData("2002:647f:ffff::", "2002:647f:ffff::/48")]
+    [InlineData("2002:7f00:0001::", "2002:7f00:1::/48")]
+    [InlineData("2002:a9fe:0101::", "2002:a9fe:101::/48")]
+    [InlineData("2002:ac10:0000::", "2002:ac10::/48")]
+    [InlineData("2002:ac1f:ffff::", "2002:ac1f:ffff::/48")]
+    [InlineData("2002:c000:0001::", "2002:c000:1::/48")]
+    [InlineData("2002:c000:0201::", "2002:c000:201::/48")]
+    [InlineData("2002:c058:6301::", "2002:c058:6301::/48")]
+    [InlineData("2002:c0a8:0101::", "2002:c0a8:101::/48")]
+    [InlineData("2002:c612:0001::", "2002:c612:1::/48")]
+    [InlineData("2002:c613:ffff::", "2002:c613:ffff::/48")]
+    [InlineData("2002:c633:6401::", "2002:c633:6401::/48")]
+    [InlineData("2002:cb00:7101::", "2002:cb00:7101::/48")]
+    [InlineData("2002:e000:0001::", "2002:e000:1::/48")]
+    [InlineData("2002:efff:ffff::", "2002:efff:ffff::/48")]
+    [InlineData("2002:f000:0001::", "2002:f000:1::/48")]
+    [InlineData("2002:ffff:ffff::", "2002:ffff:ffff::/48")]
+    [InlineData("2002:ac0f:ffff::", "172.15.255.0/24")]
+    [InlineData("2002:ac20:0000::", "172.32.0.0/24")]
+    [InlineData("2002:0100:0001::", "1.0.0.0/24")]
+    [InlineData("2002:0b00:0001::", "11.0.0.0/24")]
+    [InlineData("2002:643f:ffff::", "100.63.255.0/24")]
+    [InlineData("2002:6480:0001::", "100.128.0.0/24")]
+    [InlineData("2002:a9fd:0101::", "169.253.1.0/24")]
+    [InlineData("2002:c001:0001::", "192.1.0.0/24")]
+    [InlineData("2002:c611:ffff::", "198.17.255.0/24")]
+    [InlineData("2002:c614:0001::", "198.20.0.0/24")]
+    [InlineData("2002:c633:6501::", "198.51.101.0/24")]
+    [InlineData("2002:dfff:ffff::", "223.255.255.0/24")]
+    public void NetworkPrefixOf_A6to4WithANonGlobalIpv4_IsThe48_JustOutsideTheEmbedded24(string client, string network)
+    {
         Assert.Equal(network, ClientShare.NetworkPrefixOf(client));
     }
 
