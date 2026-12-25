@@ -2156,9 +2156,16 @@ q.reason-text {
   white-space: pre-line;
 }
 
-/* In a narrow window the Reopen row (which never wraps or shrinks) goes under the decision text, at the left, with
-   any refusal under it, so the left column keeps the banner's width. */
-@media (max-width: 760px) {
+/* The Request page's article is the container the Decided banner measures itself against: the banner has no
+   horizontal margin and the article no padding, so the container's width is the banner's border-box width. */
+.request-detail {
+  container: request-detail / inline-size;
+}
+
+/* When the banner itself is narrower than 640px, whatever the window and the sidebar, the Reopen row (which never
+   wraps or shrinks) goes under the decision text, at the left, with any refusal under it, so the left column keeps
+   the banner's width. */
+@container request-detail (width < 640px) {
   .decided-banner {
     flex-direction: column;
     align-items: stretch;
