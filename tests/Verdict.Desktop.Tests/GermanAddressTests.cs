@@ -87,8 +87,7 @@ public sealed partial class GermanAddressTests
         Assert.Equal("Das Relay hat die Einladung abgelehnt. Bitte versuchen Sie es später erneut.", refused);
         Assert.Equal("Kontaktkarte oder Einladungscode einfügen.", hint);
         Assert.Equal("{0} ist auch für Gruppe oder andere lesbar.", open);
-        Assert.Single(PlaceholderPattern().Matches(open));
-        Assert.Equal("{0}", PlaceholderPattern().Match(open).Value);
+        Assert.Equal("{0}", Assert.Single(PlaceholderPattern().Matches(open)).Value);
         Assert.Empty(PlaceholderPattern().Matches(refused));
         Assert.Empty(PlaceholderPattern().Matches(hint));
     }
