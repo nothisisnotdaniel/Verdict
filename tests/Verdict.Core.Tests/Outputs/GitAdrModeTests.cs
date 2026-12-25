@@ -15,6 +15,7 @@ public sealed class GitAdrModeTests : IDisposable
 
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode OwnerWrites = OwnerOnly | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+    private const UnixFileMode OwnerReadsGroup = OwnerOnly | UnixFileMode.GroupRead;
     private const UnixFileMode ReadOnly = UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
 
     private static readonly DateTime Written = new(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
@@ -60,6 +61,74 @@ public sealed class GitAdrModeTests : IDisposable
         Assert.Contains("status: superseded by " + NewName, File.ReadAllLines(repo.Adr(OldName)));
         Assert.Equal(ReadOnly, File.GetUnixFileMode(repo.Adr(OldName)));
         File.SetUnixFileMode(repo.Adr(OldName), OwnerOnly);
+    }
+
+    // Job 896 AC-1 and AC-6: set-user-ID, set-group-ID and sticky are dropped silently; 0755 stays as it was.
+    [UnixSpecialBitsFact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task SupersededAdrDropsTheSpecialBits()
+    {
+        using GitRepo repo = new();
+        GitAdrChannel channel = repo.Channel();
+        await channel.PublishAsync(Records.Decided(), CancellationToken.None);
+        File.SetUnixFileMode(repo.Adr(OldName), UnixSpecialBitsFactAttribute.Requested);
+        UnixFileMode before = File.GetUnixFileMode(repo.Adr(OldName));
+        Assert.NotEqual(UnixFileMode.None, before & UnixSpecialBitsFactAttribute.Special);
+        Assert.Equal(UnixSpecialBitsFactAttribute.Permissions, before & ~UnixSpecialBitsFactAttribute.Special);
+
+        PublishResult result = await channel.PublishAsync(RoundTwo(), CancellationToken.None);
+
+        Assert.Equal(PublishOutcome.Published, result.Outcome);
+        Assert.Null(result.Error);
+        Assert.Contains("status: superseded by " + NewName, File.ReadAllLines(repo.Adr(OldName)));
+        Assert.Equal(UnixSpecialBitsFactAttribute.Permissions, File.GetUnixFileMode(repo.Adr(OldName)));
+        File.SetUnixFileMode(repo.Adr(OldName), OwnerOnly);
+    }
+
+    // Job 896 AC-2: a mode without special bits is kept exactly.
+    [UnixFact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task SupersededAdrKeepsMode0640()
+    {
+        using GitRepo repo = new();
+        GitAdrChannel channel = repo.Channel();
+        await channel.PublishAsync(Records.Decided(), CancellationToken.None);
+        File.SetUnixFileMode(repo.Adr(OldName), OwnerReadsGroup);
+
+        PublishResult result = await channel.PublishAsync(RoundTwo(), CancellationToken.None);
+
+        Assert.Equal(PublishOutcome.Published, result.Outcome);
+        Assert.Contains("status: superseded by " + NewName, File.ReadAllLines(repo.Adr(OldName)));
+        Assert.Equal(OwnerReadsGroup, File.GetUnixFileMode(repo.Adr(OldName)));
+        File.SetUnixFileMode(repo.Adr(OldName), OwnerOnly);
+    }
+
+    // Job 896 AC-3: the doc comment, the inline comment and docs/outputs.md say the special bits are dropped.
+    [Fact]
+    public void DocsSayTheSpecialBitsAreDropped()
+    {
+        string source = Regex.Replace(
+            RepoFiles.ReadText("src", "Verdict.Outputs", "GitAdrChannel.cs"),
+            @"\s+(///|//)?\s*",
+            " ");
+        string docs = Regex.Replace(RepoFiles.ReadText("docs", "outputs.md"), @"\s+", " ");
+
+        Assert.Contains("File.SetUnixFileMode(stream.SafeFileHandle, kept & PermissionBits);", source,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "the old file's permission bits (read, write and execute, without set-user-ID, set-group-ID and sticky)",
+            source,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "keeps the permission bits it had (the temp file is created with the default mode), without the "
+            + "set-user-ID, set-group-ID and sticky bits, which are dropped silently",
+            source,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "the old file's permission bits (read, write and execute, 0777) before the move, without set-user-ID, "
+            + "set-group-ID and sticky, which are dropped silently",
+            docs,
+            StringComparison.Ordinal);
     }
 
     // AC-3: with the mode set by path, the file swapped in at the temp path would get the old ADR's mode.
@@ -184,6 +253,14 @@ public sealed class GitAdrModeTests : IDisposable
             target.EndsWith(".SafeFileHandle", StringComparison.Ordinal),
             "GitAdrChannel.cs sets a file mode on '" + target + "'. Pass the stream's handle directly "
             + "(stream.SafeFileHandle), never a path: this check reads only the first argument's text."));
+    }
+
+    private static DecisionRecord RoundTwo()
+    {
+        return Records.With(
+            question: "Which database now?",
+            round: 2,
+            supersedes: new DecisionRef("request-1", 1));
     }
 
     private string Marked()
