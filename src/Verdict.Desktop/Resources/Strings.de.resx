@@ -232,7 +232,7 @@
     <value>Ihr Fingerabdruck</value>
   </data>
   <data name="AddPeerHint" xml:space="preserve">
-    <value>Füge eine Kontaktkarte oder einen Einladungscode ein.</value>
+    <value>Kontaktkarte oder Einladungscode einfügen.</value>
   </data>
   <data name="AddPeer" xml:space="preserve">
     <value>Kontakt hinzufügen</value>
@@ -1024,7 +1024,7 @@
     <value>{0} gehört einem anderen Benutzer.</value>
   </data>
   <data name="IdentityEndingOpenToOthers" xml:space="preserve">
-    <value>{0} gewährt Gruppe oder anderen Zugriff.</value>
+    <value>{0} ist auch für Gruppe oder andere lesbar.</value>
   </data>
   <data name="IdentityEndingNotOpened" xml:space="preserve">
     <value>{0} konnte nicht geöffnet werden.</value>

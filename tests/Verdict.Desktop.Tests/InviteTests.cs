@@ -479,7 +479,7 @@ public sealed class InviteTests : IDisposable
 
         relay.Answers = HttpStatusCode.TooManyRequests;
         Assert.Equal(
-            "Das Relay hat die Einladung abgelehnt. Versuche es später noch einmal.",
+            "Das Relay hat die Einladung abgelehnt. Bitte versuchen Sie es später erneut.",
             german.Fixed(await bob.AcceptInviteAsync(code)));
         relay.Answers = null;
         relay.Down = true;
