@@ -332,7 +332,7 @@ sends nothing; the reasons are `development build` (version `0.0.0-local`, the d
 the Docker image never updates; rebuild it instead), `not a single-file executable` (`dotnet run`, a normal publish,
 `dotnet verdict-relay.dll`, tests) and `unsupported runtime` (anything but `osx-arm64`, `win-x64`, `linux-x64`,
 `linux-arm64`). An updatable relay checks 5 minutes after start and then every `UpdateIntervalHours`; each check
-logs exactly one line.
+logs exactly one line (a failed move of the older rollback copy, under **Failures**, adds one warning before it).
 
 **A check.** One `GET https://api.github.com/repos/nothisisnotdaniel/Verdict/releases?per_page=100` with
 `User-Agent: verdict-relay/<version>` and no token. Drafts and tags other than `vX.Y.Z` / `vX.Y.Z-develop.N` are
@@ -349,18 +349,31 @@ download), downloads `SHA256SUMS` (at most 1 MiB; the release list too) and the 
 the one `<64 hex>  <name>` line for it, and copies the single entry `verdict-relay-<v>-<rid>/verdict-relay[.exe]`
 into `.update/`. It gets the old file mode (Unix). Then the running executable is renamed to
 `verdict-relay.previous[.exe]` (replacing an older one) and the new one takes its name; `appsettings.json` and the
-data folder are not touched. `.update/` is deleted, the log says `Updated from <old> to <new>, restarting.`, and the
-relay stops gracefully.
+data folder are not touched. A `verdict-relay.older[.exe]` left by an earlier failure is deleted (a delete that fails
+is left for the next successful update). `.update/` is deleted, the log says
+`Updated from <old> to <new>, restarting.`, and the relay stops gracefully.
 
 **Failures.** A network error or timeout, a non-2xx answer, a redirect off HTTPS, an unreadable list, a missing
 archive or `SHA256SUMS`, no or two lines for the archive, a hash mismatch, an archive without the entry, a body over
 its cap, a folder that is not writable or a rename that fails: the running executable stays (a failed rename is
 undone), `.update/` is deleted, and one warning `Update failed: <reason>; keeping <v>.` is logged with a fixed reason
 (never a URL, header or server text). The next interval checks again. A leftover `.update/` (a crash mid-update) is
-deleted at the next start.
+deleted at the next start. Only a successful update deletes `verdict-relay.older[.exe]`; a failure leaves it as it is.
+
+When the new executable cannot take the old one's place and the old one cannot be moved back either, the old
+executable is only at `verdict-relay.previous[.exe]` and `verdict-relay[.exe]` is missing. The older rollback copy
+(the `verdict-relay.previous[.exe]` from before this update, moved into `.update/previous` for the swap) is then moved
+next to it as `verdict-relay.older[.exe]`, replacing a left-over one, and the warning is `Update failed: the
+executable cannot be replaced or put back; it is only at verdict-relay.previous, rename it by hand; the older copy is
+at verdict-relay.older; keeping <v>.` (the text names `verdict-relay.older` without `.exe` on Windows too, like
+`verdict-relay.previous`). With no older copy (no `verdict-relay.previous` before the update) the text ends after
+`rename it by hand`. When the move of the older copy fails, the log first holds the fixed warning `Update: the older
+rollback copy cannot be moved next to verdict-relay.previous; it is deleted with .update.`, then the text without the
+older copy; the copy goes with `.update/`. No restart in either case.
 
 The file moves of the swap go through an internal hook, `RelayUpdateService.MoveFile` (default `File.Move`), so a test
-makes renames fail; the path where the undo fails too (only `verdict-relay.previous` is left) is tested.
+makes renames fail; the path where the undo fails too (only `verdict-relay.previous` is left, the older copy at
+`verdict-relay.older`) is tested, and so is a failed move of the older copy to `verdict-relay.older`.
 
 **Restart.** After an update `Program.Run` returns exit code 75 under a service manager, which starts the new
 executable: systemd (`Restart=always`), launchd (`KeepAlive`; detected by `XPC_SERVICE_NAME=com.verdict.relay`) and
@@ -377,7 +390,10 @@ these changes once; until then its checks log `the executable folder is not writ
 executable folder can stay owned by root and read-only to the relay (drop `ReadWritePaths` from the unit).
 
 **Rollback.** Stop the service, rename `verdict-relay.previous[.exe]` back to `verdict-relay[.exe]`, set
-`UpdatesEnabled=false` so it does not update again, and start the service. Nothing rolls back by itself when a new
+`UpdatesEnabled=false` so it does not update again, and start the service. To go back one version further, or when
+`verdict-relay.previous[.exe]` does not start, rename `verdict-relay.older[.exe]` (kept only after an update whose
+undo failed, see **Failures**) to `verdict-relay[.exe]` in the same way; on Unix check that it is still executable
+(`chmod +x`). Nothing rolls back by itself when a new
 version fails to start.
 
 **Trust model.** Anyone who can publish a release in the repository can run code on every relay that updates. The

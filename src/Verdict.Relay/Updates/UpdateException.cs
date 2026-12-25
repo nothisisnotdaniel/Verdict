@@ -25,6 +25,12 @@ internal sealed class UpdateException : Exception
     /// relay keeps running, but the next start needs <c>verdict-relay.previous[.exe]</c> renamed by hand.</summary>
     public const string OnlyPrevious =
         "the executable cannot be replaced or put back; it is only at verdict-relay.previous, rename it by hand";
+
+    /// <summary><see cref="OnlyPrevious"/> when the older rollback copy was kept as
+    /// <c>verdict-relay.older[.exe]</c> (job 1007).</summary>
+    public const string OnlyPreviousOlderKept =
+        OnlyPrevious + "; the older copy is at verdict-relay.older";
+
     public const string NotSaved = "the update files cannot be written";
     public const string Unexpected = "an unexpected error";
 

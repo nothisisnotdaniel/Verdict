@@ -246,13 +246,18 @@ internal sealed class RelayUpdateService : BackgroundService
 
     /// <summary>Puts <paramref name="fresh"/> in place of <paramref name="executable"/>, which becomes
     /// <c>verdict-relay.previous[.exe]</c>. Renames only (a running executable can be renamed on every OS); any
-    /// step that fails is undone, an older <c>.previous</c> file included.</summary>
+    /// step that fails is undone, an older <c>.previous</c> file included. When the undo fails too, the older
+    /// <c>.previous</c> file is kept as <c>verdict-relay.older[.exe]</c>; a successful swap deletes that
+    /// file.</summary>
     private void Replace(string executable, string fresh, string work, string executableName)
     {
         string folder = Path.GetDirectoryName(executable)!;
         string previous = Path.Combine(
             folder,
             Path.GetFileNameWithoutExtension(executableName) + ".previous" + Path.GetExtension(executableName));
+        string older = Path.Combine(
+            folder,
+            Path.GetFileNameWithoutExtension(executableName) + ".older" + Path.GetExtension(executableName));
         string kept = Path.Combine(work, "previous");
         bool hadPrevious = false;
         try
@@ -281,7 +286,10 @@ internal sealed class RelayUpdateService : BackgroundService
                 }
                 catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
                 {
-                    throw new UpdateException(UpdateException.OnlyPrevious, undo);
+                    string reason = hadPrevious && KeepOlder(kept, older)
+                        ? UpdateException.OnlyPreviousOlderKept
+                        : UpdateException.OnlyPrevious;
+                    throw new UpdateException(reason, undo);
                 }
 
                 throw;
@@ -295,6 +303,49 @@ internal sealed class RelayUpdateService : BackgroundService
             }
 
             throw new UpdateException(UpdateException.NotReplaced, exception);
+        }
+
+        DeleteOlder(older);
+    }
+
+    /// <summary>Moves the older rollback copy out of the work folder to <paramref name="older"/>, replacing a
+    /// left-over one; false (after a fixed warning) when that fails, and the copy goes with the work
+    /// folder.</summary>
+    private bool KeepOlder(string kept, string older)
+    {
+        try
+        {
+            if (File.Exists(older))
+            {
+                File.Delete(older);
+            }
+
+            MoveFile(kept, older);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            log.LogWarning(
+                "Update: the older rollback copy cannot be moved next to verdict-relay.previous; "
+                + "it is deleted with .update.");
+            return false;
+        }
+    }
+
+    /// <summary>After a successful swap the older rollback copy is no longer needed; a delete that fails is left
+    /// for the next successful update.</summary>
+    private static void DeleteOlder(string older)
+    {
+        try
+        {
+            if (File.Exists(older))
+            {
+                File.Delete(older);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Left for the next successful update, as a leftover work folder is.
         }
     }
 
