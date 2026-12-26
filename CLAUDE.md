@@ -17,7 +17,7 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   updates it). `nuget.config` allows nuget.org only. Every assembly is public-signed with `Verdict.snk` (a public
   key only), so every `InternalsVisibleTo` needs `Key="$(VerdictPublicKey)"`; no `NoWarn` of `CS8002` in
   `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs` or `Verdict.Native` (docs/identity.md, "Strong name").
-- **Test command:** `dotnet test` from the repo root (runs `Verdict.slnx`). Agents run it in the foreground, one run at a time, with a time limit (for .NET, add --blame-hang --blame-hang-timeout 120s); the TestResults/ folder is not committed (keep this note free of backticks: the first backticked text on this line is the command).
+- **Test command:** `dotnet test` from the repo root (runs `Verdict.slnx`). Agents run it in the foreground, one run at a time, with a time limit (for .NET, add --blame-hang --blame-hang-timeout 120s); the TestResults/ folder is not committed. Exception for local runs: see the test-run lesson under Lessons (keep this note free of backticks: the first backticked text on this line is the command).
 - **Layout:**
   - `src/Verdict.Core/`: the model, the relay client (`Relay/`: `RelayClient`, `RelayOutbox`, `RelayPoller`),
     signing and sealing (`Identity/`: `Envelope`, `PeerCard`, `PeerBook`, `SignedVerdicts`), the message
@@ -100,3 +100,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Self-update](docs/update.md): the desktop app's updates from the GitHub releases (Velopack): the loop, the
   update settings, channels, `update.log`, the trust model.
 - `docs/decisions/README.md`: the index of the decision records (`docs/decisions/NNN-<slug>.md`) that `/factory grill` writes; read the records whose item or topic your job touches.
+
+## Lessons
+- German texts use formal Sie, like the strings next to them in Strings.de.resx and Fixed.de.resx.
+- In bUnit page tests, find and act through `StaleClick` (`Click`, `Change`, `Act` in `tests/Verdict.Desktop.Tests/StaleClick.cs`); don't write another retry.
+- Full local test runs crash test hosts on this machine. Instead of the full run in **Test command**, run each test project that covers the code you changed, dependents included (a change in `src/Verdict.Core` needs the Core, Desktop and Relay tests), one at a time, with the same --blame-hang options; GitHub CI runs the full suite.
