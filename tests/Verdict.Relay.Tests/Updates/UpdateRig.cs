@@ -57,6 +57,11 @@ internal sealed class UpdateRig : IDisposable
         bin.Path,
         Path.GetFileNameWithoutExtension(Exe) + ".previous" + Path.GetExtension(Exe));
 
+    /// <summary>Where a failed update whose undo failed too keeps the older rollback copy (job 1007).</summary>
+    public string Older => Path.Combine(
+        bin.Path,
+        Path.GetFileNameWithoutExtension(Exe) + ".older" + Path.GetExtension(Exe));
+
     public string WorkFolder => Path.Combine(bin.Path, RelayUpdateService.WorkFolderName);
 
     public string Runtime => Install.RuntimeId!;
