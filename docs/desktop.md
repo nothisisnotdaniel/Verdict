@@ -412,10 +412,9 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   tall at windows from 760 px down to 640 px (126.58 px without a reason; measured in WKWebView, macOS, light and
   dark alike, under the old 760 px breakpoint; the stacked layout is the same). An engine without container
   queries (before Safari/WKWebView 16, WebView2 105, WebKitGTK 2.40) ignores the block and keeps two columns at
-  every width. The row does not wrap or
-  shrink, so below about 647 px window width (about 668 px in German) the stacked row is wider than the banner
-  (measured in WKWebView, macOS: the banner's content box is the window width less 306 px below the 1100 px
-  default); there is no minimum window size.
+  every width. The row does not wrap or shrink, so below about 647 px window width (about 668 px in German) the
+  stacked row is wider than the banner (measured in WKWebView, macOS: the banner's content box is the window width
+  less 306 px below the 1100 px default); there is no minimum window size.
   Windows (WebView2) and Linux (WebKitGTK) are not measured.
   A refusal shows under that row (`role="alert"`). Earlier rounds show as "Round N: <option title>, <date>".
   Options are cards:
