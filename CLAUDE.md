@@ -100,3 +100,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Self-update](docs/update.md): the desktop app's updates from the GitHub releases (Velopack): the loop, the
   update settings, channels, `update.log`, the trust model.
 - `docs/decisions/README.md`: the index of the decision records (`docs/decisions/NNN-<slug>.md`) that `/factory grill` writes; read the records whose item or topic your job touches.
+
+## Lessons
+- German texts use formal Sie, like the strings next to them in Strings.de.resx and Fixed.de.resx.
+- In bUnit, find and click inside one cut.InvokeAsync, and retry on UnknownEventHandlerIdException.
+- Full local test runs crash test hosts on this machine: run only the test projects you touched, with --blame-hang; GitHub CI runs the full suite.
