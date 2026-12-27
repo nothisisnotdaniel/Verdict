@@ -25,7 +25,8 @@ In the [admin console](https://login.tailscale.com/admin):
 1. On the DNS page, turn on **MagicDNS** and **HTTPS Certificates**. Note your tailnet's name there
    (`example.ts.net`).
 2. On the Keys page, generate an **auth key**: not reusable and not ephemeral (Tailscale deletes an ephemeral machine
-   when it goes offline).
+   when it goes offline). If your tailnet's access rules use tags, give the key the tag they expect; otherwise other
+   devices may not reach the relay.
 
 ## 2. Download, check and unpack
 
@@ -138,7 +139,8 @@ notes say so. Only the new and the previous image are kept. The Tailscale image 
 - The updater runs by itself with your Docker rights, which are as good as root's. So whoever can publish a release in
   the Verdict repository can run code on this host. If you do not want that, skip step 6 and run `./updater.sh` when
   you choose.
-- `SHA256SUMS` comes from the same release as the files. It catches a damaged or swapped file, not a malicious release.
+- `SHA256SUMS` comes from the same release as the files. It catches a damaged or mismatched file, not a changed
+  or malicious release.
 - `.env` holds the auth key until you remove it: keep it readable by you only (`chmod 600 .env`). The updater leaves
   out the value of every setting whose name ends in `KEY`, `TOKEN`, `SECRET` or `PASSWORD` from its log files and
   messages.
