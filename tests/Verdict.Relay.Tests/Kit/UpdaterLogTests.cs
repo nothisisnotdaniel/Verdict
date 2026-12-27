@@ -5,6 +5,8 @@ namespace Verdict.Relay.Tests.Kit;
 /// <summary>Job 1049: updater.sh's log, failure command, secrets and cron line.</summary>
 public sealed class UpdaterLogTests
 {
+    private const string Sum = "0000000000000000000000000000000000000000000000000000000000000000";
+
     // ---- Log, failure command and secrets ----
 
     [UnixFact]
@@ -39,6 +41,10 @@ public sealed class UpdaterLogTests
 
         Assert.Equal("failed v0.2.0 did not become healthy; back at v0.1.0", LastLog(rig));
         AssertBackAtOld(rig);
+        Assert.Equal(
+            command.Length > 0,
+            rig.KitText("state/last-try.log").Contains(
+                "UPDATE_FAILED_COMMAND did not succeed", StringComparison.Ordinal));
         Assert.Equal("", rig.FakeText("evaluated"));
         Assert.False(File.Exists(Path.Combine(rig.Fake, "evaluated")));
     }
@@ -51,6 +57,8 @@ public sealed class UpdaterLogTests
     [InlineData("OTHER_KEY=\"SECRET\\\"five\"", "SECRET\"five")]
     [InlineData("LONG_KEY=\"SECRETfirst\nSECRETsecond\"", "SECRETfirst\nSECRETsecond")]
     [InlineData("A_KEY=SECRET\nB_KEY=SECRETSECRETsix", "SECRETSECRETsix")]
+    [InlineData("HASH_KEY=#SECRETseven", "#SECRETseven")]
+    [InlineData("PEM_KEY=\"SECRETbegin\\nSECRETend\"  # one line", "SECRETbegin\nSECRETend")]
     public void Secrets_AreInNoLogAndNoMessage(string entry, string printed)
     {
         using KitRig rig = KitRig.Installed();
@@ -83,6 +91,57 @@ public sealed class UpdaterLogTests
 
         Assert.Equal("failed v0.2.0 did not become ***; back at v0.1.0", LastLog(rig));
         Assert.Equal(["1|" + LastLog(rig)], rig.Failures);
+        Assert.Contains(
+            "UPDATE_FAILED_COMMAND did not succeed (exit 3)",
+            rig.KitText("state/last-try.log"),
+            StringComparison.Ordinal);
+    }
+
+    [UnixFact]
+    public void TheFailureCommand_RunsUnderATimeLimit()
+    {
+        using KitRig rig = KitRig.Installed();
+        rig.Release("v0.2.0", "unhealthy");
+
+        Assert.Equal(1, rig.Run().ExitCode);
+
+        string command = rig.Env().Split('\n')
+            .Single(line => line.StartsWith("UPDATE_FAILED_COMMAND=", StringComparison.Ordinal))
+            ["UPDATE_FAILED_COMMAND=".Length..];
+        Assert.Contains(
+            $"-k 5 60 {command} {LastLog(rig)}\n", rig.FakeText("timeouts"), StringComparison.Ordinal);
+    }
+
+    [UnixTheory]
+    [InlineData("flock")]
+    [InlineData("timeout")]
+    public void AMissingProgram_IsNamed(string program)
+    {
+        using KitRig rig = KitRig.Installed();
+
+        // The host's own programs cannot be taken away, so the updater's lookup is made to miss this one.
+        RunResult result = rig.Shell(
+            $"command() {{ [ \"$2\" != {program} ] && builtin command \"$@\"; }}\n"
+            + "export -f command\nverdict-relay/updater.sh");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal($"state-error {program} is not installed", LastLog(rig));
+        Assert.Empty(rig.Calls);
+    }
+
+    [UnixTheory]
+    [InlineData("v0.1.0 v0.2.0 a';true;' start " + Sum)]
+    [InlineData("v0.1.0 v0.2.0 v0.2.0-1 start abc")]
+    public void AnUnfinishedUpdateWithAnOddIdOrHash_IsNotActedOn(string line)
+    {
+        using KitRig rig = KitRig.Installed();
+        Directory.CreateDirectory(rig.PathInKit("state"));
+        File.WriteAllText(rig.PathInKit("state/update"), line + "\n");
+
+        Assert.Equal(1, rig.Run().ExitCode);
+
+        Assert.Equal("state-error state/update cannot be read", LastLog(rig));
+        Assert.Equal(["docker version"], rig.Calls);
     }
 
     // ---- install ----

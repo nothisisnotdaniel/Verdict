@@ -29,17 +29,17 @@ In the [admin console](https://login.tailscale.com/admin):
 
 ## 2. Download, check and unpack
 
-Set `VERSION` to the release you download, without the `v`. The third command must print `OK`; if it does not, stop
-and delete the files. The kit then lives in `~/verdict-relay`; its path may hold only letters, digits, `/`, `.`, `_`
+Set `VERSION` to the release you download, without the `v`. The checksum check must print `OK`; if it does not, nothing
+is unpacked: delete the files. The kit then lives in `~/verdict-relay`; its path may hold only letters, digits, `/`, `.`, `_`
 and `-`.
 
 ```sh
 VERSION=X.Y.Z
 curl -fLO "https://github.com/nothisisnotdaniel/Verdict/releases/download/v$VERSION/verdict-relay-docker-$VERSION.tar.gz"
 curl -fLO "https://github.com/nothisisnotdaniel/Verdict/releases/download/v$VERSION/SHA256SUMS"
-grep " verdict-relay-docker-$VERSION.tar.gz\$" SHA256SUMS | sha256sum -c -
-tar -xzf "verdict-relay-docker-$VERSION.tar.gz"
-mv "verdict-relay-docker-$VERSION" ~/verdict-relay
+grep " verdict-relay-docker-$VERSION.tar.gz\$" SHA256SUMS | sha256sum -c - &&
+  tar -xzf "verdict-relay-docker-$VERSION.tar.gz" &&
+  mv "verdict-relay-docker-$VERSION" ~/verdict-relay
 ```
 
 To also check where the file was built: `gh attestation verify <file> --repo nothisisnotdaniel/Verdict`.
@@ -65,8 +65,9 @@ nano .env
 ./updater.sh
 ```
 
-This takes a few minutes and ends with `installed vX.Y.Z`. If it ends with `not-installed`, the cause is in
-`state/last-try.log`: correct `.env` and run `./updater.sh` again, as often as you need.
+This takes a few minutes, is quiet while it works and ends with `installed vX.Y.Z`. Any other first word names what to
+fix: after `not-installed` the cause is in `state/last-try.log`, after `docker-error`, `lookup-error` or `state-error`
+the line itself says it. Correct it and run `./updater.sh` again, as often as you need.
 
 Then, from a device in your tailnet, ask the relay under its public name. The first answer can take a minute, because
 Tailscale gets the certificate then:
@@ -83,7 +84,8 @@ It must answer `ok`. If it does not, check that HTTPS Certificates is on (step 1
 The key is needed once; the login is now in a Docker volume. Empty `TS_AUTHKEY=` in `.env`, then run
 `docker compose up -d` in `~/verdict-relay`, so the key is no longer in the container's settings either. In the admin
 console, open the machine's menu and choose **Disable key expiry**; otherwise the relay drops out of your tailnet when
-its login expires (after 180 days by default).
+its login expires (after 180 days by default). `docker compose up -d` recreates the containers, so repeat
+`curl https://<RELAY_HOST>/health` from step 4 afterwards.
 
 ## 6. Turn on the updates
 
@@ -101,6 +103,9 @@ downloads the relay for your processor and the release's kit, and uses nothing w
 release's `SHA256SUMS`. It tries the new version alone, without network or your data. Then it stops the relay, copies
 the database, starts the new version and checks that it is healthy and answers under its public name. The relay is
 away for about a minute.
+
+The check of the public name asks inside the Tailscale container, so the updater does not test HTTPS or the
+certificate. The `curl` in step 4 does.
 
 If the new version is not healthy, the updater goes back to the previous one, with the database copy if needed. A
 version that did not start is never tried again; a failed download or an interrupted update is tried again, five
@@ -120,7 +125,11 @@ notes say so. Only the new and the previous image are kept. The Tailscale image 
   `docker compose start relay`.
 - **Get told about a failed update:** set `UPDATE_FAILED_COMMAND` in `.env` to the full path of a program, for example
   a small script that sends a mail. It runs after each failed try, with the log message as its only argument. It is
-  one program, not a command line: no options, and no shell reads it.
+  one program, not a command line: no options, and no shell reads it. If it cannot run or exits with an error,
+  `state/last-try.log` has a line that starts with `UPDATE_FAILED_COMMAND`.
+- **Try a given-up version again:** the log then says `failed-before vX.Y.Z` each hour. Once the cause is fixed (for
+  example an expired Tailscale key or a long outage), remove that version's line from `state/failed` and its lines from
+  `state/tries`, where these files exist.
 - **Backups:** the relay writes a copy of its database each day to `/data/backups` in the volume
   `verdict-relay_relay-data`. The copy from before the last update is in `/data/pre-update`.
 

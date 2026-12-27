@@ -146,6 +146,25 @@ public sealed class KitFilesTests
         Assert.Contains("/verdict-relay/updater.sh >/dev/null", rig.FakeText("crontab"), StringComparison.Ordinal);
     }
 
+    [UnixFact]
+    public void Guide_UnpacksNothingWhenTheChecksumFails()
+    {
+        using KitRig rig = new();
+        rig.Release("v0.2.0");
+        rig.WriteSums("v0.2.0", sums => Regex.Replace(sums, "[0-9a-f]{64}", new string('0', 64)));
+        Directory.Delete(rig.Kit, recursive: true);
+        string download = Regex.Match(Read("README.md"), "```sh\n(.*?)```", RegexOptions.Singleline).Groups[1].Value
+            .Replace("VERSION=X.Y.Z\n", "VERSION=0.2.0\n", StringComparison.Ordinal);
+
+        // As pasted into a terminal: without "set -e".
+        RunResult result = rig.Shell(
+            "command -v sha256sum >/dev/null || sha256sum() { shasum -a 256 \"$@\"; }\n" + download);
+
+        Assert.Contains("FAILED", result.Output, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(rig.Kit));
+        Assert.False(Directory.Exists(Path.Combine(rig.Home, "verdict-relay-docker-0.2.0")));
+    }
+
     private static string Read(params string[] parts)
     {
         return RepoFiles.ReadText(["deploy", "relay", "kit", .. parts]);

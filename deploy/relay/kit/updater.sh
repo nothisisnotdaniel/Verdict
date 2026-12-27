@@ -71,7 +71,8 @@ stop_with() { note "$*"; exit 1; }
 fail() {
   note "$*"
   if [ -n "$failed_command" ]; then
-    timeout -k 5 60 "$failed_command" "$(masked "$*")" </dev/null >/dev/null 2>&1 9>&-
+    timeout -k 5 60 "$failed_command" "$(masked "$*")" </dev/null >/dev/null 2>&1 9>&- ||
+      masked "UPDATE_FAILED_COMMAND did not succeed (exit $?)" >>"$log"
   fi
   exit 1
 }
@@ -120,6 +121,22 @@ add_secret() { # <text>
   done
   secrets[i]=$1
 }
+# Docker Compose can read a secret differently: a "#" right after the "=" is part of the value, and \n in double
+# quotes is a line break.
+add_raw_secrets() { # <line of .env>
+  local raw=${1%$'\r'} part
+  raw=${raw#*[=:]}
+  case $raw in '#'*) add_secret "${raw%%[[:space:]]#*}" ;; esac
+  raw=${raw#"${raw%%[![:space:]]*}"}
+  case $raw in \"*'\n'*) ;; *) return 0 ;; esac
+  raw=${raw#\"}
+  raw=${raw%\"*}'\n'
+  while [ -n "$raw" ]; do
+    part=${raw%%'\n'*}
+    add_secret "$part"
+    raw=${raw#*'\n'}
+  done
+}
 load_settings() {
   local line secret
   while IFS= read -r line || [ -n "$line" ]; do
@@ -129,7 +146,8 @@ load_settings() {
       *[Kk][Ee][Yy] | *[Tt][Oo][Kk][Ee][Nn] | *[Ss][Ee][Cc][Rr][Ee][Tt] | *[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd])
         secret=yes
         add_secret "$value"
-        add_secret "$escaped" ;;
+        add_secret "$escaped"
+        add_raw_secrets "$line" ;;
       RELAY_HOST) relay_host=$value ;;
       VERDICT_TAG) current=$value ;;
       UPDATE_FAILED_COMMAND) failed_command=$value ;;
@@ -426,8 +444,11 @@ printf '%s\\n' '$id' >$COPY/complete && sync" || back_and_finish 'the database c
   complete
 }
 run() {
-  local latest arch runtime unfinished
+  local latest arch runtime unfinished tool
   mkdir -p "$state" || exit 2
+  for tool in flock timeout curl tar gzip docker; do
+    command -v "$tool" >/dev/null 2>&1 || stop_with "state-error $tool is not installed"
+  done
   exec 9>>"$state/lock" || exit 2
   flock -n 9 || finish 'busy another run is at work'
   locked=yes
@@ -442,6 +463,9 @@ run() {
     read -r old new id phase script_hash <"$state/update"
     is_version "$old" && is_version "$new" || stop_with 'state-error state/update cannot be read'
     case $phase in stop | start | restore | restored) ;; *) stop_with 'state-error state/update cannot be read' ;; esac
+    # The id goes into a script for a shell.
+    case $id in '' | *[!A-Za-z0-9.-]*) stop_with 'state-error state/update cannot be read' ;; esac
+    [[ $script_hash =~ ^[0-9a-f]{64}$ ]] || stop_with 'state-error state/update cannot be read'
     : >"$log"
     [ "$current" != "$new" ] || complete
     [ "$current" = "$old" ] ||

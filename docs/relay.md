@@ -326,7 +326,12 @@ delivery: clients keep unsent blobs as "not yet delivered" and retry.
 
 Every release has `verdict-relay-docker-<version>.tar.gz` (job 1049): what a Docker host needs to run the relay
 behind Tailscale and keep it up to date. The source is `deploy/relay/kit/`; its `README.md` is the guide for the host.
-It has not run on a real Docker host yet: the build machine has no Docker, so the tests use a fake one.
+The tests use a fake Docker host. The kit, as first built (before the review's small fixes), was also tried once on a
+real one (arm64 Linux, Docker 29, Compose 5.8): first install of a real release, `install`, updates, going back, a
+killed updater, a wrong checksum, a relay stopped by hand and removing the auth key. In that trial a placeholder stood
+in for the Tailscale container, the Tailscale half of `check.sh` was left out, `crontab` was a fake, and the updates
+came from a local release server over http. Not tried: a real Tailscale login, HTTPS under the public name, amd64, and
+an update from a real release that holds the kit.
 
 **Files.** `updater.sh` (install and update), `check.sh` (does the relay answer under its public name), `compose.yaml`
 and `tailscale/serve.json` (Tailscale and the relay in one network, the relay on `127.0.0.1:5480`, no published port),
@@ -335,7 +340,8 @@ nothing about Tailscale: another setup replaces `check.sh` and the Compose files
 
 **Run.** Cron starts `updater.sh` hourly (`updater.sh install` adds the line). In order:
 
-1. Nothing happens when another run holds `state/lock`, when `state/paused` exists, or when the relay was stopped by
+1. A missing `flock`, `timeout`, `curl`, `tar`, `gzip` or `docker` ends the run with `state-error`. Nothing happens
+   when another run holds `state/lock`, when `state/paused` exists, or when the relay was stopped by
    hand (`VERDICT_TAG` set, relay not running, no unfinished update recorded).
 2. An unfinished update (`state/update`) is settled first. Before `VERDICT_TAG` was written: back to the old version.
    After it: only the remaining steps (images, script), never the old database.
@@ -360,7 +366,8 @@ before the kit.
 
 **Log and secrets.** `state/updater.log` gets one line per run (cut to 1500 lines above 2000), `state/last-try.log` the
 last try's output. `UPDATE_FAILED_COMMAND` names a program that gets the message of each failed try as its one argument,
-for 60 seconds at most and without a shell. `.env` is read as data; the value of each entry whose name ends in `KEY`,
+for 60 seconds at most and without a shell (a failure of it adds a line to
+`state/last-try.log`). `.env` is read as data; the value of each entry whose name ends in `KEY`,
 `TOKEN`, `SECRET` or `PASSWORD` is replaced by `***` in the logs and the message.
 
 **Trust.** The updater runs with Docker rights, so whoever can publish a release can run code on the host, as with the
