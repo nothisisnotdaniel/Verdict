@@ -284,6 +284,8 @@ inviter's mailbox.
 - **Mac**: `deploy/relay/com.verdict.relay.plist` (launchd LaunchDaemon: runs at boot without a login, restarts
   on exit). Set `UserName` to an existing account (or create `_verdictrelay`) that owns the data folder.
 - **Windows**: `deploy/relay/install-windows-service.ps1` (`sc.exe create`, through `UseWindowsService()`).
+- **Docker with Tailscale, ready-made**: the hosting kit from a release, which also installs each new release
+  ("Hosting kit" below). The next bullet is for a container you build from source yourself.
 - **Docker**: `deploy/relay/Dockerfile` and `compose.yaml` (data volume, `restart: unless-stopped`, health check
   with `verdict-relay --health-check`). `compose.yaml` sets `Relay__HostNames__0: "relay.example.ts.net"`: replace
   it with the public name clients use (the Tailscale or Caddy name), or they get `421` ("Host names"); loopback and
@@ -298,7 +300,8 @@ inviter's mailbox.
 1. **Tailscale (default).** Install Tailscale on the relay host and on every decider's machine, all in one tailnet
    (or share the host). Run the relay on loopback and expose it with `tailscale serve --bg 5480`; the relay URL is
    `https://<host>.<tailnet>.ts.net/`. Turn on `TrustForwardedFor` and set `HostNames` to `<host>.<tailnet>.ts.net`
-   (tailscale serve passes that name as `Host`). Nothing is open to the internet.
+   (tailscale serve passes that name as `Host`). Nothing is open to the internet. On a Docker host the hosting kit
+   sets this up, with Tailscale in a container of its own ("Hosting kit" below).
 2. **Port forward + dynamic DNS + Caddy.** For deciders without Tailscale: a dynamic DNS name for the home
    connection, a router port forward of 443 to the host, and Caddy as TLS proxy
    (`relay.example.org { reverse_proxy 127.0.0.1:5480 }`). Turn on `TrustForwardedFor` and set `HostNames` to the
@@ -319,6 +322,60 @@ Keeping the host awake: the relay host must not sleep. On a Mac: `sudo pmset -a 
 `sleep.target suspend.target`; on Windows set the power plan's sleep to "Never". A sleeping host only delays
 delivery: clients keep unsent blobs as "not yet delivered" and retry.
 
+## Hosting kit
+
+Every release has `verdict-relay-docker-<version>.tar.gz` (job 1049): what a Docker host needs to run the relay
+behind Tailscale and keep it up to date. The source is `deploy/relay/kit/`; its `README.md` is the guide for the host.
+The tests use a fake Docker host. The kit, as first built (before the review's small fixes), was also tried once on a
+real one (arm64 Linux, Docker 29, Compose 5.8): first install of a real release, `install`, updates, going back, a
+killed updater, a wrong checksum, a relay stopped by hand and removing the auth key. In that trial a placeholder stood
+in for the Tailscale container, the Tailscale half of `check.sh` was left out, `crontab` was a fake, and the updates
+came from a local release server over http. Not tried: a real Tailscale login, HTTPS under the public name, amd64, and
+an update from a real release that holds the kit.
+
+**Files.** `updater.sh` (install and update), `check.sh` (does the relay answer under its public name), `compose.yaml`
+and `tailscale/serve.json` (Tailscale and the relay in one network, the relay on `127.0.0.1:5480`, no published port),
+`image/Dockerfile` (puts the released program into `runtime-deps`), `.env.example`, `README.md`. `updater.sh` knows
+nothing about Tailscale: another setup replaces `check.sh` and the Compose files and keeps the service name `relay`.
+
+**Run.** Cron starts `updater.sh` hourly (`updater.sh install` adds the line). In order:
+
+1. A missing `flock`, `timeout`, `curl`, `tar`, `gzip` or `docker` ends the run with `state-error`. Nothing happens
+   when another run holds `state/lock`, when `state/paused` exists, or when the relay was stopped by
+   hand (`VERDICT_TAG` set, relay not running, no unfinished update recorded).
+2. An unfinished update (`state/update`) is settled first. Before `VERDICT_TAG` was written: back to the old version.
+   After it: only the remaining steps (images, script), never the old database.
+3. The version is the tag `releases/latest` redirects to. Only an exact `vX.Y.Z` above `VERDICT_TAG` goes on.
+4. The relay archive for the Docker server's processor and, for an update, the kit archive are downloaded over HTTPS
+   with size and time limits. Each must match its one line in `SHA256SUMS`. Then the image is built.
+5. The new version starts alone, without network and data. Then the relay stops, the database is copied to
+   `/data/pre-update` and the new version starts on the real data. It is healthy when the container is, on the wanted
+   image, and `check.sh` succeeds.
+6. `VERDICT_TAG` is written, all images but the new and the old one go, and `updater.sh` is replaced by the one from the
+   checked kit if `bash -n` accepts it. No other file of the kit is ever changed: a release that needs a change there
+   must say so in its notes.
+
+**Going back.** An unhealthy new version is stopped and the old one started; if that is not healthy either, the copy is
+put back first. A copy counts only with the running update's id in its file `complete`, written last. If the old
+version is not healthy even then, `state/update` stays and the next run tries again.
+
+**Tries.** A version that failed its test start or its real start is in `state/failed` and never tried again. A failed
+download, checksum or build and a cut-off update count in `state/tries`, five at most. The first run (`VERDICT_TAG`
+empty) has no limit, needs only the relay archive and leaves `updater.sh` alone, so it also installs a release from
+before the kit.
+
+**Log and secrets.** `state/updater.log` gets one line per run (cut to 1500 lines above 2000), `state/last-try.log` the
+last try's output. `UPDATE_FAILED_COMMAND` names a program that gets the message of each failed try as its one argument,
+for 60 seconds at most and without a shell (a failure of it adds a line to
+`state/last-try.log`). `.env` is read as data; the value of each entry whose name ends in `KEY`,
+`TOKEN`, `SECRET` or `PASSWORD` is replaced by `***` in the logs and the message.
+
+**Trust.** The updater runs with Docker rights, so whoever can publish a release can run code on the host, as with the
+relay's own update. `SHA256SUMS` comes from the same release: it catches a damaged or swapped file, not a hostile
+release.
+
+A new `updater.sh` finds the state files of the one before it, so their form (described at its top) must stay readable.
+
 ## Updates
 
 The relay updates itself from the GitHub releases of `nothisisnotdaniel/Verdict` (job 717), with the same three
@@ -329,7 +386,8 @@ settings, defaults and channel rule as the desktop app ([update.md](update.md)),
 nothing. Otherwise a build that cannot update logs once `Updates are not possible for this build: <reason>.` and
 sends nothing; the reasons are `development build` (version `0.0.0-local`, the default of a local build in
 `Verdict.Relay.csproj`, or a version that is not SemVer), `running in a container` (`DOTNET_RUNNING_IN_CONTAINER`, so
-the Docker image never updates; rebuild it instead), `not a single-file executable` (`dotnet run`, a normal publish,
+the Docker image never updates itself; the hosting kit's updater replaces it, any other image is rebuilt by hand),
+`not a single-file executable` (`dotnet run`, a normal publish,
 `dotnet verdict-relay.dll`, tests) and `unsupported runtime` (anything but `osx-arm64`, `win-x64`, `linux-x64`,
 `linux-arm64`). An updatable relay checks 5 minutes after start and then every `UpdateIntervalHours`; each check
 logs exactly one line (a failed move of the older rollback copy, under **Failures**, adds one warning before it).
@@ -471,3 +529,7 @@ and `Microsoft.Extensions.Hosting.WindowsServices` (10.0.3, the installed runtim
   request), `FakeRestarter` and `LogCapture` (an `ILoggerProvider`). Checks are fired with the fake clock; the tests
   wait for an outcome line in the log. `RestartModeTests` checks the restart choice without restarting anything,
   `RelayUpdateContractTests` reads `release.yml`.
+- Hosting kit (`tests/Verdict.Relay.Tests/Kit/`, not on Windows): `KitRig` packs the real kit with `relay-kit.sh` and
+  runs the real `updater.sh` in a temp folder, with the scripts in `Kit/Fakes/` (`docker`, `curl`, `crontab`, `flock`,
+  `timeout`, `sleep`, `sync`) first in `PATH`; they must stay committed as executable. The fake `docker` can kill the
+  updater before or after a chosen call. `KitFilesTests` also follows the guide's commands.

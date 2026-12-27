@@ -29,7 +29,7 @@ source. It is modelled on ControlRoom's `release.yml`, without signing.
    one artifact (`build-<os>`) and reports each file's SHA-256 as a job output. `build-macos` and `build-windows`
    also pack the self-update files (below) and report them as the `vpk_sha256` output.
 5. `release` (`ubuntu-24.04`): the only job with write permissions (`contents`, `id-token`, `attestations`). It
-   builds nothing: it downloads the artifacts, fails unless they hold exactly the six files below plus the reported
+   builds nothing: it downloads the artifacts, fails unless they hold exactly the seven files below plus the reported
    `vpk` files, with no name twice, each matching the hash its build job reported (64 lowercase hex), writes
    `SHA256SUMS` (one line per file), attests every file `SHA256SUMS` lists with `actions/attest-build-provenance`
    (`subject-checksums`) and runs `gh release create` with all of them and `SHA256SUMS`, `--target` the commit,
@@ -50,8 +50,9 @@ artifact store); it cannot catch a compromised build job, which reports its own 
 | `verdict-relay-<v>-win-x64.zip` | `build-windows` | `verdict-relay.exe` and `appsettings.json` |
 | `verdict-relay-<v>-linux-x64.tar.gz` | `build-linux` | relay executable and `appsettings.json` |
 | `verdict-relay-<v>-linux-arm64.tar.gz` | `build-linux` | the same, cross-built on the x64 runner |
+| `verdict-relay-docker-<v>.tar.gz` | `build-linux` | the relay hosting kit for Docker hosts (below) |
 | `VerdictDesktop-*`, `releases.<channel>.json`, ... | `build-macos`, `build-windows` | the self-update files `vpk` wrote (below) |
-| `SHA256SUMS` | `release` | `sha256sum` lines of the six files above and every `vpk` file |
+| `SHA256SUMS` | `release` | `sha256sum` lines of the seven files above and every `vpk` file |
 
 Each archive holds one top folder named like the archive (tarballs keep the relay's exec bit; the build checks it).
 The relay's self-update ([relay.md](relay.md), "Updates") downloads `verdict-relay-<v>-<rid>.tar.gz`/`.zip` by
@@ -63,6 +64,14 @@ Everything is built with `-p:Version=<v>`; the relay with
 [relay.md](relay.md)). The desktop app (Photino.Blazor, [desktop.md](desktop.md)) ships as its publish output.
 `PublishProfileTests` loads every `deploy/**/*.pubxml` as XML, so a malformed profile (for example `--` inside an
 XML comment, MSB4024) fails the test suite rather than the release build.
+
+The relay hosting kit, `verdict-relay-docker-<version>.tar.gz` ([relay.md](relay.md), "Hosting kit"): `build-linux`
+runs `.github/scripts/relay-kit.sh <version> <output folder>`, which packs exactly the files it names from
+`deploy/relay/kit/`, with fixed modes (`updater.sh` and `check.sh` executable) and root as owner; a new kit file must be
+added to its list. The step then unpacks the archive and lets `docker compose config -q` read it with dummy settings.
+Develop prereleases carry the kit too. The kit's updater downloads `SHA256SUMS`, `verdict-relay-<v>-linux-<arch>.tar.gz`
+and the kit archive by these names and takes files from them by exact path, so renaming one breaks every Docker host's
+update (`KitFilesTests` compares the names).
 
 The self-update files ([update.md](update.md)): `build-macos` and `build-windows` install `vpk` with
 `dotnet tool install vpk --version 1.2.161 --tool-path vpk-tool`, the exact version of the `Velopack` package in
@@ -119,7 +128,7 @@ with `gh release delete --cleanup-tag`. A failed listing or deletion is only a w
 Every `uses:` names a 40-hex commit SHA with its tag in a trailing `# vX.Y.Z` comment. `actions/checkout` and
 `actions/setup-dotnet` use the same SHAs as `ci.yml`; `upload-artifact`, `download-artifact` and
 `attest-build-provenance` use ControlRoom's pins. Update a pin as [ci.md](ci.md) describes.
-`ReleaseWorkflowTests` checks the workflow as text and `ReleaseScriptTests` runs the four scripts (both in
+`ReleaseWorkflowTests` checks the workflow as text and `ReleaseScriptTests` runs the five scripts (both in
 `tests/Verdict.Core.Tests/`; the script tests are `UnixFact`s, skipped on Windows).
 
 ## Verify a download

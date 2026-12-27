@@ -1,0 +1,8 @@
+#!/bin/bash
+# A fake timeout for the updater tests (KitRig): checks the form "[-k seconds] seconds command ..." and runs it.
+# $FAKE/timeouts gets one line per call, as it was made.
+printf '%s\n' "$*" >>"$FAKE/timeouts"
+[ "$1" != -k ] || shift 2
+case $1 in '' | *[!0-9]*) exit 125 ;; esac
+shift
+exec "$@"

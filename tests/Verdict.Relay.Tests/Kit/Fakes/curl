@@ -1,0 +1,22 @@
+#!/bin/bash
+# A fake curl for the updater tests (KitRig): $FAKE/latest is the tag GitHub's "latest" redirects to, and
+# $FAKE/releases/<tag>/<name> are the files. A call without HTTPS or limits fails with 64.
+export LC_ALL=C
+printf '%s\n' "curl $*" >>"$FAKE/calls"
+for url in "$@"; do :; done
+site=https://github.com/nothisisnotdaniel/Verdict/releases
+case $url in
+  "$site/latest")
+    case "$*" in *"--proto =https "*"--max-time "*) ;; *) exit 64 ;; esac
+    [ -f "$FAKE/latest" ] || exit 6
+    printf '%s' "$site/tag/$(cat "$FAKE/latest")" ;;
+  "$site/download/"*)
+    file=$FAKE/releases/${url#"$site/download/"}
+    [ -f "$file" ] || { echo 'curl: (22) The requested URL returned error: 404' >&2; exit 22; }
+    case "$*" in
+      "-fLO $url") cp "$file" "./${url##*/}" ;;
+      *"--proto =https --proto-redir =https "*"--max-time "*"--max-filesize "*) cat "$file" ;;
+      *) exit 64 ;;
+    esac ;;
+  *) exit 64 ;;
+esac

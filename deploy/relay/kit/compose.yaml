@@ -1,0 +1,42 @@
+# The Verdict relay behind Tailscale: HTTPS under its own Tailscale name, no port open on the host (README.md).
+# updater.sh builds the relay's image from the released program, starts both services and keeps VERDICT_TAG in .env.
+name: verdict-relay
+
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: "${TS_HOSTNAME:?set it in .env}"
+      # Needed for the first start only; after that the machine's login is in the volume.
+      TS_AUTHKEY: "${TS_AUTHKEY:-}"
+      TS_AUTH_ONCE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./tailscale:/config:ro
+
+  relay:
+    # Made on this host by updater.sh, so it is never pulled.
+    image: "localhost/verdict-relay:${VERDICT_TAG:?updater.sh sets it}"
+    pull_policy: never
+    restart: unless-stopped
+    network_mode: "service:tailscale"
+    environment:
+      # Loopback only: the Tailscale container shares this network and forwards to it.
+      Urls: "http://127.0.0.1:5480"
+      Relay__TrustForwardedFor: "true"
+      Relay__UpdatesEnabled: "false"
+      # The name clients use: any other Host gets 421.
+      Relay__HostNames__0: "${RELAY_HOST:?set it in .env}"
+    healthcheck:
+      # Often during the start, so an update knows within seconds; the image sets the rest.
+      start_period: 60s
+      start_interval: 3s
+    volumes:
+      - relay-data:/data
+
+volumes:
+  tailscale-state:
+  relay-data:

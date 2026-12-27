@@ -1,0 +1,10 @@
+#!/bin/bash
+# A fake crontab for the updater tests (KitRig): the crontab is $FAKE/crontab, each write is a line in $FAKE/calls.
+if [ "$1" = -l ]; then
+  [ ! -e "$FAKE/crontab-unreadable" ] || { echo 'crontab: permission denied' >&2; exit 1; }
+  [ -f "$FAKE/crontab" ] || { echo 'no crontab for tester' >&2; exit 1; }
+  cat "$FAKE/crontab"
+else
+  echo 'crontab write' >>"$FAKE/calls"
+  cp "$1" "$FAKE/crontab"
+fi

@@ -1,0 +1,3 @@
+#!/bin/bash
+# A fake sleep for the updater tests (KitRig): no test waits for time.
+exit 0

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Text;
 
 namespace Verdict.Core.Tests;
@@ -163,6 +165,79 @@ public sealed class ReleaseScriptTests : IDisposable
 
         Assert.Equal("", result.Stdout);
         Assert.NotEqual(0, result.ExitCode);
+    }
+
+    // relay-kit.sh (job 1049, AC-6)
+
+    [UnixTheory]
+    [InlineData("1.2.3")]
+    [InlineData("0.2.1-develop.7")]
+    public void RelayKitHoldsExactlyTheKitFilesInOneFolder(string version)
+    {
+        string output = Folder("out");
+
+        Result result = Script("relay-kit.sh", [version, output], "");
+
+        Assert.True(result.ExitCode == 0, result.Stderr);
+        string name = "verdict-relay-docker-" + version;
+        string archive = Path.Combine(output, name + ".tar.gz");
+        Assert.Equal([archive], Directory.GetFileSystemEntries(output));
+        Dictionary<string, UnixFileMode> files = [];
+        using (GZipStream unzipped = new(File.OpenRead(archive), CompressionMode.Decompress))
+        using (TarReader reader = new(unzipped))
+        {
+            while (reader.GetNextEntry() is TarEntry entry)
+            {
+                Assert.Equal(0, entry.Uid);
+                Assert.StartsWith(name + "/", entry.Name, StringComparison.Ordinal);
+                if (entry.EntryType != TarEntryType.Directory)
+                {
+                    Assert.Contains(entry.EntryType, new[] { TarEntryType.RegularFile, TarEntryType.V7RegularFile });
+                    files.Add(entry.Name[(name.Length + 1)..], entry.Mode);
+                }
+            }
+        }
+
+        const UnixFileMode Plain =
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+        const UnixFileMode Program =
+            Plain | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+        Dictionary<string, UnixFileMode> expected = new()
+        {
+            [".env.example"] = Plain,
+            ["README.md"] = Plain,
+            ["check.sh"] = Program,
+            ["compose.yaml"] = Plain,
+            ["image/Dockerfile"] = Plain,
+            ["tailscale/serve.json"] = Plain,
+            ["updater.sh"] = Program,
+        };
+        Assert.Equal(expected.OrderBy(file => file.Key, StringComparer.Ordinal),
+            files.OrderBy(file => file.Key, StringComparer.Ordinal));
+    }
+
+    [UnixTheory]
+    [InlineData("")]
+    [InlineData("v1.2.3")]
+    [InlineData("1.2.3/../x")]
+    [InlineData("1.2.3 x")]
+    public void RelayKitRefusesABadVersion(string version)
+    {
+        string output = Folder("out");
+
+        Assert.Equal(1, Script("relay-kit.sh", [version, output], "").ExitCode);
+
+        Assert.Empty(Directory.GetFileSystemEntries(output));
+    }
+
+    [UnixFact]
+    public void RelayKitNeedsTheOutputFolder()
+    {
+        string missing = Path.Combine(temp.FullName, "missing");
+
+        Assert.Equal(1, Script("relay-kit.sh", ["1.2.3", missing], "").ExitCode);
+
+        Assert.False(Directory.Exists(missing));
     }
 
     // vpk-files.sh (job 716, AC-11 and AC-12: the self-update files vpk wrote, moved and reported)
