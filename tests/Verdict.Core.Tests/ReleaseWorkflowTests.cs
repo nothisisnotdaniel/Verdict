@@ -24,6 +24,7 @@ public sealed class ReleaseWorkflowTests
         "verdict-relay-$RELEASE_VERSION-win-x64.zip",
         "verdict-relay-$RELEASE_VERSION-linux-x64.tar.gz",
         "verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz",
+        "verdict-relay-docker-$RELEASE_VERSION.tar.gz",
     ];
 
     [Fact]
@@ -209,6 +210,14 @@ public sealed class ReleaseWorkflowTests
         Has("\n      relay_arm64_sha256: ${{ steps.hash.outputs.relay_arm64_sha256 }}\n", linux);
         HasNot("Verdict.Desktop", linux);
 
+        // Job 1049 (AC-1, AC-6): the hosting kit, for releases and develop prereleases alike.
+        string kit = Step(linux, "Pack the relay hosting kit");
+        Has("sh .github/scripts/relay-kit.sh \"$RELEASE_VERSION\" dist\n", kit);
+        Has("VERDICT_TAG=v0.0.0 docker compose config -q\n", kit);
+        HasNot("        if:", kit);
+        Has("\n      relay_docker_sha256: ${{ steps.hash.outputs.relay_docker_sha256 }}\n", linux);
+        Has("DOCKER=$(sha256sum \"dist/verdict-relay-docker-$RELEASE_VERSION.tar.gz\")\n", linux);
+
         foreach (string name in new[] { "build-macos", "build-windows", "build-linux" })
         {
             string job = jobs[name];
@@ -303,7 +312,7 @@ public sealed class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void ReleaseBuildsNothingAndChecksTheSixFilesAndTheVpkFilesAgainstTheReportedHashes()
+    public void ReleaseBuildsNothingAndChecksTheSevenFilesAndTheVpkFilesAgainstTheReportedHashes()
     {
         string release = Jobs(Text())["release"];
 
@@ -319,7 +328,7 @@ public sealed class ReleaseWorkflowTests
 
         string check = Step(release, "Check the downloaded files");
         Has("COUNT=$(find dist -mindepth 1 | wc -l)", check);
-        Has("EXPECTED=$((6 + $(wc -l < \"$VPK\")))", check);
+        Has("EXPECTED=$((7 + $(wc -l < \"$VPK\")))", check);
         Has("if [ \"$COUNT\" -ne \"$EXPECTED\" ]; then", check);
         Has("'' | *[!0-9a-f]*)", check);
         Has("if [ \"${#HASH}\" -ne 64 ]; then", check);
@@ -332,12 +341,14 @@ public sealed class ReleaseWorkflowTests
             "check \"verdict-relay-$V-win-x64.zip\" \"$WINDOWS_RELAY_SHA256\"",
             "check \"verdict-relay-$V-linux-x64.tar.gz\" \"$LINUX_X64_SHA256\"",
             "check \"verdict-relay-$V-linux-arm64.tar.gz\" \"$LINUX_ARM64_SHA256\"",
+            "check \"verdict-relay-docker-$V.tar.gz\" \"$LINUX_DOCKER_SHA256\"",
             "MACOS_APP_SHA256: ${{ needs.build-macos.outputs.app_sha256 }}",
             "MACOS_RELAY_SHA256: ${{ needs.build-macos.outputs.relay_sha256 }}",
             "WINDOWS_APP_SHA256: ${{ needs.build-windows.outputs.app_sha256 }}",
             "WINDOWS_RELAY_SHA256: ${{ needs.build-windows.outputs.relay_sha256 }}",
             "LINUX_X64_SHA256: ${{ needs.build-linux.outputs.relay_x64_sha256 }}",
             "LINUX_ARM64_SHA256: ${{ needs.build-linux.outputs.relay_arm64_sha256 }}",
+            "LINUX_DOCKER_SHA256: ${{ needs.build-linux.outputs.relay_docker_sha256 }}",
         ];
         foreach (string pair in pairs)
         {
@@ -552,7 +563,7 @@ public sealed class ReleaseWorkflowTests
         HasNot("GH_TOKEN", script);
     }
 
-    // Job 716 (AC-12): the release job checks, sums, attests and uploads the vpk files with the six.
+    // Job 716 (AC-12): the release job checks, sums, attests and uploads the vpk files with the seven.
     [Fact]
     public void ReleaseChecksSumsAttestsAndUploadsTheVpkFiles()
     {

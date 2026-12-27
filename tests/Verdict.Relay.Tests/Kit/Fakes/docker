@@ -1,0 +1,122 @@
+#!/bin/bash
+# A fake docker for the updater tests (KitRig). Everything is in $FAKE, set by the test:
+#   calls         every call, one line each          arch          the server's processor
+#   images/<tag>  how that version behaves           data/         the relay's volume (/data)
+#   relay.tag, relay.run (running, exited), relay.health           the relay container
+# Behaviours (the content of the released "verdict-relay" file): good; no-start (its test start fails); unhealthy
+# (fails on the real data only); damages (as unhealthy, and it damages the database). Any version is unhealthy on a
+# damaged database, and starts a new one when there is none, as the relay does.
+# Switches a test sets: docker-down, build-fails, tailnet-down, relay-sick (no version gets healthy), prints (text
+# that every logged command prints), kill-before and kill-after (a pattern of a call: the updater is killed there,
+# once; a killed database copy leaves half of its work).
+export LC_ALL=C
+call="docker $*"
+printf '%s\n' "${call//$'\n'/ }" >>"$FAKE/calls"
+IMAGE=localhost/verdict-relay
+
+matches() { # <kill file>
+  [ -f "$FAKE/$1" ] || return 1
+  local pattern
+  pattern=$(cat "$FAKE/$1")
+  # shellcheck disable=SC2254
+  case $call in $pattern) rm -f "$FAKE/$1"; return 0 ;; esac
+  return 1
+}
+kill_updater() { kill -9 "$(cat "$FAKE/pid")"; exit 137; }
+leave() { if matches kill-after; then kill_updater; fi; exit "$1"; }
+read_file() { cat "$FAKE/$1" 2>/dev/null; }
+
+[ ! -e "$FAKE/docker-down" ] || exit 1
+if matches kill-before; then
+  case $call in
+    *' run --rm '*'mkdir '*)
+      rm -rf "$FAKE/data/pre-update"; mkdir "$FAKE/data/pre-update"; printf 'half' >"$FAKE/data/pre-update/relay.db" ;;
+    *' run --rm '*) rm -f "$FAKE/data"/relay.db* ;;
+  esac
+  kill_updater
+fi
+
+run_script() { # <script for the container>: /data is the fake volume
+  sh -c "${1//\/data/$FAKE/data}"
+}
+relay_up() { # <tag>
+  local behaviour health=healthy
+  [ -f "$FAKE/images/$1" ] || { echo "No such image: $IMAGE:$1" >&2; exit 1; }
+  behaviour=$(cat "$FAKE/images/$1")
+  mkdir -p "$FAKE/data"
+  [ -f "$FAKE/data/relay.db" ] || printf 'new' >"$FAKE/data/relay.db"
+  case $behaviour in
+    unhealthy) health=unhealthy ;;
+    damages) printf 'damaged' >"$FAKE/data/relay.db"; health=unhealthy ;;
+  esac
+  [ "$(cat "$FAKE/data/relay.db")" != damaged ] || health=unhealthy
+  [ ! -e "$FAKE/relay-sick" ] || health=unhealthy
+  printf '%s' "$1" >"$FAKE/relay.tag"
+  printf running >"$FAKE/relay.run"
+  printf '%s' "$health" >"$FAKE/relay.health"
+  [ "$health" = healthy ] || leave 1
+}
+
+case $1 in
+  version)
+    if [ "${2-}" = --format ]; then read_file arch; else echo 'Client and server'; fi ;;
+  build)
+    [ ! -e "$FAKE/prints" ] || cat "$FAKE/prints"
+    [ "$2 $3" = '--pull -t' ] || exit 64
+    [ ! -e "$FAKE/build-fails" ] || { echo 'build failed' >&2; exit 1; }
+    ls -l "$5" >"$FAKE/context"
+    mkdir -p "$FAKE/images"
+    cp "$5/verdict-relay" "$FAKE/images/${4#"$IMAGE:"}" && [ -s "$5/appsettings.json" ] && [ -s "$5/Dockerfile" ] ||
+      exit 1 ;;
+  run)
+    case " $* " in *' --network none '*) ;; *) exit 64 ;; esac
+    case " $* " in *' -v '* | *' --volume '* | *' --mount '*) exit 64 ;; esac
+    for tag in "$@"; do :; done
+    cp "$FAKE/images/${tag#"$IMAGE:"}" "$FAKE/alone" || exit 1
+    echo alone ;;
+  exec) [ -f "$FAKE/alone" ] && [ "$(cat "$FAKE/alone")" != no-start ] || leave 1 ;;
+  logs) [ ! -e "$FAKE/prints" ] || cat "$FAKE/prints" ;;
+  rm) rm -f "$FAKE/alone" ;;
+  inspect)
+    case $3 in
+      '{{.State.Running}}') if [ "$(read_file alone)" = no-start ]; then echo false; else echo true; fi ;;
+      *) echo "$IMAGE:$(read_file relay.tag) $(read_file relay.health)" ;;
+    esac ;;
+  image)
+    case $2 in
+      ls) ls "$FAKE/images" ;;
+      rm) rm -f "$FAKE/images/${3#"$IMAGE:"}" ;;
+    esac ;;
+  compose)
+    [ -n "${VERDICT_TAG-}" ] || { echo 'VERDICT_TAG is missing a value' >&2; exit 1; }
+    [ -f compose.yaml ] && [ -f .env ] || exit 1
+    case $2 in
+      ps) if [ "$(read_file relay.run)" = running ]; then echo relay-container; fi ;;
+      stop) printf exited >"$FAKE/relay.run" ;;
+      up)
+        [ ! -e "$FAKE/prints" ] || cat "$FAKE/prints" >&2
+        relay_up "$VERDICT_TAG" ;;
+      logs) [ ! -e "$FAKE/prints" ] || cat "$FAKE/prints" ;;
+      run)
+        [ "$(read_file relay.run)" != running ] || { echo 'the relay still runs' >&2; exit 64; }
+        for script in "$@"; do :; done
+        run_script "$script" || leave "$?" ;;
+      exec)
+        [ "$3 $4" = '-T tailscale' ] || exit 64
+        host=$(sed -n 's/^RELAY_HOST=//p' .env)
+        case $5 in
+          tailscale)
+            backend=Running
+            [ ! -e "$FAKE/tailnet-down" ] || backend=NeedsLogin
+            printf '{\n  "BackendState": "%s",\n  "Self": {\n    "DNSName": "%s."\n  }\n}\n' "$backend" "$host" ;;
+          wget)
+            case $* in
+              *"Host: $host http://127.0.0.1:5480/health") [ "$(read_file relay.health)" = healthy ] && printf ok ;;
+              *) exit 1 ;;
+            esac ;;
+        esac ;;
+      *) exit 64 ;;
+    esac ;;
+  *) exit 64 ;;
+esac
+leave "$?"
