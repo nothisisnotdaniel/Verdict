@@ -1,6 +1,6 @@
 # 006 Setup-specific parts stay separate from the relay updater
 
-Status: accepted
+Status: done
 From: Verdict #156, 2026-12-27
 
 ## Context

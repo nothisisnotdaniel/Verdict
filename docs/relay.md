@@ -326,12 +326,22 @@ delivery: clients keep unsent blobs as "not yet delivered" and retry.
 
 Every release has `verdict-relay-docker-<version>.tar.gz` (job 1049): what a Docker host needs to run the relay
 behind Tailscale and keep it up to date. The source is `deploy/relay/kit/`; its `README.md` is the guide for the host.
-The tests use a fake Docker host. The kit, as first built (before the review's small fixes), was also tried once on a
-real one (arm64 Linux, Docker 29, Compose 5.8): first install of a real release, `install`, updates, going back, a
-killed updater, a wrong checksum, a relay stopped by hand and removing the auth key. In that trial a placeholder stood
-in for the Tailscale container, the Tailscale half of `check.sh` was left out, `crontab` was a fake, and the updates
-came from a local release server over http. Not tried: a real Tailscale login, HTTPS under the public name, amd64, and
-an update from a real release that holds the kit.
+The tests use a fake Docker host.
+
+Tried on a real arm64 Linux host (Docker 29, Compose 5.8):
+
+- The guide through step 5, with a real Tailscale login and the full `check.sh`: first install of a real release
+  (`v0.1.0`), then HTTPS under the public name, with a valid certificate, asked from another tailnet device.
+- The guide's download step (download, checksum, unpack, build attestation), with the prerelease `v0.1.1-develop.116`.
+- With a stand-in for the Tailscale container, a fake `crontab` and a local release server over http: `install`,
+  updates, going back, a killed updater, a wrong checksum and a relay stopped by hand.
+
+Not tried:
+
+- amd64.
+- An update from a full release that holds the kit.
+- Step 6 of the guide with a real crontab.
+- **Disable key expiry** in the Tailscale admin console (part of step 5).
 
 **Files.** `updater.sh` (install and update), `check.sh` (does the relay answer under its public name), `compose.yaml`
 and `tailscale/serve.json` (Tailscale and the relay in one network, the relay on `127.0.0.1:5480`, no published port),
@@ -371,8 +381,8 @@ for 60 seconds at most and without a shell (a failure of it adds a line to
 `TOKEN`, `SECRET` or `PASSWORD` is replaced by `***` in the logs and the message.
 
 **Trust.** The updater runs with Docker rights, so whoever can publish a release can run code on the host, as with the
-relay's own update. `SHA256SUMS` comes from the same release: it catches a damaged or swapped file, not a hostile
-release.
+relay's own update. `SHA256SUMS` comes from the same release: it catches a damaged or mismatched file, not a
+changed or malicious release.
 
 A new `updater.sh` finds the state files of the one before it, so their form (described at its top) must stay readable.
 
