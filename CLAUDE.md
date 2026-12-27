@@ -101,6 +101,7 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
 - [Self-update](docs/update.md): the desktop app's updates from the GitHub releases (Velopack): the loop, the
   update settings, channels, `update.log`, the trust model.
 - `docs/decisions/README.md`: the index of the decision records (`docs/decisions/NNN-<slug>.md`) that `/factory grill` writes; read the records whose item or topic your job touches.
+- `docs/glossary.md`: the terms of the project and what each one means.
 
 ## Lessons
 - German texts use formal Sie, like the strings next to them in Strings.de.resx and Fixed.de.resx.
