@@ -1,0 +1,26 @@
+# The Verdict relay with Docker Compose (docs/relay.md, "Install"). From deploy/relay/: docker compose up -d
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: deploy/relay/Dockerfile
+    image: verdict-relay
+    restart: unless-stopped
+    # Loopback only: tailscale serve (or Caddy) on the host forwards to it. With TrustForwardedFor the relay
+    # counts the forwarded client; a container sees the proxy from the bridge, not loopback, so leave it off here.
+    ports:
+      - "127.0.0.1:5480:5480"
+    environment:
+      # Set the public name clients use (your tailscale serve or Caddy name): the relay answers 421 to any other
+      # Host than this and the loopback names (docs/relay.md, "Host names").
+      Relay__HostNames__0: "relay.example.ts.net"
+    volumes:
+      - relay-data:/data
+    healthcheck:
+      test: ["CMD", "dotnet", "verdict-relay.dll", "--health-check"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  relay-data:

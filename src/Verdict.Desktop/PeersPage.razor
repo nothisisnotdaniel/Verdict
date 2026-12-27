@@ -1,0 +1,390 @@
+@* Three card sections: the own peer card and fingerprint with a copy button, the invite code and the note that a
+   peer accepted it, a box to paste a peer's card or an invite code, and the peer list with each peer's
+   fingerprint, its Verified status and the compare step (docs/desktop.md). *@
+@inherits LiveComponent
+@inject IJSRuntime JS
+
+<div class="page-header">
+    <h1 class="page-title">@Texts.Get("NavPeers")</h1>
+</div>
+@* Always in the DOM, so a screen reader announces each busy text as it appears; empty while nothing runs. *@
+<div class="peers-busy visually-hidden" role="status" aria-live="polite">@BusyText</div>
+<section class="own-card card-section card peer-section">
+    <h2 class="peer-section-label flush-top">@Texts.Get("YourCard")</h2>
+    <div class="my-card-header">
+        <div class="my-card-identity">
+            <span class="avatar peer-avatar" aria-hidden="true">@Shown.Initial(App.OwnName)</span>
+            <div class="peer-name-stack">
+                <span class="own-name text-strong truncate" title="@OwnName">@OwnName</span>
+                <code class="fingerprint own-fingerprint peer-fingerprint-code" title="@Texts.Get("YourFingerprint")"
+                      aria-label="@Texts.Get("YourFingerprint")">@ownFingerprint</code>
+            </div>
+        </div>
+        @if (card is not null)
+        {
+            <div class="peer-controls">
+                @if (copied is not null)
+                {
+                    <span class="note helper-note" role="status">@Texts.Get(copied)</span>
+                }
+                <button class="copy btn btn-primary" @onclick="CopyAsync">
+                    <Icon Name="copy" Size="13" Stroke="1.8" /><span>@Texts.Get("Copy")</span>
+                </button>
+            </div>
+        }
+    </div>
+    @if (card is null)
+    {
+        <p class="hint helper-note own-card-box">@Texts.Get("CardNeedsName")</p>
+    }
+    else
+    {
+        <div class="own-card-box">
+            <textarea class="own-card-text textarea textarea-mono" rows="2" readonly
+                      aria-label="@Texts.Get("YourCard")">@card</textarea>
+        </div>
+        InviteView? invite = App.Invite;
+        <div class="invite own-card-box">
+            <button class="create-invite btn" disabled="@creating" aria-busy="@(creating ? "true" : null)"
+                    @onclick="CreateInviteAsync">@Texts.Get("CreateInviteCode")</button>
+            @if (invite is not null)
+            {
+                <div class="invite-shown own-card-box">
+                    <label class="form-label" for="invite-code">@Texts.Get("InviteCode")</label>
+                    <textarea id="invite-code" class="invite-code textarea textarea-mono" rows="2"
+                              readonly>@invite.Code</textarea>
+                    <div class="peer-action-row">
+                        <button class="copy-invite btn" aria-label="@Texts.Get("CopyInviteCode")"
+                                @onclick="() => CopyInviteAsync(invite.Code)">
+                            <Icon Name="copy" Size="13" Stroke="1.8" /><span>@Texts.Get("Copy")</span>
+                        </button>
+                        @if (inviteCopied is not null)
+                        {
+                            <span class="invite-copied note helper-note" role="status">@Texts.Get(inviteCopied)</span>
+                        }
+                    </div>
+                    <p class="invite-note helper-note">@Texts.Format("InviteValidUntil", Texts.Date(invite.ExpiresAt, App.Time))</p>
+                </div>
+            }
+            @if (acceptedBy is not null)
+            {
+                <p class="invite-accepted note helper-note" role="status">@Texts.Format("InviteAccepted", SafeText.OneLine(acceptedBy))</p>
+                @if (acceptedWarning is not null)
+                {
+                    <p class="error invite-accepted-warning" role="alert">@Texts.Fixed(acceptedWarning)</p>
+                }
+            }
+            @if (inviteMessage is not null)
+            {
+                <p class="error invite-error" role="alert">@Texts.Fixed(inviteMessage)</p>
+            }
+        </div>
+    }
+</section>
+<section class="add-peer card-section card peer-section">
+    <h2 class="peer-section-label flush-top"><label for="add-peer-card">@Texts.Get("AddPeer")</label></h2>
+    <p id="add-peer-hint" class="hint helper-note">@Texts.Get("AddPeerHint")</p>
+    <textarea id="add-peer-card" class="paste textarea textarea-mono" rows="2"
+              aria-describedby="add-peer-hint" placeholder="@Texts.Get("PastePeerCard")"
+              @bind="pasted"></textarea>
+    <div class="peer-action-row">
+        <button class="add btn btn-primary" disabled="@adding" aria-busy="@(adding ? "true" : null)"
+                @onclick="AddAsync">@Texts.Get("Add")</button>
+    </div>
+    @if (message is not null)
+    {
+        <p class="error" role="alert">@Texts.Fixed(message)</p>
+    }
+</section>
+<section class="peer-list-section card-section">
+    <h2 class="section-title">@Texts.Get("YourPeers")</h2>
+    @if (verifyMessage is not null)
+    {
+        <p class="error verify-error" role="alert">@Texts.Fixed(verifyMessage)</p>
+    }
+    @if (peers.Count == 0)
+    {
+        <EmptyState IconName="peers" Text="@Texts.Get("PeersEmpty")" />
+    }
+    else
+    {
+        <ul class="peers peer-list">
+            @foreach (PeerView peer in peers)
+            {
+                bool open = compared is not null && compared.Id == peer.Id && !peer.Verified;
+                <li class="@(open ? "peer peer-list-item comparing" : "peer peer-list-item")" data-id="@peer.Id">
+                    <div class="peer-identity">
+                        <span class="avatar peer-avatar" aria-hidden="true">@Shown.Initial(peer.Name)</span>
+                        <div class="peer-name-stack">
+                            <span class="inline-identity">
+                                <span class="name text-strong truncate" title="@SafeText.OneLine(peer.Name)">@SafeText.OneLine(peer.Name)</span>
+                                <VerifiedMark Verified="@peer.Verified" />
+                            </span>
+                            <code class="fingerprint peer-fingerprint-code">@peer.Fingerprint</code>
+                        </div>
+                    </div>
+                    <div class="peer-controls">
+                        <span class="@(peer.Verified
+                            ? "verification is-verified status-pill status-decided"
+                            : "verification status-pill status-waiting")">@Texts.Get(peer.Verified ? "Verified" : "Unverified")</span>
+                        @if (peer.Verified)
+                        {
+                            <button class="unverify btn btn-sm" disabled="@(changing is not null)"
+                                    aria-busy="@(changing == peer.Id ? "true" : null)"
+                                    @onclick="() => RemoveVerificationAsync(peer.Id)">@Texts.Get("RemoveVerification")</button>
+                        }
+                        else if (compared?.Id != peer.Id)
+                        {
+                            <button class="verify btn btn-sm" @ref="verifyButtons[peer.Id]" disabled="@(changing is not null)"
+                                    @onclick="() => Compare(peer)">@Texts.Get("Verify")</button>
+                        }
+                    </div>
+                    @if (open && compared is { } shown)
+                    {
+                        <div class="compare" @ref="compareBox" tabindex="-1" role="group" aria-label="@Texts.Get("CompareFingerprints")">
+                            <div class="fingerprint-compare-grid">
+                                <div class="side fingerprint-box">
+                                    <h3 class="fingerprint-owner flush-top">@Texts.Get("YourFingerprint")</h3>
+                                    <code class="fingerprint fingerprint-large">@ownFingerprint</code>
+                                </div>
+                                <div class="side fingerprint-box">
+                                    <h3 class="fingerprint-owner flush-top truncate" title="@SafeText.OneLine(shown.Name)">@Texts.Format("PeerFingerprint", SafeText.OneLine(shown.Name))</h3>
+                                    <code class="fingerprint fingerprint-large">@shown.Fingerprint</code>
+                                </div>
+                            </div>
+                            <div class="dialog-actions">
+                                <button class="cancel btn" @onclick="Cancel">@Texts.Get("Cancel")</button>
+                                <button class="confirm btn btn-primary" disabled="@(changing is not null)"
+                                        aria-busy="@(changing == peer.Id ? "true" : null)"
+                                        @onclick="() => MarkVerifiedAsync(shown)">@Texts.Get("TheyMatch")</button>
+                            </div>
+                        </div>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private string OwnName => SafeText.OneLine(App.OwnName).Trim().Length == 0
+        ? Texts.Get("Me")
+        : SafeText.OneLine(App.OwnName);
+
+    // Every version of an invite code, so an old or broken one gets the invite refusal, not the card's.
+    private const string InvitePrefix = "verdict-invite-";
+
+    // The busy text of each action that runs (one change of a peer's Verified flag at a time, so at most three).
+    private string BusyText => string.Join(" ", new[]
+    {
+        creating ? Texts.Get("BusyCreatingInvite") : null,
+        adding ? Texts.Get("BusyAddingPeer") : null,
+        changing is not null ? Texts.Get("BusySavingVerification") : null,
+    }.OfType<string>());
+
+    private string? card;
+    private bool creating;
+    private string? inviteMessage;
+    private string? inviteCopied;
+    // The peer whose invite reply was taken last (peer text: shown through SafeText).
+    private string? acceptedBy;
+    // The fixed line for a peer that was added Unverified because of its name, or null.
+    private string? acceptedWarning;
+    private bool adding;
+    private List<PeerView> peers = [];
+    private string pasted = "";
+    private string? message;
+    // The key of the copy note ("Copied", "CopyFailed"), shown in the current language.
+    private string? copied;
+    private string ownFingerprint = "";
+    // The card the user compares: captured when Verify was clicked (or again after a PeerCardChanged refusal), so
+    // "They match" marks exactly the name and fingerprint shown in the compare box.
+    private PeerView? compared;
+    private string? verifyMessage;
+    // The peer whose Verified flag is being changed (its button shows busy while the identity lock is waited for;
+    // every other peer's Verify, Remove verification and They match is disabled meanwhile).
+    private string? changing;
+    private ElementReference compareBox;
+    private readonly Dictionary<string, ElementReference> verifyButtons = [];
+    private Focus focus = Focus.None;
+    private string? focusPeer;
+
+    private enum Focus
+    {
+        None,
+        Compare,
+        Verify,
+    }
+
+    protected override void Refresh()
+    {
+        card = App.OwnCard;
+        acceptedBy = App.InviteAcceptedBy;
+        acceptedWarning = App.InviteAcceptedWarning;
+        ownFingerprint = App.OwnFingerprint;
+        peers = App.Peers.ToList();
+        verifyButtons.Clear(); // refilled by the next render; drops removed peers
+    }
+
+    private void Compare(PeerView peer)
+    {
+        compared = peer;
+        verifyMessage = null;
+        focus = Focus.Compare;
+    }
+
+    private void Cancel()
+    {
+        focusPeer = compared?.Id;
+        compared = null;
+        focus = Focus.Verify;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        Focus target = focus;
+        focus = Focus.None;
+        ElementReference? element = target switch
+        {
+            Focus.Compare => compareBox,
+            Focus.Verify when focusPeer is not null && verifyButtons.TryGetValue(focusPeer, out ElementReference button)
+                => button,
+            _ => null,
+        };
+        if (element is { } shownElement)
+        {
+            try
+            {
+                await shownElement.FocusAsync();
+            }
+            catch (Exception exception) when (exception is JSException or JSDisconnectedException
+                or TaskCanceledException or ObjectDisposedException or InvalidOperationException)
+            {
+                // Focus is a help only; the window may be closing.
+            }
+        }
+    }
+
+    // The button is disabled while the change runs (another program may hold the identity lock for a while). When
+    // the saved card changed since Verify was clicked, the box stays open with the new card captured.
+    private async Task MarkVerifiedAsync(PeerView shown)
+    {
+        if (changing is not null)
+        {
+            return;
+        }
+
+        changing = shown.Id;
+        try
+        {
+            verifyMessage = await App.MarkPeerVerifiedAsync(shown);
+        }
+        finally
+        {
+            changing = null;
+        }
+
+        Refresh();
+        compared = verifyMessage == VerdictApp.PeerCardChanged
+            ? peers.FirstOrDefault(peer => peer.Id == shown.Id)
+            : null;
+    }
+
+    // The button is disabled while the change runs (another program may hold the identity lock for a while).
+    private async Task RemoveVerificationAsync(string id)
+    {
+        if (changing is not null)
+        {
+            return;
+        }
+
+        changing = id;
+        try
+        {
+            verifyMessage = await App.RemovePeerVerificationAsync(id);
+        }
+        finally
+        {
+            changing = null;
+        }
+
+        compared = null;
+        Refresh();
+    }
+
+    private async Task CopyAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("verdictCopy", card);
+            copied = "Copied";
+        }
+        catch (JSException)
+        {
+            copied = "CopyFailed";
+        }
+    }
+
+    private async Task CopyInviteAsync(string code)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("verdictCopy", code);
+            inviteCopied = "Copied";
+        }
+        catch (JSException)
+        {
+            inviteCopied = "CopyFailed";
+        }
+    }
+
+    // The button is disabled while the upload runs, so two clicks make one invite.
+    private async Task CreateInviteAsync()
+    {
+        if (creating)
+        {
+            return;
+        }
+
+        creating = true;
+        inviteCopied = null;
+        try
+        {
+            inviteMessage = await App.CreateInviteAsync();
+        }
+        finally
+        {
+            creating = false;
+        }
+    }
+
+    // One box for both: an invite code is fetched from the relay, anything else is read as a card. The button is
+    // disabled while either runs (the relay, or another program holding the identity lock).
+    private async Task AddAsync()
+    {
+        if (adding)
+        {
+            return;
+        }
+
+        string text = pasted.Trim();
+        adding = true;
+        try
+        {
+            message = text.StartsWith(InvitePrefix, StringComparison.Ordinal)
+                ? await App.AcceptInviteAsync(text)
+                : await App.AddPeerAsync(pasted);
+        }
+        finally
+        {
+            adding = false;
+        }
+
+        if (message is null)
+        {
+            pasted = "";
+        }
+
+        Refresh();
+    }
+}

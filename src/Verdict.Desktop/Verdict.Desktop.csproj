@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- The desktop app (docs/desktop.md): Photino.Blazor, like Context. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Verdict.Desktop</RootNamespace>
+    <!-- The RIDs release.yml publishes, so a locked restore has their runtime packages in packages.lock.json. -->
+    <RuntimeIdentifiers>osx-arm64;win-x64</RuntimeIdentifiers>
+    <!-- The UI languages (docs/desktop.md, "Language"): Resources/*.resx are embedded by the SDK's default items;
+         the .de.resx files build the de satellite assembly. -->
+    <SatelliteResourceLanguages>en;de</SatelliteResourceLanguages>
+    <!-- CS8002: Photino.Blazor and Photino.NET have no strong name. The app is public-signed only so that
+         InternalsVisibleTo can name it by key; .NET does not check strong names when it loads assemblies. -->
+    <NoWarn>$(NoWarn);CS8002</NoWarn>
+  </PropertyGroup>
+
+  <!-- Photino.Blazor: the webview host Context uses and audits (spec 704). -->
+  <ItemGroup>
+    <PackageReference Include="Photino.Blazor" Version="4.0.13" />
+    <!-- Velopack: the self-update from GitHub releases (docs/update.md), the version Context uses and audits;
+         release.yml installs vpk at this exact version (ReleaseWorkflowTests compares them). -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Verdict.Core\Verdict.Core.csproj" />
+    <ProjectReference Include="..\Verdict.Identity\Verdict.Identity.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Update="wwwroot\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- The preset themes (docs/themes.md), byte for byte Context's files. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Themes\dim-cream.json" LogicalName="Verdict.Desktop.Themes.dim-cream.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Verdict.Desktop.Tests" Key="$(VerdictPublicKey)" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,2 @@
+# Preset themes are byte for byte Context's files (docs/themes.md): never convert their line endings.
+src/Verdict.Desktop/Themes/*.json -text

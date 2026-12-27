@@ -1,0 +1,794 @@
+@* One request: question with its status pill, proposer, rule and context; the Decided banner (time, who decided,
+   their reasons for the proposer, the proposer's Reopen); the options as cards, chosen by clicking a card (a native
+   radio per card in one radiogroup) by a decider or, after an escalated deadline, by the proposer; the participant
+   chips, comments, the comment box and the verdict controls, disabled with their reason while the rule does not
+   allow a verdict yet; the reminder note and past rounds (docs/desktop.md). *@
+@inherits LiveComponent
+
+@if (view is null)
+{
+    <p class="empty helper-note">@Texts.Get("RequestNotKnown")</p>
+}
+else
+{
+    <article class="request-detail">
+        <div class="back-bar">
+            <button class="back btn btn-ghost" @onclick="() => OnBack.InvokeAsync()">
+                <Icon Name="back" Size="14" Stroke="1.8" /><span>@Texts.Get("Back")</span>
+            </button>
+        </div>
+        @if (view.Status == RequestStatus.Decided)
+        {
+            <section class="decided-banner" aria-label="@Texts.Get("Decision")">
+                <div class="decided-banner-main">
+                    <h2 class="decided-title decided-banner-title"><Icon Name="decided" Size="16"
+                        Stroke="2.2" /><span>@Texts.Format("StatusDecidedOption", SafeText.OneLine(view.DecidedTitle))</span></h2>
+                    <div class="decided-banner-meta">
+                        @if (view.DecidedBy.Count > 0)
+                        {
+                            <span class="decided-by">@(Texts.Get("DecidedBy") + " ")@for (int index = 0; index < view.DecidedBy.Count; index++)
+                                {
+                                    DecidedByView person = view.DecidedBy[index];
+                                    @(index > 0 ? ", " : "")<span class="inline-identity"><strong
+                                        class="decider-name">@SafeText.OneLine(person.Name)</strong><VerifiedMark
+                                        Verified="@person.Verified" /></span>
+                                }</span>
+                        }
+                        else if (view.DecidedByAsker)
+                        {
+                            <span class="decided-by">@Texts.Get("DecidedByProposer")</span>
+                        }
+                        @if (view.DecidedAt is { } decidedAt)
+                        {
+                            @if (view.DecidedBy.Count > 0 || view.DecidedByAsker)
+                            {
+                                <span class="sep" aria-hidden="true"> · </span>
+                            }
+                            <time class="decided-at">@Texts.Date(decidedAt, App.Time)</time>
+                        }
+                    </div>
+                    @if (view.DecidedBy.Any(person => person.Reason is not null))
+                    {
+                        <ul class="decided-reasons plain-list">
+                            @foreach (DecidedByView person in view.DecidedBy.Where(person => person.Reason is not null))
+                            {
+                                <li class="decided-reason decided-banner-reason wrap-text"><span
+                                    class="reason-author">@SafeText.OneLine(person.Name)</span>:
+                                    <q class="reason-text">@SafeText.Clean(person.Reason)</q></li>
+                            }
+                        </ul>
+                    }
+                </div>
+                @if (view.CanReopen)
+                {
+                    <div class="reopen-section">
+                        <div class="reopen-row">
+                            <label class="reopen-label"><span class="reopen-label-text">@Texts.Get("NewDeadline")</span>
+                                <input type="datetime-local" class="reopen-deadline input" value="@reopenDeadline"
+                                       @onchange="e => reopenDeadline = e.Value?.ToString() ?? string.Empty" /></label>
+                            <button class="reopen btn" @onclick="Reopen">@Texts.Get("Reopen")</button>
+                        </div>
+                        @if (reopenMessage is not null)
+                        {
+                            <p class="error reopen-error" role="alert">@Texts.Fixed(reopenMessage)</p>
+                        }
+                    </div>
+                }
+            </section>
+        }
+        <header class="request-header decision-header">
+            <div class="decision-title-row">
+                <h1 class="question decision-title truncate" title="@SafeText.OneLine(view.Question)">@SafeText.Clean(view.Question)</h1>
+                <span class="status"><StatusPill Value="@Shown.SentPill(view, Texts)" /></span>
+            </div>
+            <div class="decision-meta-strip">
+                <span class="asker">@ProposedBefore<span class="inline-identity"><strong class="line asker-name"
+                    title="@SafeText.OneLine(view.AskerName)">@SafeText.OneLine(view.AskerName)</strong><VerifiedMark
+                    Verified="@view.AskerVerified" Size="13" /></span>@ProposedAfter</span>
+                <span class="meta-dot" aria-hidden="true">·</span>
+                <span class="rule rule-chip">@Shown.Rule(view.Rule, Texts)</span>
+                @if (view.Round >= 2)
+                {
+                    <span class="meta-dot" aria-hidden="true">·</span>
+                    <span class="round">@Texts.Format("Round", Texts.Number(view.Round))</span>
+                }
+                @if (view.Deadline is { } due)
+                {
+                    <span class="meta-dot" aria-hidden="true">·</span>
+                    <span class="deadline">@Texts.Format("Deadline", Texts.Date(due, App.Time))</span>
+                }
+            </div>
+            @if (view.ContextNote is not null)
+            {
+                string from = Texts.Format(
+                    "FromContextKey", SafeText.OneLine(view.ContextNote), SafeText.OneLine(view.ContextKey ?? ""));
+                <p class="from-context helper-note truncate" title="@from">@from</p>
+            }
+            <div class="context context-box wrap-text">@SafeText.Clean(view.Context)</div>
+        </header>
+        @if (view.Deadline is { } reminderDue && view.ReminderDue)
+        {
+            <p class="reminder notice" role="status">@Texts.Format("ReminderDue", Texts.Date(reminderDue, App.Time))</p>
+        }
+        @if (view.Escalated)
+        {
+            <p class="escalated notice" role="status">@Texts.Get(view.IsMine
+                ? "EscalatedYouDecide"
+                : "EscalatedProposerDecides")</p>
+        }
+        @if (view.PastRounds.Count > 0)
+        {
+            <ul class="past-rounds plain-list">
+                @foreach (PastRoundView past in view.PastRounds)
+                {
+                    string pastLine = PastLine(past);
+                    <li class="past-round helper-note truncate" title="@pastLine">@pastLine</li>
+                }
+            </ul>
+        }
+        @if (view.ArgumentsChangedAt is { } changedAt && !view.IsMine)
+        {
+            <p class="arguments-changed notice" role="status">@Texts.Format(
+                "ArgumentsChanged", Texts.Date(changedAt, App.Time))</p>
+        }
+        <div class="options options-grid" role="@(Selectable ? "radiogroup" : null)" aria-label="@Texts.Get("Options")">
+            @foreach (OptionView option in view.Options)
+            {
+                @if (view.CanSuggest)
+                {
+                    <div class="option-slot" data-slot="@option.Id">
+                        @CardOf(option)
+                        @SuggestToolsOf(option)
+                    </div>
+                }
+                else
+                {
+                    @CardOf(option)
+                }
+            }
+        </div>
+        @if (view.CanSuggest)
+        {
+            <div class="suggest-new-option">
+                @if (draft is { Change: SuggestionChange.AddOption } adding)
+                {
+                    @FormOf(adding)
+                }
+                else
+                {
+                    <button class="suggest-add-option btn btn-sm"
+                            @onclick="() => OpenForm(SuggestionChange.AddOption, null, null, null)">@Texts.Get("SuggestOption")</button>
+                }
+            </div>
+        }
+        @{
+            List<SuggestionView> mine = view.IsMine ? [] : [.. view.Suggestions];
+        }
+        @if (mine.Count > 0)
+        {
+            <section class="own-suggestions section-block" aria-labelledby="own-suggestions-heading">
+                <h2 id="own-suggestions-heading" class="section-title">@Texts.Get("OwnSuggestionsHeading")</h2>
+                <ul class="suggestion-list plain-list">
+                    @foreach (SuggestionView suggestion in mine)
+                    {
+                        <li class="own-suggestion suggestion-item" data-id="@suggestion.Id">
+                            <div class="suggestion-header">
+                                <span class="change-line wrap-text">@ChangeLine(suggestion)</span>
+                                <span class="@StatusClass(suggestion.Status)">@StatusText(suggestion.Status)</span>
+                            </div>
+                            @if (suggestion.Note is not null)
+                            {
+                                <p class="suggestion-note-text helper-note wrap-text">@Texts.Format(
+                                    "SuggestionNote", SafeText.Clean(suggestion.Note))</p>
+                            }
+                            @if (suggestion.Status == SuggestionStatus.Dropped)
+                            {
+                                <p class="cap-dropped-suggestion helper-note" role="status">@Texts.Get(
+                                    "CapDroppedSuggestion")</p>
+                            }
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+        @if (view.IsMine && view.Suggestions.Count > 0)
+        {
+            <section class="suggestions section-block" aria-labelledby="suggestions-heading">
+                <h2 id="suggestions-heading" class="section-title">@Texts.Get("SuggestionsHeading")</h2>
+                <div class="suggestion-list">
+                    @foreach (SuggestionView suggestion in view.Suggestions)
+                    {
+                        string id = suggestion.Id;
+                        string author = SafeText.OneLine(suggestion.AuthorName);
+                        <article class="suggestion suggestion-item comment-item" data-id="@id">
+                            <div class="comment-header">
+                                <span class="inline-identity">
+                                    <span class="author suggestion-author truncate" title="@author">@author</span>
+                                    <VerifiedMark Verified="@suggestion.AuthorVerified" />
+                                </span>
+                                <time class="at comment-time">@Texts.Date(suggestion.At, App.Time)</time>
+                            </div>
+                            <p class="change-line wrap-text">@ChangeLine(suggestion)</p>
+                            @if (suggestion.Change == SuggestionChange.AddOption
+                                 && suggestion.Pros.Count + suggestion.Cons.Count > 0)
+                            {
+                                <ProConList Pros="@suggestion.Pros" Cons="@suggestion.Cons" />
+                            }
+                            @if (suggestion.Reason is not null)
+                            {
+                                <p class="suggestion-reason helper-note wrap-text">@Texts.Format(
+                                    "SuggestionReason", SafeText.Clean(suggestion.Reason))</p>
+                            }
+                            @if (suggestion.Status == SuggestionStatus.Pending && view.CanAnswerSuggestions)
+                            {
+                                <div class="suggestion-answer">
+                                    <input class="suggestion-note input" placeholder="@Texts.Get("NoteOptional")"
+                                           aria-label="@Texts.Get("NoteOptional")" value="@notes.GetValueOrDefault(id, "")"
+                                           @onchange="e => notes[id] = e.Value?.ToString() ?? string.Empty" />
+                                    <button class="accept-suggestion btn btn-sm btn-primary"
+                                            disabled="@(suggestion.Refusal is not null)"
+                                            aria-label="@Texts.Format("AcceptSuggestionLabel", author)"
+                                            @onclick="() => Accept(id)">@Texts.Get("AcceptSuggestion")</button>
+                                    <button class="reject-suggestion btn btn-sm"
+                                            aria-label="@Texts.Format("RejectSuggestionLabel", author)"
+                                            @onclick="() => Reject(id)">@Texts.Get("RejectSuggestion")</button>
+                                </div>
+                                @if (suggestion.Refusal is not null)
+                                {
+                                    <p class="suggestion-refusal" role="status"><Icon Name="info" Size="13"
+                                        Stroke="1.8" /><span>@Texts.Fixed(suggestion.Refusal)</span></p>
+                                }
+                            }
+                            else
+                            {
+                                <div class="suggestion-header">
+                                    <span class="@StatusClass(suggestion.Status)">@StatusText(suggestion.Status)</span>
+                                </div>
+                                @if (suggestion.Note is not null)
+                                {
+                                    <p class="suggestion-note-text helper-note wrap-text">@Texts.Format(
+                                        "SuggestionNote", SafeText.Clean(suggestion.Note))</p>
+                                }
+                            }
+                            @if (answerFor == id && answerMessage is not null)
+                            {
+                                <p class="error suggestion-error" role="alert">@Texts.Fixed(answerMessage)</p>
+                            }
+                        </article>
+                    }
+                </div>
+            </section>
+        }
+        @* Always in the DOM, so a screen reader announces a successful Accept or Reject, naming the suggestion. *@
+        <div class="suggestion-live visually-hidden" aria-live="polite">@answered</div>
+        @if (Selectable)
+        {
+            @* A live region that stays in the DOM, so a screen reader announces the chosen card; the eye reads the
+               choice in the verdict box's heading. *@
+            <div class="chosen-live visually-hidden" aria-live="polite">
+                @if (ChosenTitle is { } chosen)
+                {
+                    <p class="chosen">@Texts.Format("YourVerdictIs", chosen)</p>
+                }
+            </div>
+        }
+        @if (view.CanDecideAsAsker)
+        {
+            <section class="asker-decide verdict-box">
+                <div class="verdict-header-row">
+                    <h2 class="verdict-selected-label">@Texts.Get("YourDecision")@if (ChosenTitle is { } decided)
+                        {
+                            @(": ")<span class="verdict-choice">@decided</span>
+                        }</h2>
+                </div>
+                <p class="hint helper-note">@Texts.Get("ChooseThenDecide")</p>
+                <div class="verdict-controls">
+                    <button class="asker-decide-button btn btn-primary" @onclick="DecideAsAsker">@Texts.Get("DecideAsProposer")</button>
+                </div>
+                @if (askerMessage is not null)
+                {
+                    <p class="error asker-error" role="alert">@Texts.Fixed(askerMessage)</p>
+                }
+            </section>
+        }
+        <ParticipantChips Key="@Key" />
+        <section class="comments section-block" aria-labelledby="comments-heading">
+            <h2 id="comments-heading" class="section-title">@Texts.Get("ColComments")</h2>
+            @if (view.Comments.Count > 0)
+            {
+                <div class="comment-list">
+                    @foreach (CommentView comment in view.Comments)
+                    {
+                        <article class="comment comment-item">
+                            <div class="comment-header">
+                                <span class="inline-identity">
+                                    <span class="author comment-author truncate" title="@SafeText.OneLine(comment.AuthorName)">@SafeText.OneLine(comment.AuthorName)</span>
+                                    <VerifiedMark Verified="@comment.AuthorVerified" />
+                                </span>
+                                <time class="at comment-time">@Texts.Date(comment.At, App.Time)</time>
+                            </div>
+                            <p class="text comment-body wrap-text">@SafeText.Clean(comment.Text)</p>
+                        </article>
+                    }
+                </div>
+            }
+            @foreach (DateTimeOffset dropped in view.DroppedComments)
+            {
+                <p class="cap-dropped helper-note" role="status">@Texts.Format(
+                    "CapDroppedComment", Texts.Date(dropped, App.Time))</p>
+            }
+            @if (view.CanComment)
+            {
+                <div class="comment-composer">
+                    <textarea class="comment-text textarea" rows="3" aria-label="@Texts.Get("Comment")"
+                              placeholder="@Texts.Get("AddComment")" @bind="commentText"></textarea>
+                    <button class="send-comment btn" @onclick="SendComment">@Texts.Get("Comment")</button>
+                </div>
+            }
+            @if (commentMessage is not null)
+            {
+                <p class="error comment-error" role="alert">@Texts.Fixed(commentMessage)</p>
+            }
+        </section>
+        @if (view.IsDecider && view.Status == RequestStatus.Open)
+        {
+            <section class="verdict verdict-box" aria-labelledby="verdict-heading">
+                <div class="verdict-header-row">
+                    <h2 id="verdict-heading" class="verdict-selected-label">@Texts.Get("YourVerdict")@if (ChosenTitle is { } picked)
+                        {
+                            @(": ")<span class="verdict-choice">@picked</span>
+                        }</h2>
+                </div>
+                @if (view.OwnVerdictTitle is not null)
+                {
+                    string own = Texts.Format("YouChose", SafeText.OneLine(view.OwnVerdictTitle));
+                    <p class="own-verdict helper-note truncate" title="@own">@own</p>
+                }
+                <div class="verdict-controls">
+                    <input class="verdict-reason input" placeholder="@Texts.Get("ReasonOptional")" aria-label="@Texts.Get("ReasonOptional")" @bind="reason"
+                           disabled="@(view.VerdictBlocked is not null)" />
+                    <button class="give-verdict btn btn-primary" disabled="@(view.VerdictBlocked is not null)" @onclick="Decide">@Texts.Get("GiveVerdict")</button>
+                    @if (view.CanResend)
+                    {
+                        <button class="resend-verdict btn" aria-label="@Texts.Format("SendAgainLabel", SafeText.OneLine(view.OwnVerdictTitle))"
+                                @onclick="Resend">@Texts.Get("SendAgain")</button>
+                    }
+                </div>
+                @if (view.VerdictBlocked is not null)
+                {
+                    <p class="blocked verdict-blocker-note" role="status"><Icon Name="info" Size="13"
+                        Stroke="1.8" /><span>@Texts.Fixed(view.VerdictBlocked)</span></p>
+                }
+                @if (verdictMessage is not null)
+                {
+                    <p class="error verdict-error" role="alert">@Texts.Fixed(verdictMessage)</p>
+                }
+            </section>
+        }
+    </article>
+}
+
+@code {
+    // One option card: a label with a radio when the card can be chosen, else an article.
+    private RenderFragment CardOf(OptionView option) => __builder =>
+    {
+            string id = option.Id;
+            string title = SafeText.OneLine(option.Title);
+            @if (Selectable)
+            {
+                bool selected = choice == id;
+                @* The label is the whole card, so a click anywhere on it chooses the option. *@
+                <label class="@CardClass(option, selected)" data-id="@id">
+                    <input type="radio" class="option-radio" name="verdict-choice"
+                           value="@id" checked="@selected" disabled="@(!CanChoose)"
+                           aria-label="@Texts.Format("ChooseOption", title)"
+                           @onchange="() => choice = id" />
+                    <div class="option-card-header">
+                        <div class="option-title-group">
+                            <span class="option-check option-select-check" aria-hidden="true">
+                                <Icon Name="check" Size="11" Stroke="2.4" />
+                            </span>
+                            <h2 class="title option-name truncate" title="@title">@SafeText.Clean(option.Title)</h2>
+                        </div>
+                        @if (option.Recommended)
+                        {
+                            <span class="recommended badge-recommended">@Texts.Get("Recommended")</span>
+                        }
+                    </div>
+                    <ProConList Pros="@option.Pros" Cons="@option.Cons" />
+                </label>
+            }
+            else
+            {
+                bool chosen = view!.Status == RequestStatus.Decided && view.DecidedId == id;
+                <article class="@(chosen ? "option option-card option-card-chosen" : "option option-card")" data-id="@id">
+                    <div class="option-card-header">
+                        <h2 class="title option-name truncate" title="@title">@SafeText.Clean(option.Title)</h2>
+                        @if (chosen)
+                        {
+                            <span class="chosen-pill status-pill status-decided">@Texts.Get("Chosen")</span>
+                        }
+                        else if (option.Recommended)
+                        {
+                            <span class="recommended badge-recommended">@Texts.Get("Recommended")</span>
+                        }
+                    </div>
+                    <ProConList Pros="@option.Pros" Cons="@option.Cons" />
+                </article>
+            }
+    };
+
+    // The suggest controls under one option card: the option's own changes, then Change and Drop per pro and con.
+    private RenderFragment SuggestToolsOf(OptionView option) => __builder =>
+    {
+        string title = SafeText.OneLine(option.Title);
+        <div class="suggest-tools" role="group" aria-label="@Texts.Get("SuggestChange")">
+            <div class="suggest-actions">
+                <button class="suggest-rename btn btn-sm btn-ghost" aria-label="@Texts.Format("SuggestRenameLabel", title)"
+                        @onclick="() => OpenForm(SuggestionChange.RenameOption, option.Id, null, option.Title)">@Texts.Get("SuggestRename")</button>
+                <button class="suggest-drop btn btn-sm btn-ghost" aria-label="@Texts.Format("SuggestDropLabel", title)"
+                        @onclick="() => OpenForm(SuggestionChange.DropOption, option.Id, null, option.Title)">@Texts.Get("SuggestDrop")</button>
+                <button class="suggest-add-pro btn btn-sm btn-ghost" aria-label="@Texts.Format("SuggestAddProLabel", title)"
+                        @onclick="() => OpenForm(SuggestionChange.AddPro, option.Id, null, null)">@Texts.Get("SuggestAddPro")</button>
+                <button class="suggest-add-con btn btn-sm btn-ghost" aria-label="@Texts.Format("SuggestAddConLabel", title)"
+                        @onclick="() => OpenForm(SuggestionChange.AddCon, option.Id, null, null)">@Texts.Get("SuggestAddCon")</button>
+            </div>
+            @if (option.Pros.Count + option.Cons.Count > 0)
+            {
+                <ul class="suggest-arguments plain-list">
+                    @for (int index = 0; index < option.Pros.Count; index++)
+                    {
+                        @ArgumentOf(option, true, index)
+                    }
+                    @for (int index = 0; index < option.Cons.Count; index++)
+                    {
+                        @ArgumentOf(option, false, index)
+                    }
+                </ul>
+            }
+            @if (draft is { } open && open.Change != SuggestionChange.AddOption && open.OptionId == option.Id)
+            {
+                @FormOf(open)
+            }
+        </div>
+    };
+
+    // One pro or con under a card, with its Change and Drop.
+    private RenderFragment ArgumentOf(OptionView option, bool pro, int index) => __builder =>
+    {
+        string old = pro ? option.Pros[index] : option.Cons[index];
+        string text = SafeText.OneLine(old);
+        SuggestionChange change = pro ? SuggestionChange.ChangePro : SuggestionChange.ChangeCon;
+        SuggestionChange drop = pro ? SuggestionChange.DropPro : SuggestionChange.DropCon;
+        <li class="@(pro ? "suggest-argument pro" : "suggest-argument con")">
+            <span class="text truncate" title="@text">@text</span>
+            <button class="@(pro ? "suggest-change-pro btn btn-sm btn-ghost" : "suggest-change-con btn btn-sm btn-ghost")"
+                    aria-label="@Texts.Format(pro ? "SuggestChangeProLabel" : "SuggestChangeConLabel", text)"
+                    @onclick="() => OpenForm(change, option.Id, index, old)">@Texts.Get("SuggestChangeItem")</button>
+            <button class="@(pro ? "suggest-drop-pro btn btn-sm btn-ghost" : "suggest-drop-con btn btn-sm btn-ghost")"
+                    aria-label="@Texts.Format(pro ? "SuggestDropProLabel" : "SuggestDropConLabel", text)"
+                    @onclick="() => OpenForm(drop, option.Id, index, old)">@Texts.Get("SuggestDrop")</button>
+        </li>
+    };
+
+    // The inline form of the open suggestion: its text fields, an optional reason and Send suggestion.
+    private RenderFragment FormOf(SuggestionDraft form) => __builder =>
+    {
+        <div class="suggest-form" role="group" aria-label="@FormLabel(form)">
+            @if (form.Change == SuggestionChange.AddOption)
+            {
+                <input class="suggest-text input" placeholder="@Texts.Get("Title")" aria-label="@Texts.Get("Title")"
+                       @ref="textField" @bind="form.Text" />
+                <textarea class="suggest-pros textarea" rows="2" placeholder="@Texts.Get("ProsPlaceholder")"
+                          aria-label="@Texts.Get("ProsPlaceholder")" @bind="form.Pros"></textarea>
+                <textarea class="suggest-cons textarea" rows="2" placeholder="@Texts.Get("ConsPlaceholder")"
+                          aria-label="@Texts.Get("ConsPlaceholder")" @bind="form.Cons"></textarea>
+            }
+            else if (TextKey(form.Change) is { } textKey)
+            {
+                <input class="suggest-text input" placeholder="@Texts.Get(textKey)" aria-label="@Texts.Get(textKey)"
+                       @ref="textField" @bind="form.Text" />
+            }
+            <input class="suggest-reason input" placeholder="@Texts.Get("ReasonOptional")"
+                   aria-label="@Texts.Get("ReasonOptional")" @ref="reasonField" @bind="form.Reason" />
+            <div class="suggest-form-buttons">
+                <button class="send-suggestion btn btn-sm btn-primary" @onclick="SendSuggestion">@Texts.Get("SendSuggestion")</button>
+                <button class="cancel-suggestion btn btn-sm btn-ghost" @onclick="CloseForm">@Texts.Get("Cancel")</button>
+            </div>
+            @if (suggestMessage is not null)
+            {
+                <p class="error suggest-error" role="alert">@Texts.Fixed(suggestMessage)</p>
+            }
+        </div>
+    };
+    // The classes of a card that can be chosen: selected, recommended and, while no verdict is allowed, disabled.
+    private string CardClass(OptionView option, bool selected)
+    {
+        return "option option-card option-card-selectable" + (selected ? " selected" : "")
+            + (option.Recommended ? " option-card-recommended" : "") + (CanChoose ? "" : " is-disabled");
+    }
+
+    private RequestView? view;
+    private string commentText = "";
+    private string? commentMessage;
+    // One choice serves both the decider's verdict and the proposer's decision after escalation: a page shows at
+    // most one of the two (the proposer decides only on an escalated request, where no decider verdict is open).
+    private string choice = "";
+    private string reason = "";
+    private string? verdictMessage;
+    private string? askerMessage;
+    private string reopenDeadline = "";
+    private string? reopenMessage;
+    // The one open suggestion form, its refusal, and the proposer's notes and last answer refusal per suggestion.
+    private SuggestionDraft? draft;
+    private string? suggestMessage;
+    private readonly Dictionary<string, string> notes = new(StringComparer.Ordinal);
+    private string? answerFor;
+    private string? answerMessage;
+    // The announcement of the last successful Accept or Reject ("Suggestion accepted: <change line>"), or null.
+    private string? answered;
+    // The form's first field gets focus after the render that opened it: the text field, or the reason for a drop.
+    private bool focusForm;
+    private ElementReference textField;
+    private ElementReference reasonField;
+
+    [Parameter]
+    public string Key { get; set; } = "";
+
+    [Parameter]
+    public EventCallback OnBack { get; set; }
+
+    /// <summary>True when the option cards carry radios: a decider of the open request, or the proposer of an
+    /// escalated one.</summary>
+    private bool Selectable => view is not null
+        && ((view.IsDecider && view.Status == RequestStatus.Open) || view.CanDecideAsAsker);
+
+    /// <summary>True when a radio may be chosen now: the verdict is allowed, or the proposer decides.</summary>
+    private bool CanChoose => view is not null
+        && ((view.IsDecider && view.Status == RequestStatus.Open && view.VerdictBlocked is null)
+            || view.CanDecideAsAsker);
+
+    /// <summary>The text of "Proposed by {0}" before the name, so the name alone is set in bold.</summary>
+    private string ProposedBefore => ProposedParts()[0];
+
+    private string ProposedAfter => ProposedParts()[1];
+
+    private string? ChosenTitle => view?.Options.FirstOrDefault(option => option.Id == choice) is { } option
+        ? SafeText.OneLine(option.Title)
+        : null;
+
+    protected override void Refresh()
+    {
+        view = App.Find(Key);
+    }
+
+    private string[] ProposedParts()
+    {
+        string[] parts = Texts.Get("ProposedBy").Split("{0}", 2);
+        return parts.Length == 2 ? parts : new[] { parts[0], string.Empty };
+    }
+
+    private void SendComment()
+    {
+        commentMessage = App.Comment(Key, commentText);
+        if (commentMessage is null)
+        {
+            commentText = "";
+        }
+
+        Refresh();
+    }
+
+    private void Resend()
+    {
+        verdictMessage = view?.OwnVerdictId is { } chosen ? App.GiveVerdict(Key, chosen, reason) : null;
+        Refresh();
+    }
+
+    private string PastLine(PastRoundView past)
+    {
+        return Texts.Format(
+            "PastRound", Texts.Number(past.Round), SafeText.OneLine(past.Title), Texts.Date(past.DecidedAt, App.Time));
+    }
+
+    private void Reopen()
+    {
+        DateTimeOffset? deadline = null;
+        if (reopenDeadline.Trim().Length > 0)
+        {
+            deadline = Shown.LocalInput(reopenDeadline, App.Time);
+            if (deadline is null)
+            {
+                reopenMessage = Texts.Get("DeadlineNotTime");
+                return;
+            }
+        }
+
+        reopenMessage = App.Reopen(Key, deadline);
+        if (reopenMessage is null)
+        {
+            reopenDeadline = "";
+        }
+
+        Refresh();
+    }
+
+    private void DecideAsAsker()
+    {
+        askerMessage = choice.Length == 0 ? Texts.Get("ChooseAnOption") : App.DecideAsAsker(Key, choice);
+        Refresh();
+    }
+
+    private void Decide()
+    {
+        verdictMessage = choice.Length == 0 ? Texts.Get("ChooseAnOption") : App.GiveVerdict(Key, choice, reason);
+        if (verdictMessage is null)
+        {
+            reason = "";
+        }
+
+        Refresh();
+    }
+    private void OpenForm(SuggestionChange change, string? optionId, int? index, string? old)
+    {
+        bool keepsText = change is SuggestionChange.RenameOption
+            or SuggestionChange.ChangePro or SuggestionChange.ChangeCon;
+        draft = new SuggestionDraft
+        {
+            Change = change,
+            OptionId = optionId,
+            Index = index,
+            Old = old,
+            Text = keepsText ? old ?? "" : "",
+        };
+        suggestMessage = null;
+        focusForm = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusForm || draft is null)
+        {
+            return;
+        }
+
+        focusForm = false;
+        bool hasText = draft.Change == SuggestionChange.AddOption || TextKey(draft.Change) is not null;
+        try
+        {
+            await (hasText ? textField : reasonField).FocusAsync();
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException
+            or TaskCanceledException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Focus is a help only; the window may be closing.
+        }
+    }
+
+    private void CloseForm()
+    {
+        draft = null;
+        suggestMessage = null;
+    }
+
+    private void SendSuggestion()
+    {
+        if (draft is null)
+        {
+            return;
+        }
+
+        suggestMessage = App.Suggest(Key, draft);
+        if (suggestMessage is null)
+        {
+            draft = null;
+        }
+
+        Refresh();
+    }
+
+    private void Accept(string id)
+    {
+        // The change line is taken before the answer, as the suggestion read when it was clicked.
+        string? line = AnswerLine(id);
+        answerFor = id;
+        answerMessage = App.AcceptSuggestion(Key, id);
+        answered = answerMessage is null && line is not null ? Texts.Format("SuggestionAcceptedAnnounce", line) : null;
+        Refresh();
+    }
+
+    private void Reject(string id)
+    {
+        string? line = AnswerLine(id);
+        answerFor = id;
+        answerMessage = App.RejectSuggestion(Key, id, notes.GetValueOrDefault(id));
+        answered = answerMessage is null && line is not null ? Texts.Format("SuggestionRejectedAnnounce", line) : null;
+        if (answerMessage is null)
+        {
+            notes.Remove(id);
+        }
+
+        Refresh();
+    }
+
+    // The change line of the suggestion with this id (its peer text cleaned by ChangeLine), or null when it is gone.
+    private string? AnswerLine(string id)
+    {
+        return view?.Suggestions.FirstOrDefault(suggestion => suggestion.Id == id) is { } shown
+            ? ChangeLine(shown)
+            : null;
+    }
+
+    // The resource key of the text field a change asks for, or null when it has none (a drop).
+    private static string? TextKey(SuggestionChange change)
+    {
+        return change switch
+        {
+            SuggestionChange.RenameOption => "SuggestNewTitle",
+            SuggestionChange.AddPro => "SuggestNewPro",
+            SuggestionChange.AddCon => "SuggestNewCon",
+            SuggestionChange.ChangePro or SuggestionChange.ChangeCon => "SuggestChangedText",
+            _ => null,
+        };
+    }
+
+    // The accessible name of the open form: the same words as the control that opened it.
+    private string FormLabel(SuggestionDraft form)
+    {
+        string title = SafeText.OneLine(view?.Options.FirstOrDefault(option => option.Id == form.OptionId)?.Title);
+        string old = SafeText.OneLine(form.Old);
+        return form.Change switch
+        {
+            SuggestionChange.AddOption => Texts.Get("SuggestOption"),
+            SuggestionChange.DropOption => Texts.Format("SuggestDropLabel", title),
+            SuggestionChange.RenameOption => Texts.Format("SuggestRenameLabel", title),
+            SuggestionChange.AddPro => Texts.Format("SuggestAddProLabel", title),
+            SuggestionChange.AddCon => Texts.Format("SuggestAddConLabel", title),
+            SuggestionChange.DropPro => Texts.Format("SuggestDropProLabel", old),
+            SuggestionChange.DropCon => Texts.Format("SuggestDropConLabel", old),
+            SuggestionChange.ChangePro => Texts.Format("SuggestChangeProLabel", old),
+            _ => Texts.Format("SuggestChangeConLabel", old),
+        };
+    }
+
+    // One line that says what a suggestion changes, every peer text in it on one cleaned line.
+    private string ChangeLine(SuggestionView suggestion)
+    {
+        string title = SafeText.OneLine(suggestion.OptionTitle);
+        string old = SafeText.OneLine(suggestion.Old);
+        string text = SafeText.OneLine(suggestion.Text);
+        return suggestion.Change switch
+        {
+            SuggestionChange.AddOption => Texts.Format("ChangeAddOption", text),
+            SuggestionChange.DropOption => Texts.Format("ChangeDropOption", title),
+            SuggestionChange.RenameOption => Texts.Format("ChangeRenameOption", title, text),
+            SuggestionChange.AddPro => Texts.Format("ChangeAddPro", title, text),
+            SuggestionChange.AddCon => Texts.Format("ChangeAddCon", title, text),
+            SuggestionChange.DropPro => Texts.Format("ChangeDropPro", title, old),
+            SuggestionChange.DropCon => Texts.Format("ChangeDropCon", title, old),
+            SuggestionChange.ChangePro => Texts.Format("ChangeChangePro", title, old, text),
+            _ => Texts.Format("ChangeChangeCon", title, old, text),
+        };
+    }
+
+    private static string StatusClass(SuggestionStatus status)
+    {
+        return status switch
+        {
+            SuggestionStatus.Accepted => "suggestion-status status-pill status-decided",
+            SuggestionStatus.Rejected or SuggestionStatus.Dropped => "suggestion-status status-pill status-escalated",
+            _ => "suggestion-status status-pill status-waiting",
+        };
+    }
+
+    private string StatusText(SuggestionStatus status)
+    {
+        return Texts.Get(status switch
+        {
+            SuggestionStatus.Accepted => "SuggestionAccepted",
+            SuggestionStatus.Rejected => "SuggestionRejected",
+            SuggestionStatus.Dropped => "SuggestionDropped",
+            _ => "SuggestionWaiting",
+        });
+    }
+}

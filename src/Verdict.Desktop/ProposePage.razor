@@ -1,0 +1,438 @@
+@* The Propose form in four numbered sections: 1 question and context; 2 two or more options with pros and cons and a
+   recommendation; 3 a role for "me" and every peer (Decides, Consulted or none, one segmented control each); 4 the
+   rule (a segmented control with a one-line explanation), an optional deadline and its outcome, and the decided
+   request of this instance it supersedes, if any. Beside it the decider preview follows the fields. Send is disabled
+   with the reason while VerdictApp.CheckDraft refuses the draft; a refused send shows the fixed message and keeps the
+   form (docs/desktop.md). Opened from a draft (a question pushed from Context), it is filled from it and shows where
+   in Context the question came from. When that draft is gone (sent or discarded) on opening, or while it is shown,
+   a status notice says so and the form starts a new request, not linked to Context. *@
+@inherits LiveComponent
+
+<div class="page-header">
+    <h1 class="page-title">@Texts.Get("NavPropose")</h1>
+</div>
+@if (gone is not null)
+{
+    <p class="draft-gone notice" role="status">@Texts.Fixed(gone)</p>
+}
+@if (contextNote is not null)
+{
+    <p class="from-context notice truncate" role="status" title="@FromContext">@FromContext</p>
+}
+<div class="propose-layout ask-layout">
+    <div class="propose-form ask-form-column">
+        <section class="propose-step step-question ask-step-card" aria-labelledby="step-question-heading">
+            <div class="propose-step-header ask-step-header">
+                <span class="step-number step-number-badge" aria-hidden="true">1</span>
+                <h2 id="step-question-heading" class="ask-step-title">@Texts.Get("Question")</h2>
+            </div>
+            <div class="field-group">
+                <label for="propose-question" class="form-label">@Texts.Get("Question")</label>
+                <input id="propose-question" type="text" class="question input" @bind="draft.Question" @bind:event="oninput" />
+            </div>
+            <div class="field-group">
+                <label for="propose-context" class="form-label">@Texts.Get("Context")</label>
+                <textarea id="propose-context" class="context textarea" rows="3" @bind="draft.Context"
+                          @bind:event="oninput"></textarea>
+            </div>
+        </section>
+        <section class="propose-step step-options options ask-step-card" aria-labelledby="step-options-heading">
+            <div class="propose-step-header ask-step-header">
+                <span class="step-number step-number-badge" aria-hidden="true">2</span>
+                <h2 id="step-options-heading" class="ask-step-title">@Texts.Get("Options")</h2>
+            </div>
+            @for (int index = 0; index < draft.Options.Count; index++)
+            {
+                int at = index;
+                OptionDraft option = draft.Options[at];
+                <div class="option-draft option-editor-block">
+                    <div class="option-editor-top">
+                        <input type="text" class="option-title input" placeholder="@Texts.Get("Title")"
+                               aria-label="@Texts.Format("OptionTitleLabel", Texts.Number(at + 1))"
+                               @bind="option.Title" @bind:event="oninput" />
+                        @if (draft.Options.Count > 2)
+                        {
+                            <button class="remove-option btn btn-ghost option-remove-btn" title="@Texts.Get("Remove")"
+                                    aria-label="@Texts.Get("Remove")"
+                                    @onclick="() => RemoveOption(at)"><Icon Name="close" Size="14" Stroke="1.8" /></button>
+                        }
+                    </div>
+                    <div class="option-pros-cons-grid">
+                        <textarea class="option-pros textarea" rows="2" placeholder="@Texts.Get("ProsPlaceholder")"
+                                  aria-label="@Texts.Format("OptionProsLabel", Texts.Number(at + 1))"
+                                  @bind="option.Pros" @bind:event="oninput"></textarea>
+                        <textarea class="option-cons textarea" rows="2" placeholder="@Texts.Get("ConsPlaceholder")"
+                                  aria-label="@Texts.Format("OptionConsLabel", Texts.Number(at + 1))"
+                                  @bind="option.Cons" @bind:event="oninput"></textarea>
+                    </div>
+                    <div class="option-editor-footer">
+                        <label class="recommend-toggle rec-toggle">
+                            <input type="radio" name="recommended" class="recommend" checked="@(draft.Recommended == at)"
+                                   aria-label="@Texts.Format("RecommendOptionLabel", Texts.Number(at + 1))"
+                                   @onchange="() => draft.Recommended = at" />
+                            <span class="rec-toggle-track" aria-hidden="true"></span>
+                            <span>@Texts.Get("Recommended")</span>
+                        </label>
+                    </div>
+                </div>
+            }
+            <div>
+                <button class="add-option btn btn-ghost" @onclick="() => draft.Options.Add(new OptionDraft())">
+                    <Icon Name="plus" Size="13" Stroke="2" /><span>@Texts.Get("AddOption")</span>
+                </button>
+            </div>
+        </section>
+        <section class="propose-step step-people people ask-step-card" aria-labelledby="step-people-heading">
+            <div class="propose-step-header ask-step-header">
+                <span class="step-number step-number-badge" aria-hidden="true">3</span>
+                <h2 id="step-people-heading" class="ask-step-title">@Texts.Get("People")</h2>
+            </div>
+            <ul class="people-list ask-people-list">
+                @for (int index = 0; index < people.Count; index++)
+                {
+                    PeerView person = people[index];
+                    string id = person.Id;
+                    string name = SafeText.OneLine(person.Name);
+                    string group = "role-" + index.ToString(CultureInfo.InvariantCulture);
+                    Role role = RoleOf(id);
+                    <li class="person ask-person-row" data-id="@id">
+                        <div class="person-info ask-person-info">
+                            <span class="avatar ask-person-avatar" aria-hidden="true">@Shown.Initial(person.Name)</span>
+                            <span class="inline-identity">
+                                <span class="person-name person-name-text truncate" title="@name">@name</span>
+                                <VerifiedMark Verified="@person.Verified" />
+                            </span>
+                        </div>
+                        <div class="segmented segmented-control" role="radiogroup" aria-label="@Texts.Format("RoleFor", name)">
+                            <label class="seg-item"><input type="radio" class="role-decides" name="@group"
+                                checked="@(role == Role.Decides)"
+                                @onchange="() => SetRole(id, Role.Decides)" /><span>@Texts.Get("Decides")</span></label>
+                            <label class="seg-item"><input type="radio" class="role-consulted" name="@group"
+                                checked="@(role == Role.Consulted)"
+                                @onchange="() => SetRole(id, Role.Consulted)" /><span>@Texts.Get("RoleConsulted")</span></label>
+                            <label class="seg-item"><input type="radio" class="role-none" name="@group"
+                                aria-label="@Texts.Get("None")" checked="@(role == Role.None)"
+                                @onchange="() => SetRole(id, Role.None)" /><span aria-hidden="true">—</span></label>
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
+        <section class="propose-step step-rules ask-step-card" aria-labelledby="step-rules-heading">
+            <div class="propose-step-header ask-step-header">
+                <span class="step-number step-number-badge" aria-hidden="true">4</span>
+                <h2 id="step-rules-heading" class="ask-step-title">@Texts.Get("Rules")</h2>
+            </div>
+            <div class="field-group">
+                <span class="form-label">@Texts.Get("DecisionRule")</span>
+                <div class="segmented segmented-control segmented-control-full" role="radiogroup"
+                     aria-label="@Texts.Get("DecisionRule")">
+                    @foreach (DecisionRule rule in Enum.GetValues<DecisionRule>())
+                    {
+                        DecisionRule value = rule;
+                        <label class="seg-item"><input type="radio" class="rule-option" name="rule" value="@value"
+                            checked="@(draft.Rule == value)"
+                            @onchange="() => draft.Rule = value" /><span>@Shown.Rule(value, Texts)</span></label>
+                    }
+                </div>
+                <div class="rule-desc-wrap">
+                    <span class="rule-explanation rule-desc">@Shown.RuleExplanation(draft.Rule, Texts)</span>
+                </div>
+            </div>
+            <div class="form-row">
+                <label for="propose-deadline" class="form-label">@Texts.Get("DeadlineLabel")</label>
+                <input id="propose-deadline" type="datetime-local" class="deadline input input-compact text-tabular"
+                       value="@deadline" @onchange="e => deadline = e.Value?.ToString() ?? string.Empty" />
+            </div>
+            <div class="form-row">
+                <label for="propose-outcome" class="form-label">@Texts.Get("AtTheDeadline")</label>
+                <select id="propose-outcome" class="outcome select input-compact" @bind="draft.Outcome">
+                    <option value="@DeadlineOutcome.CloseUndecided">@Texts.Get("CloseUndecided")</option>
+                    <option value="@DeadlineOutcome.Escalate">@Texts.Get("Escalate")</option>
+                </select>
+            </div>
+            <div class="form-row">
+                <label for="propose-supersedes" class="form-label">@Texts.Get("Supersedes")</label>
+                <select id="propose-supersedes" class="supersedes select input-compact" @bind="supersedes">
+                    <option value="">@Texts.Get("None")</option>
+                    @foreach (RequestView decided in decidedRequests)
+                    {
+                        <option value="@SupersedesValue(decided)">@SupersedesText(decided)</option>
+                    }
+                </select>
+            </div>
+            <p class="hint deadline-hint helper-note">@Texts.Get("DeadlineHint")</p>
+        </section>
+        @{
+            string? check = Check();
+        }
+        <div class="propose-submit ask-submit-bar">
+            <div class="ask-send-blocked">
+                @if (check is not null)
+                {
+                    <span class="check validation-reason" role="status">@Texts.Fixed(check)</span>
+                }
+                <button class="send btn btn-primary" disabled="@(check is not null)" @onclick="Send">@Texts.Get("Send")</button>
+            </div>
+        </div>
+        @if (message is not null)
+        {
+            <p class="error" role="alert">@Texts.Fixed(message)</p>
+        }
+    </div>
+    <aside class="decider-preview ask-preview-aside" aria-label="@Texts.Get("DeciderPreview")">
+        <div class="preview-eyebrow">
+            <span>@Texts.Get("DeciderPreview")</span>
+            <span>E2EE</span>
+        </div>
+        <div class="preview-surface">
+            <div>
+                <h3 class="preview-question preview-question-title wrap-text">@SafeText.Clean(draft.Question)</h3>
+                <div class="preview-meta preview-meta-line">@Texts.Format("ProposedBy", OwnName) · @Shown.Rule(draft.Rule, Texts)</div>
+            </div>
+            <div class="preview-options-stack">
+                @foreach (OptionDraft option in draft.Options)
+                {
+                    <div class="@(PreviewRecommended(option)
+                        ? "preview-option preview-option-item preview-option-item-rec"
+                        : "preview-option preview-option-item")">
+                        <div class="preview-option-head">
+                            <span class="preview-title preview-option-name truncate"
+                                  title="@SafeText.OneLine(option.Title)">@SafeText.OneLine(option.Title)</span>
+                            @if (PreviewRecommended(option))
+                            {
+                                <span class="recommended badge-recommended">@Texts.Get("Recommended")</span>
+                            }
+                        </div>
+                        @if (Joined(option.Pros) is { Length: > 0 } pros)
+                        {
+                            <div class="preview-pro preview-pro-con wrap-text">+ @pros</div>
+                        }
+                        @if (Joined(option.Cons) is { Length: > 0 } cons)
+                        {
+                            <div class="preview-con preview-pro-con wrap-text">− @cons</div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+        <p class="helper-note preview-note">@Texts.Get("DeciderPreviewNote")</p>
+    </aside>
+</div>
+
+@code {
+    private ProposeDraft draft = new();
+    private List<PeerView> people = [];
+
+    private string deadline = "";
+    private string? message;
+    private List<RequestView> decidedRequests = [];
+    private string supersedes = "";
+    private string? loadedKey;
+    private string? contextNote;
+    private string? contextKey;
+    private string? shownDraftKey;
+    private string? gone;
+
+    [Parameter]
+    public EventCallback<string> OnSent { get; set; }
+
+    /// <summary>The key of the stored draft to complete, or null for a new request.</summary>
+    [Parameter]
+    public string? DraftKey { get; set; }
+
+    private string FromContext =>
+        Texts.Format("FromContextKey", SafeText.OneLine(contextNote ?? ""), SafeText.OneLine(contextKey ?? ""));
+
+    protected override void OnParametersSet()
+    {
+        if (!string.Equals(DraftKey, loadedKey, StringComparison.Ordinal))
+        {
+            loadedKey = DraftKey;
+            RequestView? stored = DraftKey is null ? null : App.FindDraft(DraftKey);
+            draft = stored is null ? new ProposeDraft() : ProposeDraft.From(stored);
+            contextNote = stored?.ContextNote;
+            contextKey = stored?.ContextKey;
+            deadline = "";
+            supersedes = "";
+            message = null;
+            shownDraftKey = stored?.Key;
+            gone = DraftKey is not null && stored is null ? VerdictApp.DraftGone : null;
+        }
+
+        base.OnParametersSet();
+    }
+
+    protected override void Refresh()
+    {
+        if (shownDraftKey is not null && App.FindDraft(shownDraftKey) is null)
+        {
+            // The shown draft was sent or discarded elsewhere: keep what was typed, drop the link to Context.
+            shownDraftKey = null;
+            draft.DraftKey = null;
+            contextNote = null;
+            contextKey = null;
+            gone = VerdictApp.DraftGoneWhileOpen;
+        }
+
+        PeerView me = new() { Id = App.OwnId, Name = Texts.Get("Me"), Fingerprint = App.OwnFingerprint, Verified = false };
+        people = [me, .. App.Peers];
+        decidedRequests = App.Sent.Where(request => request.Status == RequestStatus.Decided).ToList();
+    }
+
+    /// <summary>The select value of a decided request: its round, ':' and its key (the round has no ':').</summary>
+    private static string SupersedesValue(RequestView request)
+    {
+        return request.Round.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + request.Key;
+    }
+
+    /// <summary>"question (round N: decided option)", so two decided requests with the same question differ.</summary>
+    private string SupersedesText(RequestView request)
+    {
+        return Texts.Format(
+            "SupersedesItem",
+            SafeText.OneLine(request.Question),
+            Texts.Number(request.Round),
+            SafeText.OneLine(request.DecidedTitle ?? string.Empty));
+    }
+
+    private enum Role
+    {
+        None,
+        Decides,
+        Consulted,
+    }
+
+    /// <summary>The own name in the preview: the saved name, or "me" (in the current language) without one.</summary>
+    private string OwnName => SafeText.OneLine(App.OwnName).Trim().Length == 0
+        ? Texts.Get("Me")
+        : SafeText.OneLine(App.OwnName);
+
+    private static IEnumerable<string> Lines(string text)
+    {
+        return text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0);
+    }
+
+    /// <summary>The preview's one line of pros or cons: each entry cleaned by <see cref="SafeText.OneLine"/>, then
+    /// joined with ", "; empty without an entry.</summary>
+    private static string Joined(string text)
+    {
+        return string.Join(", ", Lines(text).Select(line => SafeText.OneLine(line)));
+    }
+
+    private bool PreviewRecommended(OptionDraft option)
+    {
+        return draft.Recommended is { } index && index >= 0 && index < draft.Options.Count
+            && ReferenceEquals(draft.Options[index], option);
+    }
+
+    private Role RoleOf(string id)
+    {
+        if (draft.Deciders.Contains(id))
+        {
+            return Role.Decides;
+        }
+
+        return draft.Consulted.Contains(id) ? Role.Consulted : Role.None;
+    }
+
+    /// <summary>Gives the person one role: the earlier one is dropped.</summary>
+    private void SetRole(string id, Role role)
+    {
+        draft.Deciders.Remove(id);
+        draft.Consulted.Remove(id);
+        if (role == Role.Decides)
+        {
+            draft.Deciders.Add(id);
+        }
+        else if (role == Role.Consulted)
+        {
+            draft.Consulted.Add(id);
+        }
+    }
+
+    /// <summary>Copies the deadline and supersedes fields into the draft; the fixed text when the deadline is not a
+    /// time, else null.</summary>
+    private string? Apply()
+    {
+        if (deadline.Trim().Length > 0)
+        {
+            DateTimeOffset? at = Shown.LocalInput(deadline, App.Time);
+            if (at is null)
+            {
+                return Texts.Get("DeadlineNotTime");
+            }
+
+            draft.Deadline = at;
+        }
+        else
+        {
+            draft.Deadline = null;
+        }
+
+        int split = supersedes.IndexOf(':', StringComparison.Ordinal);
+        if (split > 0 && int.TryParse(supersedes[..split], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out int round))
+        {
+            draft.Supersedes = supersedes[(split + 1)..];
+            draft.SupersedesRound = round;
+        }
+        else
+        {
+            draft.Supersedes = null;
+            draft.SupersedesRound = 0;
+        }
+
+        return null;
+    }
+
+    /// <summary>Why Send is disabled now (<see cref="VerdictApp.CheckDraft"/>), or null. Calling <c>Apply()</c> on every
+    /// render is idempotent: it only copies the deadline and supersedes fields into the draft.</summary>
+    private string? Check()
+    {
+        return Apply() ?? App.CheckDraft(draft);
+    }
+
+    private void RemoveOption(int at)
+    {
+        draft.Options.RemoveAt(at);
+        if (draft.Recommended == at)
+        {
+            draft.Recommended = null;
+        }
+        else if (draft.Recommended > at)
+        {
+            draft.Recommended--;
+        }
+    }
+
+    private async Task Send()
+    {
+        message = Apply();
+        if (message is not null)
+        {
+            return;
+        }
+
+        // The page's own send removes the draft and raises Changed: clear the shown key first, so Refresh does not
+        // take it for a draft that vanished.
+        string? sending = shownDraftKey;
+        shownDraftKey = null;
+        (string? key, string? error) = App.Send(draft);
+        message = error;
+        if (key is null)
+        {
+            shownDraftKey = sending;
+        }
+        else
+        {
+            gone = null;
+            draft = new ProposeDraft();
+            contextNote = null;
+            contextKey = null;
+            deadline = "";
+            supersedes = "";
+            await OnSent.InvokeAsync(key);
+        }
+    }
+}

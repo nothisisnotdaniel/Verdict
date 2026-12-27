@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!-- A test that runs longer than 60 s aborts the run and the log names it (VSTest hang blame, as in Context).
+         No memory dump is written, so no test text lands in a file. -->
+    <VSTestBlameHang>true</VSTestBlameHang>
+    <VSTestBlameHangTimeout>60s</VSTestBlameHangTimeout>
+    <VSTestBlameHangDumpType>none</VSTestBlameHangDumpType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- BouncyCastle signs as a test relay key; Mvc.Testing runs the real relay for the client tests (AC-9);
+         TimeProvider.Testing's FakeTimeProvider fires timers and Task.Delay on Advance (poller and retry tests). -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.3" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.3.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Microsoft.Extensions.Time.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- One shared copy of the temp folder delete with a bounded retry (relay.db may stay locked on Windows). -->
+    <Compile Include="..\Shared\TempFolders.cs" Link="TempFolders.cs" />
+    <!-- One shared copy of the bounded waits for background work (Waits.Until, Waits.Within). -->
+    <Compile Include="..\Shared\Waits.cs" Link="Waits.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Verdict.Core\Verdict.Core.csproj" />
+    <ProjectReference Include="..\..\src\Verdict.Identity\Verdict.Identity.csproj" />
+    <ProjectReference Include="..\..\src\Verdict.Outputs\Verdict.Outputs.csproj" />
+    <ProjectReference Include="..\..\src\Verdict.Relay\Verdict.Relay.csproj" />
+  </ItemGroup>
+
+</Project>

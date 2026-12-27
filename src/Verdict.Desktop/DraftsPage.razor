@@ -1,0 +1,67 @@
+@* Drafts: questions pushed from Context (docs/intake.md), newest first, each with Open (the Propose form filled from
+   it) and Discard. The question and note are peer text and go through SafeText (docs/desktop.md). *@
+@inherits LiveComponent
+
+<div class="page-header">
+    <h1 class="page-title">@Texts.Get("NavDrafts")</h1>
+</div>
+@if (items.Count == 0)
+{
+    <EmptyState IconName="drafts" Text="@Texts.Get("DraftsEmpty")" />
+}
+else
+{
+    <div class="drafts inbox-list" role="list">
+        @foreach (RequestView item in items)
+        {
+            string key = item.Key;
+            string question = SafeText.OneLine(item.Question);
+            <div class="draft inbox-row draft-row" role="listitem" data-key="@key">
+                <div class="inbox-row-main">
+                    <div class="inbox-row-title-line">
+                        <span class="question inbox-row-title truncate" title="@question">@question</span>
+                    </div>
+                    @if (item.ContextNote is not null)
+                    {
+                        string from = Texts.Format("FromContext", SafeText.OneLine(item.ContextNote));
+                        <div class="inbox-row-sub">
+                            <span class="from-context truncate" title="@from">@from</span>
+                        </div>
+                    }
+                </div>
+                <div class="inbox-row-right">
+                    <time class="at timestamp">@Texts.Date(item.At, App.Time)</time>
+                    <button class="open-draft btn btn-sm btn-primary"
+                            aria-label="@Texts.Format("OpenDraftLabel", question)"
+                            @onclick="() => OnOpen.InvokeAsync(key)">@Texts.Get("Open")</button>
+                    <button class="discard-draft btn btn-sm"
+                            aria-label="@Texts.Format("DiscardDraftLabel", question)"
+                            @onclick="() => Discard(key)">@Texts.Get("Discard")</button>
+                </div>
+            </div>
+        }
+    </div>
+}
+@if (message is not null)
+{
+    <p class="error" role="alert">@Texts.Fixed(message)</p>
+}
+
+@code {
+    private List<RequestView> items = [];
+    private string? message;
+
+    [Parameter]
+    public EventCallback<string> OnOpen { get; set; }
+
+    protected override void Refresh()
+    {
+        items = App.Drafts.ToList();
+    }
+
+    private void Discard(string key)
+    {
+        message = App.DiscardDraft(key);
+        Refresh();
+    }
+}
