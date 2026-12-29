@@ -33,6 +33,7 @@ internal sealed class Texts
             ["The lock file"] = "IdentityFileLock",
             ["The log file"] = "IdentityFileLog",
             ["The pushed file"] = "IdentityFilePushed",
+            ["The status file"] = "IdentityFileStatus",
             ["A key file"] = "IdentityFileKey",
             ["The folder"] = "IdentityFileFolder",
         };

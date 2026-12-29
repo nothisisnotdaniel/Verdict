@@ -86,6 +86,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   pages, look (colour tokens, themes, CSP styling rules), language (English/German, resx), peer text, tests.
 - [Intake](docs/intake.md): questions pushed from Context: the `intake/` drop folder, the file format, how Context
   writes a file, the scan and its refusals, drafts.
+- [Context status](docs/context-status.md): the status file per question from Context: format, states, how Context
+  reads it, when Verdict writes it, folder and file rules.
 - [Messages](docs/messages.md): the request, comment and update payloads, strict readers, decision records.
 - [Native file calls](docs/native.md): `src/Verdict.Native/`, shared by Identity and Outputs: the open flags,
   `struct stat` layouts, `fstat` fallbacks, the libc resolver, the kernel32 imports and the layout guard's retry.

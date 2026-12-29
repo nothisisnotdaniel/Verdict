@@ -289,6 +289,9 @@ internal sealed partial class VerdictApp : IDisposable
             UpdateLog log = new(options.Folder);
             updater = new StartupUpdate(sources, () => Updates, updateStatus, log.Write, time, version);
         }
+
+        contextStatusFolder = new ContextStatusFolder(options.Folder);
+        UpdateContextStatus();
     }
 
     /// <summary>Raised after any change of state (on any thread).</summary>
@@ -1316,7 +1319,8 @@ internal sealed partial class VerdictApp : IDisposable
     /// <c>reminder</c> to every decider of an open request who has no verdict and is not this instance, once (it
     /// stores <see cref="StoredRequest.Reminded"/>). At or after the deadline it applies the outcome
     /// (<see cref="DecisionRequest.CheckDeadline"/>: undecided, or escalated) and sends the update. A change that
-    /// cannot be saved is tried again on the next call.</summary>
+    /// cannot be saved is tried again on the next call, and so is a status file for Context that could not be
+    /// written (docs/context-status.md).</summary>
     public void CheckDeadlines()
     {
         bool changed = false;
@@ -1342,6 +1346,8 @@ internal sealed partial class VerdictApp : IDisposable
                     changed |= SendReminders(stored, now);
                 }
             }
+
+            UpdateContextStatus();
         }
 
         if (changed)
@@ -2249,7 +2255,9 @@ internal sealed partial class VerdictApp : IDisposable
     /// when either fails nothing changes (the request file is written back) and it returns
     /// <see cref="SaveFailed"/>, or <see cref="CopyFailed"/> when the save stopped because the copy of an older
     /// request file could not be written. With <paramref name="maxBytes"/> (a received change) a request file that
-    /// would be larger throws <see cref="RequestFileFullException"/> before anything is written.</summary>
+    /// would be larger throws <see cref="RequestFileFullException"/> before anything is written. After a successful
+    /// save it updates the status files for Context (<see cref="UpdateContextStatus"/>), whose failure is not one of
+    /// the commit.</summary>
     private string? Commit(List<StoredRequest> next, IReadOnlyList<OutboxItem> items, long? maxBytes = null)
     {
         try
@@ -2293,7 +2301,9 @@ internal sealed partial class VerdictApp : IDisposable
             }
         }
 
+        NoteDiscardedDrafts(next);
         requests = next;
+        UpdateContextStatus();
         return null;
     }
 

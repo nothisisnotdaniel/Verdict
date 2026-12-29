@@ -354,6 +354,9 @@
   <data name="The pushed question is not valid." xml:space="preserve">
     <value>Die gesendete Frage ist ungültig.</value>
   </data>
+  <data name="The question status is not valid." xml:space="preserve">
+    <value>Der Status der Frage ist ungültig.</value>
+  </data>
   <data name="The data folder is in use by another program." xml:space="preserve">
     <value>Der Datenordner wird von einem anderen Programm verwendet.</value>
   </data>
