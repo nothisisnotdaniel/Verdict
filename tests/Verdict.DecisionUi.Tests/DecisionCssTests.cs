@@ -1,15 +1,18 @@
 using System.Text.RegularExpressions;
 using AngleSharp.Html.Parser;
 using Verdict.Core.Tests;
+using Xunit.Sdk;
 
 namespace Verdict.DecisionUi.Tests;
 
-/// <summary>Job 1104 (AC-10): decision.css holds app.css's rules for the classes the library renders, under
-/// <c>.decision-screen</c>, and the token defaults they need.</summary>
+/// <summary>Job 1104 (AC-10, AC-14): decision.css holds app.css's rules for the classes the library renders, under
+/// <c>.decision-screen</c>, one rule of its own, and the token defaults they need.</summary>
 public sealed partial class DecisionCssTests
 {
     private const string Prefix = ".decision-screen ";
     private const string Dark = "@media (prefers-color-scheme: dark)";
+    private const string Controls = Prefix + ".verdict-controls";
+    private const string OwnRule = Controls + " { grid-auto-flow: column; }";
 
     [Fact]
     public void RulesAreTheAppsRulesForTheRenderedClassesInTheSameOrder()
@@ -26,7 +29,7 @@ public sealed partial class DecisionCssTests
         }
 
         List<string> actual = [];
-        foreach (Block block in Read(DecisionCss()).Where(block => !IsTokens(block)))
+        foreach (Block block in WithoutTheOwnRule(DecisionCss()).Where(block => !IsTokens(block)))
         {
             string[] selectors = Selectors(block.Selector);
             Assert.All(selectors, selector => Assert.StartsWith(Prefix, selector, StringComparison.Ordinal));
@@ -35,6 +38,29 @@ public sealed partial class DecisionCssTests
 
         Assert.True(expected.Count > 40, $"only {expected.Count} rules");
         Assert.Equal(expected, actual);
+    }
+
+    // AC-14: the check above takes out exactly the one rule, so any other change to it is found.
+    [Fact]
+    public void TheOwnRuleIsThereOnceDirectlyAfterTheControlsRuleAndNotInTheApp()
+    {
+        string css = DecisionCss();
+        Assert.Contains(OwnRule, css, StringComparison.Ordinal);
+        Assert.DoesNotContain("grid-auto-flow", AppCss(), StringComparison.Ordinal);
+        WithoutTheOwnRule(css);
+
+        foreach (string changed in new[]
+        {
+            css.Replace(OwnRule, "", StringComparison.Ordinal),
+            css.Replace(OwnRule, OwnRule + "\n" + OwnRule, StringComparison.Ordinal),
+            css.Replace(OwnRule, OwnRule.Replace("column", "row", StringComparison.Ordinal), StringComparison.Ordinal),
+            css.Replace(OwnRule, OwnRule.Replace("; }", "; gap: 0; }", StringComparison.Ordinal),
+                StringComparison.Ordinal),
+            css.Replace(OwnRule, "", StringComparison.Ordinal) + OwnRule,
+        })
+        {
+            Assert.ThrowsAny<XunitException>(() => WithoutTheOwnRule(changed));
+        }
     }
 
     // The rules in app.css's at-rules that name only library classes would be missing from decision.css.
@@ -81,6 +107,20 @@ public sealed partial class DecisionCssTests
         {
             Assert.DoesNotContain(loading, DecisionCss(), StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    /// <summary>The blocks without the one rule that only decision.css has; fails unless it is there once, as it
+    /// is named, directly after the rule it adds to.</summary>
+    private static List<Block> WithoutTheOwnRule(string css)
+    {
+        List<Block> blocks = Read(css);
+        Block own = Assert.Single(
+            blocks, block => block.Body.Contains("grid-auto-flow", StringComparison.Ordinal));
+        Assert.Equal(OwnRule, Rule([own.Selector], own.Body).Replace(" }", "; }", StringComparison.Ordinal));
+        int at = blocks.IndexOf(own);
+        Assert.Equal(Controls, blocks[at - 1].Selector);
+        blocks.RemoveAt(at);
+        return blocks;
     }
 
     private static HashSet<string> RenderedClasses()

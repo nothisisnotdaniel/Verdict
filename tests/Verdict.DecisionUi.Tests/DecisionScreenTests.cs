@@ -60,6 +60,26 @@ public sealed class DecisionScreenTests : IDisposable
         Assert.Empty(cut.Instance.Decisions);
     }
 
+    // AC-14: decision.css lays the direct children out in one row, so their order is the order on the screen.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheHostsButtonsFollowTheDecideButtonWithAndWithoutTheReason(bool showReason)
+    {
+        IRenderedComponent<DecisionScreen> cut = context.Render<DecisionScreen>(parameters => parameters
+            .Add(screen => screen.Question, "[question]")
+            .Add(screen => screen.Options, Markers.Options)
+            .Add(screen => screen.Texts, Markers.Texts)
+            .Add(screen => screen.ShowReason, showReason)
+            .Add(
+                screen => screen.DecideActions,
+                "<button class=\"host-one\">[one]</button><button class=\"host-two\">[two]</button>"));
+
+        string[] buttons = ["give-verdict btn btn-primary", "host-one", "host-two"];
+        string[] expected = showReason ? ["verdict-reason input", .. buttons] : buttons;
+        Assert.Equal(expected, cut.Find(".verdict-controls").Children.Select(child => child.ClassName));
+    }
+
     [Fact]
     public void EverySlotIsAtItsPlace()
     {

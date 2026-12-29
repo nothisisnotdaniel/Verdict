@@ -6,8 +6,9 @@ using Verdict.Identity;
 namespace Verdict.Core.Tests;
 
 /// <summary>Job 745, AC-16 (job 848: and Verdict.Native; job 1104: and Verdict.DecisionUi): Verdict.Core,
-/// Verdict.Identity and Verdict.Outputs are public-signed with the public key in <c>Verdict.snk</c>, so that a strong-named app (Context) can reference them without <c>CS8002</c>. An
-/// architecture test, like <see cref="CoreDependencyTests"/>.</summary>
+/// Verdict.Identity and Verdict.Outputs are public-signed with the public key in <c>Verdict.snk</c>, so that a
+/// strong-named app (Context) can reference them without <c>CS8002</c>. An architecture test, like
+/// <see cref="CoreDependencyTests"/>.</summary>
 public sealed class StrongNameTests
 {
     /// <summary>The size of a public key blob of a 2048-bit RSA key: 12 bytes of header, 20 of key header and

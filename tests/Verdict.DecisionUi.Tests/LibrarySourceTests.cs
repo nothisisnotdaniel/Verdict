@@ -5,7 +5,7 @@ using Verdict.Core.Tests;
 
 namespace Verdict.DecisionUi.Tests;
 
-/// <summary>Job 1104 (AC-8, AC-9, AC-13): what the library's project, assembly, sources and docs may hold.</summary>
+/// <summary>Job 1104 (AC-8, AC-9, AC-13, AC-14): what the library's project, assembly, sources and docs may hold.</summary>
 public sealed partial class LibrarySourceTests
 {
     private const string Feed = "https://nuget.pkg.github.com/nothisisnotdaniel/index.json";
@@ -96,6 +96,22 @@ public sealed partial class LibrarySourceTests
             "(docs/decision-ui.md)",
             claude[claude.IndexOf("\n## Docs", StringComparison.Ordinal)..],
             StringComparison.Ordinal);
+    }
+
+    // AC-14
+    [Fact]
+    public void TheDocsSayWhereTheHostsButtonsGoAndNameTheOneRuleOfTheStylesheet()
+    {
+        string docs = RepoFiles.ReadText("docs", "decision-ui.md").ReplaceLineEndings("\n");
+        foreach (string part in new[]
+        {
+            "in the decide button's row, directly after it, with and without the reason field",
+            "The one difference between the two stylesheets",
+            "`.decision-screen .verdict-controls { grid-auto-flow: column; }`",
+        })
+        {
+            Assert.Contains(part, docs, StringComparison.Ordinal);
+        }
     }
 
     // The docs list every parameter, so a new one is not forgotten there.

@@ -432,6 +432,10 @@
   align-items: center;
 }
 
+/* Only here, not in app.css: the host's own buttons get columns of their own in the decide button's row. Without this
+   they wrap under the reason field. */
+.decision-screen .verdict-controls { grid-auto-flow: column; }
+
 .decision-screen .verdict-blocker-note {
   display: none;
   align-items: center;

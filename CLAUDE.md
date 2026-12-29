@@ -15,9 +15,9 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   nullable, implicit usings, `EnforceCodeStyleInBuild`, `TreatWarningsAsErrors`, and a committed
   `packages.lock.json` (`RestoreLockedMode` when `CI=true`, so CI fails on a stale lock file; a local restore
   updates it; only `tests/PackageHost` has no lock file, docs/decision-ui.md). `nuget.config` allows nuget.org
-  only. Every assembly is public-signed with `Verdict.snk` (a public key only), so every `InternalsVisibleTo` needs `Key="$(VerdictPublicKey)"`; no `NoWarn` of `CS8002` in
-  `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs`, `Verdict.Native` or `Verdict.DecisionUi`
-  (docs/identity.md, "Strong name").
+  only. Every assembly is public-signed with `Verdict.snk` (a public key only), so every `InternalsVisibleTo` needs
+  `Key="$(VerdictPublicKey)"`; no `NoWarn` of `CS8002` in `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs`,
+  `Verdict.Native` or `Verdict.DecisionUi` (docs/identity.md, "Strong name").
 - **Test command:** `dotnet test` from the repo root (runs `Verdict.slnx`). Agents run it in the foreground, one run at a time, with a time limit (for .NET, add --blame-hang --blame-hang-timeout 120s); the TestResults/ folder is not committed. Exception for local runs: see the test-run lesson under Lessons (keep this note free of backticks: the first backticked text on this line is the command).
 - **Layout:**
   - `src/Verdict.Core/`: the model, the relay client (`Relay/`: `RelayClient`, `RelayOutbox`, `RelayPoller`),

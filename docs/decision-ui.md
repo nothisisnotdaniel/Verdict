@@ -36,16 +36,16 @@ The host owns the state: a click only calls back, and the screen shows what the 
 | `Question` | the question |
 | `Options` | the cards: `ScreenOption` with `Id`, `Title`, `Pros`, `Cons`, `Recommended`, `Chosen` (the decided one; shown only when the cards are not selectable) |
 | `Texts` | every fixed text (`DecisionTexts`, all required); `ChooseOption` has `{0}` for the option's title |
-| `Selectable` | true: each card has a radio; false: the cards only show |
-| `CanChoose` | false disables the radios, not the decide box |
+| `Selectable` | true (the default): each card has a radio; false: the cards only show |
+| `CanChoose` | true by default; false disables the radios, not the decide box |
 | `ChosenId`, `ChosenIdChanged` | the chosen option's id |
-| `ShowAddOption` | false leaves Add option out |
+| `ShowAddOption` | true by default; false leaves Add option out, for a host without `OnSendOption` |
 | `AddOptionOpen`, `AddOptionOpenChanged` | whether the form shows instead of the button; true from the button, false from Cancel |
 | `AddOptionDraft`, `AddOptionDraftChanged` | what is typed (`NewOption`: `Title`, `Pros` and `Cons` with one per line, `Reason`) |
 | `OnSendOption` | Send, with the `NewOption` as typed |
 | `AddOptionMessage` | why the option was not sent |
-| `ShowDecide` | false leaves the whole decide box out |
-| `ShowReason` | false leaves the reason field out |
+| `ShowDecide` | true by default; false leaves the whole decide box out |
+| `ShowReason` | true by default; false leaves the reason field out |
 | `Reason`, `ReasonChanged` | the reason as typed |
 | `OnDecide` | the decide button, with a `DecisionInput` (`OptionId`, null when none is chosen, and `Reason`) |
 | `DecideHint` | a line above the reason |
@@ -60,7 +60,11 @@ The host owns the state: a click only calls back, and the screen shows what the 
 | `BeforeOptions` | before the cards |
 | `UnderOption` | under each card; gets its `ScreenOption` |
 | `BeforeDecide` | between Add option and the decide box |
-| `DecideActions` | the host's own buttons, beside the decide button |
+| `DecideActions` | the host's own buttons, after the decide button |
+
+The host passes its own buttons in `DecideActions`. With `decision.css` they are always
+in the decide button's row, directly after it, with and without the reason field. Pass the buttons without an element
+around them, so that each is a direct child of `.verdict-controls`.
 
 Opening the form puts the focus in its title field.
 
@@ -80,8 +84,9 @@ the decide button).
 ## Text
 
 The library cleans every text it is given (question, titles, pros, cons, texts, notes and messages) with `SafeText`
-([desktop.md](desktop.md), "Peer text"), and Razor encodes it, so a host passes peer text as it is. Ids go back to the
-host unchanged. What a host puts into a slot is the host's to clean.
+([desktop.md](https://github.com/nothisisnotdaniel/Verdict/blob/develop/docs/desktop.md), "Peer text"), and Razor
+encodes it, so a host passes peer text as it is. Ids go back to the host unchanged. What a host puts into a slot is the
+host's to clean.
 
 ## Colours and stylesheet
 
@@ -101,13 +106,19 @@ A host that sets a colour sets it for both modes itself (`@media (prefers-color-
 - The text fields' width expects the browser's `content-box` sizing; a host with a global `border-box` rule sets
   `.decision-screen .input, .decision-screen .textarea { width: 100%; }`.
 
-Verdict itself loads only its `app.css`. `DecisionCssTests` keeps the two files equal: every rule of `decision.css` is
-the `app.css` rule of the same selector, in the same order, and none is missing. Change both together.
+Verdict itself loads only its `app.css`. `DecisionCssTests` keeps the two files equal, apart from the one rule below:
+every other rule of `decision.css` is the `app.css` rule of the same selector, in the same order, and none is missing.
+Change both together.
+
+The one difference between the two stylesheets is a rule that only `decision.css` has, directly after the
+`.verdict-controls` rule: `.decision-screen .verdict-controls { grid-auto-flow: column; }`. It keeps the host's buttons
+in the decide button's row; without it they wrap under the reason field. In Verdict, "Send again" still wraps there.
 
 ## Package
 
 The feed is GitHub Packages: `https://nuget.pkg.github.com/nothisisnotdaniel/index.json`. A release publishes `X.Y.Z`,
-and every push to `develop` that builds a prerelease publishes `X.Y.Z-develop.N` ([release.md](release.md)).
+and every push to `develop` that builds a prerelease publishes `X.Y.Z-develop.N`
+([release.md](https://github.com/nothisisnotdaniel/Verdict/blob/develop/docs/release.md)).
 
 The feed needs a token for every restore. The setup for a consumer:
 
