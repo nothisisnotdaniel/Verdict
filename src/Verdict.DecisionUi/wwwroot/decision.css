@@ -1,0 +1,507 @@
+/* The decision screen's styles for a host other than Verdict (docs/decision-ui.md); Verdict itself loads its app.css.
+   Every rule is app.css's rule of the same selector, under .decision-screen and in the same order
+   (DecisionCssTests compares them): change both together. The tokens are defaults with zero specificity, so a
+   :root rule of the host wins. This file loads nothing. */
+
+:where(:root) {
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 1rem;
+  --text-xl: 1.375rem;
+  --leading-tight: 1.25;
+  --leading-normal: 1.45;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 1px 2px var(--shadow-color);
+  --shadow-btn: 0 1px 2px var(--shadow-color);
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #f9fafb;
+  --bg-surface-hover: #f3f4f6;
+  --bg-input: #ffffff;
+  --bg-nav-hover: #ececee;
+  --border-subtle: #e5e7eb;
+  --border-default: #d1d5db;
+  --border-strong: #8f95a0;
+  --border-focus: #2563eb;
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6a717f;
+  --text-on-accent: #ffffff;
+  --accent-primary: #1d4ed8;
+  --accent-primary-hover: #1e40af;
+  --accent-ring: #2563eb2e;
+  --error-fg: #b91c1c;
+  --status-waiting-fg: #92400e;
+  --status-decided-bg: #ecfdf5;
+  --status-decided-fg: #065f46;
+  --status-decided-border: #a7f3d0;
+  --pro-fg: #047857;
+  --pro-bg: #ecfdf5;
+  --con-fg: #b45309;
+  --con-bg: #fffbeb;
+  --shadow-color: #0000000a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root) {
+    --shadow-card: 0 1px 3px var(--shadow-color);
+    --bg-surface: #1b1d22;
+    --bg-surface-subtle: #16171b;
+    --bg-surface-hover: #22252b;
+    --bg-input: #121316;
+    --bg-nav-hover: #242529;
+    --border-subtle: #272930;
+    --border-default: #353842;
+    --border-strong: #5d616e;
+    --border-focus: #60a5fa;
+    --text-primary: #f3f4f6;
+    --text-secondary: #a1a1aa;
+    --text-muted: #8e929f;
+    --text-on-accent: #141518;
+    --accent-primary: #4d80ef;
+    --accent-primary-hover: #3b82f6;
+    --accent-ring: #60a5fa40;
+    --error-fg: #fca5a5;
+    --status-waiting-fg: #fcd34d;
+    --status-decided-bg: #173530;
+    --status-decided-fg: #6ee7b7;
+    --status-decided-border: #175443;
+    --pro-fg: #6ee7b7;
+    --pro-bg: #19332f;
+    --con-fg: #fcd34d;
+    --con-bg: #3a2f1f;
+    --shadow-color: #00000040;
+  }
+}
+
+.decision-screen .icon {
+  flex-shrink: 0;
+}
+
+.decision-screen .helper-note {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: var(--leading-normal);
+}
+
+.decision-screen .truncate {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.decision-screen .wrap-text {
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  word-break: break-word;
+  white-space: pre-line;
+}
+
+.decision-screen .status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  border: 1px solid transparent;
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.decision-screen .status-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: currentColor;
+  flex-shrink: 0;
+}
+
+.decision-screen .status-decided {
+  background-color: var(--status-decided-bg);
+  color: var(--status-decided-fg);
+  border-color: var(--status-decided-border);
+}
+
+.decision-screen .badge-recommended {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  background-color: var(--status-decided-bg);
+  color: var(--status-decided-fg);
+  border: 1px solid var(--status-decided-border);
+}
+
+.decision-screen .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-btn);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.decision-screen .btn:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+.decision-screen .btn:focus-visible {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.decision-screen .btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.decision-screen .btn-sm {
+  height: 26px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.decision-screen .btn-primary {
+  background-color: var(--accent-primary);
+  color: var(--text-on-accent);
+  border-color: var(--accent-primary);
+}
+
+.decision-screen .btn-primary:hover {
+  background-color: var(--accent-primary-hover);
+  border-color: var(--accent-primary-hover);
+}
+
+.decision-screen .btn-ghost {
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-secondary);
+  padding: 0 var(--space-2);
+}
+
+.decision-screen .btn-ghost:hover {
+  background-color: var(--bg-nav-hover);
+  border-color: transparent;
+  color: var(--text-primary);
+}
+
+.decision-screen .input, .decision-screen .textarea {
+  width: 100%;
+  font-family: inherit;
+  font-size: var(--text-base);
+  color: var(--text-primary);
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 7px 10px;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.decision-screen .input {
+  height: 34px;
+}
+
+.decision-screen .textarea {
+  min-height: 76px;
+  resize: vertical;
+  line-height: var(--leading-normal);
+}
+
+.decision-screen .input::placeholder, .decision-screen .textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.decision-screen .input:focus, .decision-screen .textarea:focus {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.decision-screen .decision-header {
+  margin-bottom: var(--space-5);
+}
+
+.decision-screen .decision-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.decision-screen .decision-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: var(--leading-tight);
+  color: var(--text-primary);
+}
+
+.decision-screen .option-radio {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.decision-screen .options-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.decision-screen .option-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.decision-screen .option-card-selectable {
+  cursor: pointer;
+  user-select: none;
+}
+
+.decision-screen .option-card-selectable:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-surface-subtle);
+}
+
+.decision-screen .option-card-recommended {
+  border-color: var(--status-decided-border);
+}
+
+.decision-screen .option-card.selected {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--accent-ring), var(--shadow-card);
+  background-color: var(--bg-surface);
+}
+
+.decision-screen .option-select-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-default);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: transparent;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.decision-screen .option-card.selected .option-select-check {
+  background-color: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--text-on-accent);
+}
+
+.decision-screen .option-card-chosen {
+  border-color: var(--status-decided-fg);
+  box-shadow: 0 0 0 2px var(--status-decided-border), var(--shadow-card);
+}
+
+.decision-screen .option-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.decision-screen .option-title-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.decision-screen .option-name {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.decision-screen .pro-con-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+
+.decision-screen .pro-con-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+}
+
+.decision-screen .pro-con-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.decision-screen .marker-pro {
+  background-color: var(--pro-bg);
+  color: var(--pro-fg);
+}
+
+.decision-screen .marker-con {
+  background-color: var(--con-bg);
+  color: var(--con-fg);
+}
+
+.decision-screen .verdict-box {
+  background-color: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+}
+
+.decision-screen .verdict-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.decision-screen .verdict-selected-label {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.decision-screen .verdict-controls {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.decision-screen .verdict-blocker-note {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  margin: var(--space-2) 0 0 0;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--status-waiting-fg);
+}
+
+.decision-screen .input, .decision-screen .textarea {
+  width: calc(100% - 22px);
+}
+
+.decision-screen .input:disabled, .decision-screen .textarea:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.decision-screen .verdict-blocker-note {
+  display: flex;
+}
+
+.decision-screen .error {
+  margin: var(--space-2) 0 0 0;
+  font-size: var(--text-sm);
+  color: var(--error-fg);
+}
+
+.decision-screen .option-card-selectable:has(.option-radio:focus-visible) {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.decision-screen .option-card-selectable.is-disabled {
+  cursor: not-allowed;
+}
+
+.decision-screen .own-verdict {
+  margin-bottom: var(--space-3);
+}
+
+.decision-screen .option-slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.decision-screen .option-slot > .option-card {
+  flex: 1;
+}
+
+.decision-screen .suggest-form-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.decision-screen .suggest-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background-color: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.decision-screen .suggest-new-option {
+  margin-bottom: var(--space-5);
+}

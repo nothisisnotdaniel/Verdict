@@ -1,0 +1,446 @@
+<div class="shell">
+  <aside class="sidebar">
+    <div>
+      <div class="sidebar-header">
+        <div class="app-brand">
+          <span aria-hidden="true" class="app-brand-mark">
+            <svg aria-hidden="true" class="icon icon-check" fill="none" focusable="false" height="13" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 16 16" width="13">
+              <polyline points="3.5 8.5 6.5 11.5 12.5 4.5">
+              </polyline>
+            </svg>
+          </span>
+          " "
+          <span>
+            "Verdict"
+          </span>
+        </div>
+        <span class="e2ee e2ee-indicator" title="End-to-end encrypted">
+          <svg aria-hidden="true" class="icon icon-lock" fill="none" focusable="false" height="10" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 16 16" width="10">
+            <rect height="6.5" rx="1.5" width="9" x="3.5" y="7.5">
+            </rect>
+            " "
+            <path d="M5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5">
+            </path>
+          </svg>
+          "E2EE "
+        </span>
+      </div>
+      <nav aria-label="Pages" class="nav">
+        <ul class="nav-list">
+          <li>
+            <button blazor:onclick="" class="nav-item">
+              <span class="nav-item-label">
+                <svg aria-hidden="true" class="icon icon-inbox nav-icon" fill="none" focusable="false" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 16 16" width="16">
+                  <path d="M2.5 9.5h3.2l1 1.8h2.6l1-1.8h3.2">
+                  </path>
+                  " "
+                  <path d="M3.8 3.5h8.4l1.3 6v3.2a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V9.5l1.3-6z">
+                  </path>
+                </svg>
+                " "
+                <span class="nav-label truncate" title="Inbox">
+                  "Inbox"
+                </span>
+              </span>
+              <span class="nav-badge">
+                "2"
+              </span>
+            </button>
+          </li>
+          <li>
+            <button aria-current="page" blazor:onclick="" class="nav-item active">
+              <span class="nav-item-label">
+                <svg aria-hidden="true" class="icon icon-sent nav-icon" fill="none" focusable="false" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 16 16" width="16">
+                  <path d="M13.5 2.5L7 9">
+                  </path>
+                  " "
+                  <path d="M13.5 2.5l-4 11-2.5-4.5-4.5-2.5 11-4z">
+                  </path>
+                </svg>
+                " "
+                <span class="nav-label truncate" title="Sent">
+                  "Sent"
+                </span>
+              </span>
+              <span class="nav-badge">
+                "1"
+              </span>
+            </button>
+          </li>
+          <li>
+            <button blazor:onclick="" class="nav-item">
+              <span class="nav-item-label">
+                <svg aria-hidden="true" class="icon icon-drafts nav-icon" fill="none" focusable="false" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 16 16" width="16">
+                  <path d="M9.5 2.5H4.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.5l-3-3z">
+                  </path>
+                  " "
+                  <polyline points="9.5 2.5 9.5 5.5 12.5 5.5">
+                  </polyline>
+                </svg>
+                " "
+                <span class="nav-label truncate" title="Drafts">
+                  "Drafts"
+                </span>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button blazor:onclick="" class="nav-item">
+              <span class="nav-item-label">
+                <svg aria-hidden="true" class="icon icon-propose nav-icon" fill="none" focusable="false" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 16 16" width="16">
+                  <circle cx="8" cy="8" r="5.5">
+                  </circle>
+                  " "
+                  <line x1="8" x2="8" y1="5.5" y2="10.5">
+                  </line>
+                  " "
+                  <line x1="5.5" x2="10.5" y1="8" y2="8">
+                  </line>
+                </svg>
+                " "
+                <span class="nav-label truncate" title="Propose">
+                  "Propose"
+                </span>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button blazor:onclick="" class="nav-item">
+              <span class="nav-item-label">
+                <svg aria-hidden="true" class="icon icon-peers nav-icon" fill="none" focusable="false" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 16 16" width="16">
+                  <circle cx="6" cy="5.5" r="2.2">
+                  </circle>
+                  " "
+                  <path d="M2.2 13c0-2.1 1.7-3.5 3.8-3.5s3.8 1.4 3.8 3.5">
+                  </path>
+                  " "
+                  <circle cx="11.5" cy="6" r="1.7">
+                  </circle>
+                  " "
+                  <path d="M11.2 9.7c1.6.2 2.8 1.4 2.8 3.3">
+                  </path>
+                </svg>
+                " "
+                <span class="nav-label truncate" title="Peers">
+                  "Peers"
+                </span>
+              </span>
+              <span class="nav-badge">
+                "2"
+              </span>
+            </button>
+          </li>
+          <li>
+            <button blazor:onclick="" class="nav-item">
+              <span class="nav-item-label">
+                <svg aria-hidden="true" class="icon icon-settings nav-icon" fill="none" focusable="false" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 16 16" width="16">
+                  <circle cx="8" cy="8" r="2.2">
+                  </circle>
+                  " "
+                  <path d="M8 2.2v1.3M8 12.5v1.3M3.9 3.9l.9.9M11.2 11.2l.9.9">
+                  </path>
+                  " "
+                  <path d="M2.2 8h1.3M12.5 8h1.3M3.9 12.1l.9-.9M11.2 4.8l.9-.9">
+                  </path>
+                </svg>
+                " "
+                <span class="nav-label truncate" title="Settings">
+                  "Settings"
+                </span>
+              </span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+    </div>
+    <div class="sidebar-footer">
+      <span aria-hidden="true" class="avatar user-avatar">
+        "A"
+      </span>
+      <div class="user-meta">
+        <span class="user-name" title="Alice">
+          "Alice"
+        </span>
+        <div class="relay-status">
+          <div class="relay-status-line">
+            <span aria-hidden="true" class="conn-dot conn-dot-connected">
+            </span>
+            " "
+            <span class="relay-label truncate">
+              "Relay connected"
+            </span>
+          </div>
+          <div class="relay-sub-line">
+            "localhost"
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+  " "
+  <main class="page main-pane">
+    <div class="page-body">
+      <article class="request-detail">
+        <div class="back-bar">
+          <button blazor:onclick="" class="back btn btn-ghost">
+            <svg aria-hidden="true" class="icon icon-back" fill="none" focusable="false" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 16 16" width="14">
+              <polyline points="10 3.5 5.5 8 10 12.5">
+              </polyline>
+            </svg>
+            <span>
+              "Back"
+            </span>
+          </button>
+        </div>
+        <section aria-label="Decision" class="decided-banner">
+          <div class="decided-banner-main">
+            <h2 class="decided-title decided-banner-title">
+              <svg aria-hidden="true" class="icon icon-decided" fill="none" focusable="false" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 16 16" width="16">
+                <circle cx="8" cy="8" r="6">
+                </circle>
+                " "
+                <polyline points="5.5 8.2 7.2 9.9 10.7 6.3">
+                </polyline>
+              </svg>
+              <span>
+                "Decided: Postgres"
+              </span>
+            </h2>
+            <div class="decided-banner-meta">
+              <span class="decided-by">
+                "Decided by "
+                <span class="inline-identity">
+                  <strong class="decider-name">
+                    "Bob"
+                  </strong>
+                  <span aria-label="Verified peer" class="verified verified-icon" role="img" title="Verified peer">
+                    <svg aria-hidden="true" class="icon icon-tick" fill="none" focusable="false" height="12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1" viewBox="0 0 16 16" width="12">
+                      <path d="M13.5 4.5L6.5 11.5L3 8">
+                      </path>
+                    </svg>
+                  </span>
+                </span>
+              </span>
+              <span aria-hidden="true" class="sep">
+                " · "
+              </span>
+              <time class="decided-at">
+                "3/2/2026 2:15 PM"
+              </time>
+            </div>
+            <ul class="decided-reasons plain-list">
+              <li class="decided-reason decided-banner-reason wrap-text">
+                <span class="reason-author">
+                  "Bob"
+                </span>
+                ": "
+                <q class="reason-text">
+                  "We will add a background worker next quarter, so multi-writer support avoids a migration later."
+                </q>
+              </li>
+            </ul>
+          </div>
+          <div class="reopen-section">
+            <div class="reopen-row">
+              <label class="reopen-label">
+                <span class="reopen-label-text">
+                  "New deadline"
+                </span>
+                " "
+                <input blazor:onchange="" class="reopen-deadline input" type="datetime-local" value="">
+                </input>
+              </label>
+              " "
+              <button blazor:onclick="" class="reopen btn">
+                "Reopen"
+              </button>
+            </div>
+          </div>
+        </section>
+        <header class="request-header decision-header">
+          <div class="decision-title-row">
+            <h1 class="question decision-title truncate" title="Which database?">
+              "Which database?"
+            </h1>
+            <span class="status">
+              <span class="status-pill status-decided">
+                "Decided: Postgres"
+              </span>
+            </span>
+          </div>
+          <div class="decision-meta-strip">
+            <span class="asker">
+              "Proposed by "
+              <span class="inline-identity">
+                <strong class="line asker-name" title="Alice">
+                  "Alice"
+                </strong>
+              </span>
+            </span>
+            " "
+            <span aria-hidden="true" class="meta-dot">
+              "·"
+            </span>
+            " "
+            <span class="rule rule-chip">
+              "Consult, then owner"
+            </span>
+          </div>
+          <div class="context context-box wrap-text">
+            "We outgrow files. Pick one."
+          </div>
+        </header>
+        <div aria-label="Options" class="options options-grid">
+          <article class="option option-card" data-id="o1">
+            <div class="option-card-header">
+              <h2 class="title option-name truncate" title="SQLite">
+                "SQLite"
+              </h2>
+            </div>
+            <ul class="pro-con-list">
+              <li class="pro-con-item pro">
+                <span aria-label="Pro" class="marker pro-con-marker marker-pro" role="img">
+                  "+"
+                </span>
+                <span class="text wrap-text">
+                  "small"
+                </span>
+              </li>
+              <li class="pro-con-item pro">
+                <span aria-label="Pro" class="marker pro-con-marker marker-pro" role="img">
+                  "+"
+                </span>
+                <span class="text wrap-text">
+                  "no server"
+                </span>
+              </li>
+              <li class="pro-con-item con">
+                <span aria-label="Con" class="marker pro-con-marker marker-con" role="img">
+                  "−"
+                </span>
+                <span class="text wrap-text">
+                  "one writer"
+                </span>
+              </li>
+            </ul>
+          </article>
+          <article class="option option-card option-card-chosen" data-id="o2">
+            <div class="option-card-header">
+              <h2 class="title option-name truncate" title="Postgres">
+                "Postgres"
+              </h2>
+              <span class="chosen-pill status-pill status-decided">
+                "Chosen"
+              </span>
+            </div>
+            <ul class="pro-con-list">
+              <li class="pro-con-item pro">
+                <span aria-label="Pro" class="marker pro-con-marker marker-pro" role="img">
+                  "+"
+                </span>
+                <span class="text wrap-text">
+                  "many writers"
+                </span>
+              </li>
+              <li class="pro-con-item con">
+                <span aria-label="Con" class="marker pro-con-marker marker-con" role="img">
+                  "−"
+                </span>
+                <span class="text wrap-text">
+                  "a server to run"
+                </span>
+              </li>
+            </ul>
+          </article>
+        </div>
+        <div aria-live="polite" class="suggestion-live visually-hidden">
+        </div>
+        <section aria-label="Participants" class="participants-section">
+          <div class="progress-header">
+            <span class="progress-label">
+              "1 of 1 deciders answered"
+            </span>
+          </div>
+          <progress aria-label="1 of 1 deciders answered" class="answered-progress progress-track complete" max="1" value="1">
+          </progress>
+          <ul class="participant-chips plain-list">
+            <li class="participant-chip" data-id="bgcQVtW9ZM_R7GgdIEPo0gSNeBce_GU4sC-pzLOxyHE">
+              <span aria-hidden="true" class="avatar chip-avatar">
+                "B"
+              </span>
+              " "
+              <span class="inline-identity">
+                <span class="chip-name truncate" title="Bob">
+                  "Bob"
+                </span>
+                " "
+                <span aria-label="Verified peer" class="verified verified-icon" role="img" title="Verified peer">
+                  <svg aria-hidden="true" class="icon icon-tick" fill="none" focusable="false" height="12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1" viewBox="0 0 16 16" width="12">
+                    <path d="M13.5 4.5L6.5 11.5L3 8">
+                    </path>
+                  </svg>
+                </span>
+              </span>
+              " "
+              <span class="chip-role">
+                "Decider"
+              </span>
+              <span aria-hidden="true" class="chip-divider">
+              </span>
+              " "
+              <span class="chip-state answered status-pill status-decided">
+                "Answered"
+              </span>
+            </li>
+            <li class="participant-chip" data-id="6gj2g6gw8hdwu00DfTYHJWb7E2GChxBIED-AJIGz870">
+              <span aria-hidden="true" class="avatar chip-avatar">
+                "C"
+              </span>
+              " "
+              <span class="inline-identity">
+                <span class="chip-name truncate" title="Carol">
+                  "Carol"
+                </span>
+                " "
+              </span>
+              " "
+              <span class="chip-role">
+                "Consulted"
+              </span>
+              <span aria-hidden="true" class="chip-divider">
+              </span>
+              " "
+              <span class="chip-state comments chip-state-text">
+                "1 comment"
+              </span>
+            </li>
+          </ul>
+        </section>
+        <section aria-labelledby="comments-heading" class="comments section-block">
+          <h2 class="section-title" id="comments-heading">
+            "Comments"
+          </h2>
+          <div class="comment-list">
+            <article class="comment comment-item">
+              <div class="comment-header">
+                <span class="inline-identity">
+                  <span class="author comment-author truncate" title="Carol">
+                    "Carol"
+                  </span>
+                  " "
+                </span>
+                " "
+                <time class="at comment-time">
+                  "3/2/2026 9:00 AM"
+                </time>
+              </div>
+              <p class="text comment-body wrap-text">
+                "Postgres if we ever run two writers; SQLite is fine today."
+              </p>
+            </article>
+          </div>
+        </section>
+      </article>
+    </div>
+  </main>
+</div>

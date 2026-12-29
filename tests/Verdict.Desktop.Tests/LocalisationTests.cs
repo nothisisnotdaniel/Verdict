@@ -169,9 +169,14 @@ public sealed partial class LocalisationTests
     [Fact]
     public void Razor_HasNoEnglishText()
     {
-        string[] files = Directory.GetFiles(Path.Combine(RepoRoot(), "src", "Verdict.Desktop"), "*.razor");
+        string[] files =
+        [
+            .. Directory.GetFiles(Path.Combine(RepoRoot(), "src", "Verdict.Desktop"), "*.razor"),
+            .. Directory.GetFiles(Path.Combine(RepoRoot(), "src", "Verdict.DecisionUi"), "*.razor"),
+        ];
 
         Assert.True(files.Length >= 15, $"only {files.Length} Razor files");
+        Assert.Contains(files, file => Path.GetFileName(file) == "DecisionScreen.razor");
         List<string> found = [];
         foreach (string file in files)
         {

@@ -379,10 +379,10 @@ Context does with `Context.snk`:
   assembly, so the name is an identity, not a protection.
 - `VerdictPublicKey` in `Directory.Build.props` is the hex text of that file. Every `InternalsVisibleTo` names its
   friend with `Key="$(VerdictPublicKey)"`; a friend without the key no longer compiles.
-- `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs` and `Verdict.Native` build without `CS8002` (BouncyCastle
-  is strong-named).
+- `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs`, `Verdict.Native` and `Verdict.DecisionUi` build without
+  `CS8002` (BouncyCastle is strong-named).
   Only `Verdict.Desktop` turns the warning off, for `Photino.Blazor` and `Photino.NET`, which have no strong name.
-- `StrongNameTests` check the token of the four libraries, the file's size and kind, and the friends' keys.
+- `StrongNameTests` check the token of the five libraries, the file's size and kind, and the friends' keys.
 
 ## Envelope (one message, one recipient)
 

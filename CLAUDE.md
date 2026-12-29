@@ -14,9 +14,10 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   page tests on bUnit 2.13.3 (docs/desktop.md). `Directory.Build.props` sets for every project: `net10.0`,
   nullable, implicit usings, `EnforceCodeStyleInBuild`, `TreatWarningsAsErrors`, and a committed
   `packages.lock.json` (`RestoreLockedMode` when `CI=true`, so CI fails on a stale lock file; a local restore
-  updates it). `nuget.config` allows nuget.org only. Every assembly is public-signed with `Verdict.snk` (a public
-  key only), so every `InternalsVisibleTo` needs `Key="$(VerdictPublicKey)"`; no `NoWarn` of `CS8002` in
-  `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs` or `Verdict.Native` (docs/identity.md, "Strong name").
+  updates it; only `tests/PackageHost` has no lock file, docs/decision-ui.md). `nuget.config` allows nuget.org
+  only. Every assembly is public-signed with `Verdict.snk` (a public key only), so every `InternalsVisibleTo` needs `Key="$(VerdictPublicKey)"`; no `NoWarn` of `CS8002` in
+  `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs`, `Verdict.Native` or `Verdict.DecisionUi`
+  (docs/identity.md, "Strong name").
 - **Test command:** `dotnet test` from the repo root (runs `Verdict.slnx`). Agents run it in the foreground, one run at a time, with a time limit (for .NET, add --blame-hang --blame-hang-timeout 120s); the TestResults/ folder is not committed. Exception for local runs: see the test-run lesson under Lessons (keep this note free of backticks: the first backticked text on this line is the command).
 - **Layout:**
   - `src/Verdict.Core/`: the model, the relay client (`Relay/`: `RelayClient`, `RelayOutbox`, `RelayPoller`),
@@ -38,8 +39,12 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
     reference; internal types, no references, the only `AllowUnsafeBlocks`. See docs/native.md.
   - `src/Verdict.Relay/`: the self-hosted mailbox relay (ASP.NET minimal API, SQLite, BouncyCastle Ed25519 in
     `Ed25519Verifier` only). `public partial class Program` for `WebApplicationFactory`. See docs/relay.md.
+  - `src/Verdict.DecisionUi/`: the decision screen as a Razor library, which the desktop app uses and which is
+    published as a NuGet package for Context: `DecisionScreen`, `DecideBox`, `SafeText` for every peer text, and
+    `decision.css` (the `app.css` rules other hosts need; change both together). One package, no other reference,
+    no text of its own. See docs/decision-ui.md.
   - `src/Verdict.Desktop/`: the Photino.Blazor desktop app: `VerdictApp` (state, actions, inbound rules), the
-    pages, `SafeText` for every peer text, and the self-update (`StartupUpdate`, `VelopackUpdateSource`, the
+    pages, and the self-update (`StartupUpdate`, `VelopackUpdateSource`, the
     only code besides `Program.cs` that names Velopack). See docs/desktop.md and docs/update.md.
   - `deploy/relay/`: Dockerfile, compose.yaml, systemd unit, launchd plist, Windows service script and the
     single-file publish profile (`SingleFile.pubxml`); `kit/` is the hosting kit every release carries (relay behind
@@ -48,6 +53,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
     `WebApplicationFactory`); `Requests` builds requests and snapshots their state for "unchanged" checks.
   - `tests/Verdict.Desktop.Tests/`: bUnit and xUnit tests for the desktop app; `Network` runs a real relay and
     instances on temp folders (fakes linked from `Verdict.Core.Tests`).
+  - `tests/Verdict.DecisionUi.Tests/`: bUnit and xUnit tests for the decision screen and its package;
+    `tests/PackageHost/` (not in `Verdict.slnx`) is the host app that restores the package.
   - `tests/Verdict.Relay.Tests/`: xUnit tests for the relay; `RelayHost` starts it on a temp folder with the fake
     clock and a client-IP test middleware.
   - Test clock: `FakeTimeProvider` from `Microsoft.Extensions.TimeProvider.Testing` in every test project (fires
@@ -84,6 +91,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   refusals, signed verdicts.
 - [Desktop app](docs/desktop.md): the Photino.Blazor app: data folder and its files, `VerdictApp`, inbound rules,
   pages, look (colour tokens, themes, CSP styling rules), language (English/German, resx), peer text, tests.
+- [Decision screen](docs/decision-ui.md): the shared `Verdict.DecisionUi` library: parameters, slots, tokens and
+  stylesheet, the package feed and a consumer's token setup.
 - [Intake](docs/intake.md): questions pushed from Context: the `intake/` drop folder, the file format, how Context
   writes a file, the scan and its refusals, drafts.
 - [Messages](docs/messages.md): the request, comment and update payloads, strict readers, decision records.

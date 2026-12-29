@@ -2,7 +2,8 @@
 
 `.github/workflows/release.yml` (workflow `Release`) builds Verdict for macOS, Windows and Linux from one commit and
 puts the files on a GitHub release, so deciders and relay hosts download a tested build instead of building from
-source. It is modelled on ControlRoom's `release.yml`, without signing.
+source. It also publishes the decision screen as a NuGet package ([decision-ui.md](decision-ui.md)).
+It is modelled on ControlRoom's `release.yml`, without signing.
 
 ## Triggers
 
@@ -28,12 +29,20 @@ source. It is modelled on ControlRoom's `release.yml`, without signing.
 4. `build-macos`, `build-windows`, `build-linux`: each needs only its own OS's tests job. Each uploads its files as
    one artifact (`build-<os>`) and reports each file's SHA-256 as a job output. `build-macos` and `build-windows`
    also pack the self-update files (below) and report them as the `vpk_sha256` output.
-5. `release` (`ubuntu-24.04`): the only job with write permissions (`contents`, `id-token`, `attestations`). It
+   `build-linux` also packs `Verdict.DecisionUi.<v>.nupkg` and uploads it as an artifact of its own,
+   `decision-ui-package`, whose name does not match `build-*`, so `release` neither expects nor publishes it.
+5. `release` (`ubuntu-24.04`): the only job that can write contents (`contents`, `id-token`, `attestations`). It
    builds nothing: it downloads the artifacts, fails unless they hold exactly the seven files below plus the reported
    `vpk` files, with no name twice, each matching the hash its build job reported (64 lowercase hex), writes
    `SHA256SUMS` (one line per file), attests every file `SHA256SUMS` lists with `actions/attest-build-provenance`
    (`subject-checksums`) and runs `gh release create` with all of them and `SHA256SUMS`, `--target` the commit,
    title `v<version>` and `--prerelease` for a version with a `-`. Then it prunes (below).
+6. `publish-package` (`ubuntu-24.04`, after `release`): writes `packages`, `id-token` and `attestations`, and builds and
+   checks out nothing. It takes the package from the artifact, fails unless it is the one expected file with the hash
+   `build-linux` reported, attests it and pushes it to GitHub Packages with `--skip-duplicate`, so a second run passes.
+7. `check-package` (`ubuntu-24.04`, reads `contents` and `packages`): restores `tests/PackageHost` with the published
+   version from the feed, builds it and runs it; it fails when a part of the screen is missing. The restore is tried
+   at most ten times, 15 seconds apart, while the feed catches up.
 
 The hash check catches a file swapped or changed between jobs (the hashes travel as job outputs, apart from the
 artifact store); it cannot catch a compromised build job, which reports its own hash.
@@ -91,6 +100,8 @@ Each build job first restores `src/Verdict.Desktop` and `src/Verdict.Relay` (onl
 runtime into the committed `packages.lock.json` files, so a stale lock file fails the restore. A publish never restores:
 a restore with `-r <rid>` narrows the runtimes to that one and no longer matches the lock file (NU1004). A new release
 runtime goes into `<RuntimeIdentifiers>` first, then a local `dotnet restore` updates the lock file to commit.
+`build-linux` restores `src/Verdict.DecisionUi` in locked mode too, in a step of its own. The one restore without
+`--locked-mode` is that of `tests/PackageHost`: it asks for a new version on every run.
 
 ## Versions
 
@@ -117,8 +128,13 @@ with `gh release delete --cleanup-tag`. A failed listing or deletion is only a w
 
 ## Security
 
-- Every job but `release` has `contents: read` at most. Every checkout has `persist-credentials: false`; only the
-  release and prune steps get `GH_TOKEN`.
+- Only `release` and `publish-package` can write, each only what it needs, and neither runs a build;
+  `publish-package` runs no repository code at all. Every other job has `contents: read` at most, `check-package` also
+  `packages: read`. Every checkout has `persist-credentials: false`; only the release and prune steps get `GH_TOKEN`.
+- The push and the feed restore get the run's token as `PACKAGES_TOKEN` in the step's `env:`. The job's own
+  `nuget.config` in `$RUNNER_TEMP` names it as `%PACKAGES_TOKEN%`, which NuGet expands in memory, so the token is in
+  no argument and no file. The build and the run of `PackageHost` do not get it.
+- Old `-develop` package versions stay on GitHub Packages; only the GitHub prereleases are pruned.
 - PR title, body, refs, job outputs and the run number reach the shell only through `env:`; no `run:` block holds an
   expression. Release notes go through `--notes-file`: a release gets its pull request body unchanged, a develop
   prerelease a fixed text naming its commit, and both a fixed paragraph on the unsigned macOS builds.

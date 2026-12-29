@@ -27,6 +27,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="Microsoft.Extensions.Time.Testing" />
+    <Using Include="Verdict.DecisionUi" />
   </ItemGroup>
 
   <ItemGroup>

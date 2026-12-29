@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Verdict.Core/Verdict.Core.csproj" />
+    <Project Path="src/Verdict.DecisionUi/Verdict.DecisionUi.csproj" />
     <Project Path="src/Verdict.Desktop/Verdict.Desktop.csproj" />
     <Project Path="src/Verdict.Identity/Verdict.Identity.csproj" />
     <Project Path="src/Verdict.Native/Verdict.Native.csproj" />
@@ -9,6 +10,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Verdict.Core.Tests/Verdict.Core.Tests.csproj" />
+    <Project Path="tests/Verdict.DecisionUi.Tests/Verdict.DecisionUi.Tests.csproj" />
     <Project Path="tests/Verdict.Desktop.Tests/Verdict.Desktop.Tests.csproj" />
     <Project Path="tests/Verdict.Relay.Tests/Verdict.Relay.Tests.csproj" />
   </Folder>

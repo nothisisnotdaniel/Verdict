@@ -1,0 +1,107 @@
+@* The decide box (docs/decision-ui.md): the heading with the choice, a hint, the reason, the decide button with the
+   host's own buttons beside it, why deciding is blocked, and an error. Every text goes through SafeText. *@
+
+<section class="@SectionClass" aria-labelledby="@HeadingId">
+    <div class="verdict-header-row">
+        <h2 id="@HeadingId" class="verdict-selected-label">@SafeText.Clean(Heading)@if (Choice is not null)
+            {
+                @(": ")<span class="verdict-choice">@SafeText.OneLine(Choice)</span>
+            }</h2>
+    </div>
+    @if (Hint is not null)
+    {
+        <p class="@HintClass" title="@(HintTitle ? SafeText.OneLine(Hint) : null)">@SafeText.Clean(Hint)</p>
+    }
+    <div class="verdict-controls">
+        @if (ShowReason)
+        {
+            <input class="@ReasonClass" placeholder="@SafeText.OneLine(ReasonLabel)"
+                   aria-label="@SafeText.OneLine(ReasonLabel)"
+                   @bind:get="Reason" @bind:set="value => ReasonChanged.InvokeAsync(value ?? string.Empty)"
+                   disabled="@Blocked" />
+        }
+        <button class="@ButtonClass" disabled="@Blocked"
+                @onclick="() => OnDecide.InvokeAsync()">@SafeText.Clean(DecideText)</button>
+        @Actions
+    </div>
+    @if (Blocked && BlockedNote is not null)
+    {
+        <p class="blocked verdict-blocker-note" role="status"><Icon Name="info" Size="13"
+            Stroke="1.8" /><span>@SafeText.Clean(BlockedNote)</span></p>
+    }
+    @if (Message is not null)
+    {
+        <p class="@MessageClass" role="alert">@SafeText.Clean(Message)</p>
+    }
+</section>
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public string Heading { get; set; } = "";
+
+    /// <summary>The id of the heading, which names the section; null for neither (two boxes on one page need two
+    /// ids).</summary>
+    [Parameter]
+    public string? HeadingId { get; set; } = "verdict-heading";
+
+    /// <summary>The chosen option's title after the heading; null for none.</summary>
+    [Parameter]
+    public string? Choice { get; set; }
+
+    [Parameter]
+    public string? Hint { get; set; }
+
+    /// <summary>True when the hint also has its text as <c>title</c> (it is cut off when it is long).</summary>
+    [Parameter]
+    public bool HintTitle { get; set; } = true;
+
+    [Parameter]
+    public bool ShowReason { get; set; } = true;
+
+    [Parameter]
+    public string Reason { get; set; } = "";
+
+    [Parameter]
+    public EventCallback<string> ReasonChanged { get; set; }
+
+    [Parameter]
+    public string ReasonLabel { get; set; } = "";
+
+    [Parameter]
+    [EditorRequired]
+    public string DecideText { get; set; } = "";
+
+    [Parameter]
+    public EventCallback OnDecide { get; set; }
+
+    /// <summary>True disables the reason and the decide button and shows <see cref="BlockedNote"/>.</summary>
+    [Parameter]
+    public bool Blocked { get; set; }
+
+    [Parameter]
+    public string? BlockedNote { get; set; }
+
+    /// <summary>The error of the last try; null for none.</summary>
+    [Parameter]
+    public string? Message { get; set; }
+
+    /// <summary>The host's own buttons, beside the decide button.</summary>
+    [Parameter]
+    public RenderFragment? Actions { get; set; }
+
+    [Parameter]
+    public string SectionClass { get; set; } = "verdict verdict-box";
+
+    [Parameter]
+    public string HintClass { get; set; } = "own-verdict helper-note truncate";
+
+    [Parameter]
+    public string ReasonClass { get; set; } = "verdict-reason input";
+
+    [Parameter]
+    public string ButtonClass { get; set; } = "give-verdict btn btn-primary";
+
+    [Parameter]
+    public string MessageClass { get; set; } = "error verdict-error";
+}

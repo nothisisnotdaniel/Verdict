@@ -1,0 +1,251 @@
+<article class="request-detail">
+  <div class="back-bar">
+    <button blazor:onclick="" class="back btn btn-ghost">
+      <svg aria-hidden="true" class="icon icon-back" fill="none" focusable="false" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 16 16" width="14">
+        <polyline points="10 3.5 5.5 8 10 12.5">
+        </polyline>
+      </svg>
+      <span>
+        "Back"
+      </span>
+    </button>
+  </div>
+  <header class="request-header decision-header">
+    <div class="decision-title-row">
+      <h1 class="question decision-title truncate" title="Which database?">
+        "Which database?"
+      </h1>
+      <span class="status">
+        <span class="status-pill status-escalated">
+          "Escalated"
+        </span>
+      </span>
+    </div>
+    <div class="decision-meta-strip">
+      <span class="asker">
+        "Proposed by "
+        <span class="inline-identity">
+          <strong class="line asker-name" title="Alice">
+            "Alice"
+          </strong>
+        </span>
+      </span>
+      " "
+      <span aria-hidden="true" class="meta-dot">
+        "·"
+      </span>
+      " "
+      <span class="rule rule-chip">
+        "All agree"
+      </span>
+      <span aria-hidden="true" class="meta-dot">
+        "·"
+      </span>
+      " "
+      <span class="deadline">
+        "Deadline 3/3/2026 9:00 AM"
+      </span>
+    </div>
+    <div class="context context-box wrap-text">
+      "We outgrow files."
+    </div>
+  </header>
+  <p class="escalated notice" role="status">
+    "The deadline passed; you decide."
+  </p>
+  <div aria-label="Options" class="options options-grid" role="radiogroup">
+    <label class="option option-card option-card-selectable" data-id="o1">
+      <input aria-label="Choose SQLite" blazor:onchange="" class="option-radio" name="verdict-choice" type="radio" value="o1">
+      </input>
+      <div class="option-card-header">
+        <div class="option-title-group">
+          <span aria-hidden="true" class="option-check option-select-check">
+            <svg aria-hidden="true" class="icon icon-check" fill="none" focusable="false" height="11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 16 16" width="11">
+              <polyline points="3.5 8.5 6.5 11.5 12.5 4.5">
+              </polyline>
+            </svg>
+          </span>
+          <h2 class="title option-name truncate" title="SQLite">
+            "SQLite"
+          </h2>
+        </div>
+      </div>
+      <ul class="pro-con-list">
+        <li class="pro-con-item pro">
+          <span aria-label="Pro" class="marker pro-con-marker marker-pro" role="img">
+            "+"
+          </span>
+          <span class="text wrap-text">
+            "small"
+          </span>
+        </li>
+        <li class="pro-con-item con">
+          <span aria-label="Con" class="marker pro-con-marker marker-con" role="img">
+            "−"
+          </span>
+          <span class="text wrap-text">
+            "one writer"
+          </span>
+        </li>
+      </ul>
+    </label>
+    <label class="option option-card option-card-selectable selected option-card-recommended" data-id="o2">
+      <input aria-label="Choose Postgres" blazor:onchange="" checked="" class="option-radio" name="verdict-choice" type="radio" value="o2">
+      </input>
+      <div class="option-card-header">
+        <div class="option-title-group">
+          <span aria-hidden="true" class="option-check option-select-check">
+            <svg aria-hidden="true" class="icon icon-check" fill="none" focusable="false" height="11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 16 16" width="11">
+              <polyline points="3.5 8.5 6.5 11.5 12.5 4.5">
+              </polyline>
+            </svg>
+          </span>
+          <h2 class="title option-name truncate" title="Postgres">
+            "Postgres"
+          </h2>
+        </div>
+        <span class="recommended badge-recommended">
+          "Recommended"
+        </span>
+      </div>
+      <ul class="pro-con-list">
+        <li class="pro-con-item pro">
+          <span aria-label="Pro" class="marker pro-con-marker marker-pro" role="img">
+            "+"
+          </span>
+          <span class="text wrap-text">
+            "many writers"
+          </span>
+        </li>
+      </ul>
+    </label>
+  </div>
+  <div aria-live="polite" class="suggestion-live visually-hidden">
+  </div>
+  <div aria-live="polite" class="chosen-live visually-hidden">
+    <p class="chosen">
+      "Your verdict: Postgres"
+    </p>
+  </div>
+  <section class="asker-decide verdict-box">
+    <div class="verdict-header-row">
+      <h2 class="verdict-selected-label">
+        "Your decision: "
+        <span class="verdict-choice">
+          "Postgres"
+        </span>
+      </h2>
+    </div>
+    <p class="hint helper-note">
+      "Choose an option above, then decide."
+    </p>
+    <div class="verdict-controls">
+      <button blazor:onclick="" class="asker-decide-button btn btn-primary">
+        "Decide as proposer"
+      </button>
+    </div>
+  </section>
+  <section aria-label="Participants" class="participants-section">
+    <div class="progress-header">
+      <span class="progress-label">
+        "1 of 2 deciders answered"
+      </span>
+    </div>
+    <progress aria-label="1 of 2 deciders answered" class="answered-progress progress-track" max="2" value="1">
+    </progress>
+    <ul class="participant-chips plain-list">
+      <li class="participant-chip" data-id="DzxSNiAEqAnZxr2SeKrtSqLxY1yh4ZfSVJrHsNEQ9W4">
+        <span aria-hidden="true" class="avatar chip-avatar">
+          "A"
+        </span>
+        " "
+        <span class="inline-identity">
+          <span class="chip-name truncate" title="Alice (me)">
+            "Alice (me)"
+          </span>
+          " "
+        </span>
+        " "
+        <span class="chip-role">
+          "Decider"
+        </span>
+        <span aria-hidden="true" class="chip-divider">
+        </span>
+        " "
+        <span class="chip-state answered status-pill status-decided">
+          "Answered"
+        </span>
+      </li>
+      <li class="participant-chip" data-id="bgcQVtW9ZM_R7GgdIEPo0gSNeBce_GU4sC-pzLOxyHE">
+        <span aria-hidden="true" class="avatar chip-avatar">
+          "B"
+        </span>
+        " "
+        <span class="inline-identity">
+          <span class="chip-name truncate" title="Bob">
+            "Bob"
+          </span>
+          " "
+        </span>
+        " "
+        <span class="chip-role">
+          "Decider"
+        </span>
+        <span aria-hidden="true" class="chip-divider">
+        </span>
+        " "
+        <span class="chip-state waiting status-pill status-waiting">
+          "Waiting"
+        </span>
+      </li>
+    </ul>
+  </section>
+  <section aria-labelledby="comments-heading" class="comments section-block">
+    <h2 class="section-title" id="comments-heading">
+      "Comments"
+    </h2>
+    <div class="comment-composer">
+      <textarea aria-label="Comment" blazor:onchange="" class="comment-text textarea" placeholder="Add a comment" rows="3" value="">
+      </textarea>
+      " "
+      <button blazor:onclick="" class="send-comment btn">
+        "Comment"
+      </button>
+    </div>
+  </section>
+  <section aria-labelledby="verdict-heading" class="verdict verdict-box">
+    <div class="verdict-header-row">
+      <h2 class="verdict-selected-label" id="verdict-heading">
+        "Your verdict: "
+        <span class="verdict-choice">
+          "Postgres"
+        </span>
+      </h2>
+    </div>
+    <p class="own-verdict helper-note truncate" title="You chose SQLite">
+      "You chose SQLite"
+    </p>
+    <div class="verdict-controls">
+      <input aria-label="Reason (optional)" blazor:onchange="" class="verdict-reason input" disabled="" placeholder="Reason (optional)" value="">
+      </input>
+      <button blazor:onclick="" class="give-verdict btn btn-primary" disabled="">
+        "Give verdict"
+      </button>
+    </div>
+    <p class="blocked verdict-blocker-note" role="status">
+      <svg aria-hidden="true" class="icon icon-info" fill="none" focusable="false" height="13" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 16 16" width="13">
+        <circle cx="8" cy="8" r="6">
+        </circle>
+        " "
+        <line x1="8" x2="8" y1="5" y2="8.5">
+        </line>
+        " "
+        <line x1="8" x2="8" y1="11" y2="11.01">
+        </line>
+      </svg>
+      <span>
+        "Your verdict is already given."
+      </span>
+    </p>
+  </section>
+</article>
