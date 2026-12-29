@@ -27,7 +27,10 @@ Every property is always present, none unknown or repeated:
   stays `open` with every verdict given while they differ.
 - `due`: the deadline of an `open` request that has one, otherwise null.
 - `updated`: when Verdict wrote this status. When one question was sent more than once, each request has its own file;
-  the newest `updated` is the latest news.
+  the newest `updated` is the latest news. It does not always tell which request is the latest: it is the time of
+  writing, so files written late break the order. The first start of a Verdict that writes these files gives every
+  stored request the same `updated`, and a missing or broken file is written again with a new one. A reader must not
+  rely on `updated` alone.
 
 The file never holds the question, options, verdicts, reasons, comments or names or ids of people.
 

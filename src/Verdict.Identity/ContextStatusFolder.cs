@@ -73,7 +73,7 @@ public sealed class ContextStatusFolder
     public bool Write(QuestionStatus status)
     {
         ArgumentNullException.ThrowIfNull(status);
-        string file = Path.Combine(path, status.Request + ".json");
+        string file = Path.Combine(path, QuestionStatuses.FileName(status.Request));
         string temporary = Path.Combine(path, status.Request + ".tmp");
         try
         {

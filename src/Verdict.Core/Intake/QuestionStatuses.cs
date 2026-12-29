@@ -30,6 +30,12 @@ public static class QuestionStatuses
             && StrictJson.IsId(name[..^Extension.Length]);
     }
 
+    /// <summary>The name of the status file of <paramref name="request"/>, a request id.</summary>
+    public static string FileName(string request)
+    {
+        return request + Extension;
+    }
+
     /// <summary>The status as file bytes (UTF-8 JSON).</summary>
     public static byte[] Write(QuestionStatus status)
     {
