@@ -239,9 +239,14 @@ public sealed partial class StyleTests
     [Fact]
     public void Razor_KeepsTheCsp()
     {
-        string[] files = Directory.GetFiles(Path.Combine(RepoRoot(), "src", "Verdict.Desktop"), "*.razor");
+        string[] files =
+        [
+            .. Directory.GetFiles(Path.Combine(RepoRoot(), "src", "Verdict.Desktop"), "*.razor"),
+            .. Directory.GetFiles(Path.Combine(RepoRoot(), "src", "Verdict.DecisionUi"), "*.razor"),
+        ];
 
         Assert.True(files.Length >= 15, $"only {files.Length} Razor files");
+        Assert.Contains(files, file => Path.GetFileName(file) == "DecisionScreen.razor");
         Assert.All(files, file =>
         {
             string text = File.ReadAllText(file);

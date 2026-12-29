@@ -1,0 +1,37 @@
+@* The pros and cons of one option as one list, each line with its + or − marker (docs/decision-ui.md).
+   Pros and cons go through SafeText. *@
+
+<ul class="pro-con-list">
+    @foreach (string pro in Pros)
+    {
+        <li class="pro-con-item pro"><span class="marker pro-con-marker marker-pro" role="img"
+            aria-label="@SafeText.OneLine(ProLabel)">+</span><span
+            class="text wrap-text">@SafeText.Clean(pro)</span></li>
+    }
+    @foreach (string con in Cons)
+    {
+        <li class="pro-con-item con"><span class="marker pro-con-marker marker-con" role="img"
+            aria-label="@SafeText.OneLine(ConLabel)">−</span><span
+            class="text wrap-text">@SafeText.Clean(con)</span></li>
+    }
+</ul>
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public IReadOnlyList<string> Pros { get; set; } = [];
+
+    [Parameter]
+    [EditorRequired]
+    public IReadOnlyList<string> Cons { get; set; } = [];
+
+    /// <summary>What a screen reader says for the + marker.</summary>
+    [Parameter]
+    [EditorRequired]
+    public string ProLabel { get; set; } = "";
+
+    /// <summary>What a screen reader says for the − marker.</summary>
+    [Parameter]
+    [EditorRequired]
+    public string ConLabel { get; set; } = "";
+}

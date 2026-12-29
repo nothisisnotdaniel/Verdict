@@ -279,6 +279,12 @@
       "verdict.core": {
         "type": "Project"
       },
+      "verdict.decisionui": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.AspNetCore.Components.Web": "[9.0.1, )"
+        }
+      },
       "verdict.identity": {
         "type": "Project",
         "dependencies": {

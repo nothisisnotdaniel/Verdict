@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- The decision screen (docs/decision-ui.md): shared by Verdict.Desktop and, as a NuGet package, by Context. -->
+  <PropertyGroup>
+    <RootNamespace>Verdict.DecisionUi</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>Verdict.DecisionUi</PackageId>
+    <Authors>nothisisnotdaniel</Authors>
+    <Description>The screen for deciding on a question: option cards with pros and cons, an optional reason, the decide button and Add option, as Razor components.</Description>
+    <RepositoryUrl>https://github.com/nothisisnotdaniel/Verdict</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
+    <PackageReadmeFile>decision-ui.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\LICENSE.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\..\docs\decision-ui.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+  <!-- The only reference: the version Photino.Blazor 4.0.13 brings to Verdict and Context. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="9.0.1" />
+  </ItemGroup>
+
+  <!-- SafeText is internal; the app cleans its other peer texts with it. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Verdict.Desktop" Key="$(VerdictPublicKey)" />
+    <InternalsVisibleTo Include="Verdict.Desktop.Tests" Key="$(VerdictPublicKey)" />
+    <InternalsVisibleTo Include="Verdict.DecisionUi.Tests" Key="$(VerdictPublicKey)" />
+  </ItemGroup>
+
+</Project>

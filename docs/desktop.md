@@ -417,6 +417,12 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   less 306 px below the 1100 px default); there is no minimum window size.
   Windows (WebView2) and Linux (WebKitGTK) are not measured.
   A refusal shows under that row (`role="alert"`). Earlier rounds show as "Round N: <option title>, <date>".
+  The question, the cards, Add option and the verdict controls are the shared `DecisionScreen`
+  ([decision-ui.md](decision-ui.md)); `RequestPage.razor` gives it the texts and the state, answers its callbacks and
+  fills its slots (Back and the banner, the status pill, the facts and context, the suggestions, the chips and
+  comments, "Send again"). "Decide as proposer" is a `DecideBox` of its own. `DecisionScreenHtmlTests` compares the
+  page's HTML in six scenes with `tests/Verdict.Desktop.Tests/Fixtures/RequestPage/`; after a wanted change of the
+  markup, run that class with `VERDICT_RECORD_HTML=1` to write the files again, and read their diff.
   Options are cards:
   title, then one list (`ProConList`) with each pro as "+" and each con as "−" (the marker has `aria-label`
   "Pro"/"Con"), "Recommended" on the recommended one. On a Decided request the decided option's card has the class
@@ -557,7 +563,8 @@ The look follows the approved mockup `docs/design/mockup.html` (job 723); its de
 switch, "Simulate rule lock", DEMO labels) are not part of the app. Since job 741 the component rules of `app.css`
 are the mockup's own (same selectors and declarations, in its order, between the tokens and the app-only rules at
 the end), and the pages render the mockup's markup and class names; the hooks tests and `aria-*` rely on stay as
-extra classes. See "Screenshots" for the check and the listed differences.
+extra classes. The rules for the shared decision screen are also in `decision.css`, for other hosts
+([decision-ui.md](decision-ui.md)): change both together. See "Screenshots" for the check and the listed differences.
 
 - **Tokens**: every colour is a CSS custom property in `:root` of `wwwroot/app.css` (light theme), and every one is
   redefined in `@media (prefers-color-scheme: dark)`; the default theme, Verdict, follows the system setting. Other
@@ -573,7 +580,8 @@ extra classes. See "Screenshots" for the check and the listed differences.
   (violet); the text always names the state, the colour only repeats it.
 - **CSP**: `index.html` (with its CSP) is unchanged; `verdict.js` adds only `verdictTheme` (job 728). `app.css` loads nothing (no `url(`,
   `@import` or `@font-face`); no Razor source has a `style=` attribute, `<img`, `<link`, a URL with a host or
-  `MarkupString`; icons are inline SVG (`Icon.razor`, no `xmlns`). The answered bar is a native `<progress>`.
+  `MarkupString`; icons are inline SVG (`Icon.razor` in `src/Verdict.DecisionUi/`, no `xmlns`).
+  The answered bar is a native `<progress>`.
   Option cards and segmented controls hide the native radio visually but keep it focusable; the focus ring shows on
   the card or segment (`:focus-within`, `:has(input:focus-visible)`).
 
@@ -660,6 +668,9 @@ restart; a value other than `system`, `en` or `de` is refused with `VerdictApp.L
   are translated ([themes.md](themes.md), "Contrast").
 
 ## Peer text
+
+`SafeText` is in `src/Verdict.DecisionUi/` (internal, opened to the app), so the shared decision screen and the app
+clean text with the same code.
 
 Every peer text (names, questions, context, options, pros, cons, comments) goes through `SafeText.Clean` (multi-line)
 or `SafeText.OneLine` (newlines to spaces) before it renders: control characters, bidi marks, embeddings, overrides
