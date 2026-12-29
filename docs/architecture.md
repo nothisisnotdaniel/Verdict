@@ -70,6 +70,7 @@ A channel interface in Core; channels are configured in a JSON file. Details: [o
 - A "send to Verdict" action that pushes a question to the local Verdict instance.
 - Context references Verdict.Core and gains an inbox and answer view, so a Context-only user can decide.
 - Recording the outcome back as `!d`.
+- Showing how a sent question stands, read from Verdict's status files ([context-status.md](context-status.md)).
 
 ## Relay runs
 

@@ -999,6 +999,9 @@
   <data name="IdentityFilePushed" xml:space="preserve">
     <value>The pushed file</value>
   </data>
+  <data name="IdentityFileStatus" xml:space="preserve">
+    <value>The status file</value>
+  </data>
   <data name="IdentityFileKey" xml:space="preserve">
     <value>A key file</value>
   </data>
