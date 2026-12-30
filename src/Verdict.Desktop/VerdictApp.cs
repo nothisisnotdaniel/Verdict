@@ -118,6 +118,7 @@ internal sealed partial class VerdictApp : IDisposable
     public const string VerdictKnown = "The decider has already given a verdict.";
 
     public const string ReopenNotAsker = "Only the proposer can reopen a request.";
+    public const string WithdrawNotAsker = "Only the proposer can withdraw a request.";
 
     public const string SupersededChanged = "The superseded decision has changed; choose it again.";
     public const string ReminderUnknown = "The reminder is for an unknown request.";
@@ -1264,6 +1265,54 @@ internal sealed partial class VerdictApp : IDisposable
                 return error.Message;
             }
 
+            string? failed = CommitChange(stored, request, null);
+            if (failed is null)
+            {
+                RaiseChangedLater();
+            }
+
+            return failed;
+        }
+    }
+
+    /// <summary>The proposer withdraws its open request (<see cref="DecisionRequest.Withdraw"/>) and sends the update;
+    /// a <paramref name="reason"/> that is not blank becomes the proposer's comment just before it, in the same change.
+    /// A deadline that is due but not yet applied is applied first, so a request it closes is refused. A draft is
+    /// refused too: it has <see cref="DiscardDraft"/>.</summary>
+    public string? Withdraw(string key, string? reason)
+    {
+        lock (gate)
+        {
+            StoredRequest? stored = FindByKey(key);
+            if (stored is null)
+            {
+                return "The request is not known.";
+            }
+
+            if (stored.Record.Asker != own)
+            {
+                return WithdrawNotAsker;
+            }
+
+            string? due = ApplyDueDeadline(stored, out StoredRequest current);
+            if (due is not null)
+            {
+                return due;
+            }
+
+            stored = current;
+            if (stored.Record.Status != RequestStatus.Open)
+            {
+                return "The request is not open.";
+            }
+
+            DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+            if (!string.IsNullOrWhiteSpace(reason))
+            {
+                request.AddComment(own, reason);
+            }
+
+            request.Withdraw();
             string? failed = CommitChange(stored, request, null);
             if (failed is null)
             {
@@ -2549,7 +2598,7 @@ internal sealed partial class VerdictApp : IDisposable
             Question = request.Question,
             Context = request.Context,
             Rule = request.Rule,
-            Deadline = request.Deadline,
+            Deadline = request.Status == RequestStatus.Withdrawn ? null : request.Deadline,
             At = stored.At,
             Revision = stored.Revision,
             Options = request.Options
@@ -2593,6 +2642,7 @@ internal sealed partial class VerdictApp : IDisposable
                 })
                 .ToList(),
             CanReopen = mine && request.Status == RequestStatus.Decided,
+            CanWithdraw = open && mine,
             DecidedAt = request.Status == RequestStatus.Decided ? request.DecidedAt : null,
             DecidedByAsker = request.Status == RequestStatus.Decided && request.DecidedByAsker,
             DecidedBy = mine ? DecidedBy(request) : [],
@@ -2687,6 +2737,12 @@ internal sealed partial class VerdictApp : IDisposable
             {
                 answered = stored.Answered.Contains(participant);
                 answer = texts.Get(answered ? "Answered" : "Waiting");
+            }
+
+            if (!answered && request.Status == RequestStatus.Withdrawn)
+            {
+                // Nobody waits for an answer to a withdrawn request.
+                answer = null;
             }
         }
 

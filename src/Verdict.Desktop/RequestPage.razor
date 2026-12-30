@@ -1,5 +1,6 @@
 @* One request: question with its status pill, proposer, rule and context; the Decided banner (time, who decided,
-   their reasons for the proposer, the proposer's Reopen); the options as cards, chosen by a decider or, after an
+   their reasons for the proposer, the proposer's Reopen); the proposer's Withdraw with its confirm step, and the
+   banner of a withdrawn request; the options as cards, chosen by a decider or, after an
    escalated deadline, by the proposer; the participant chips, comments, the comment box and the verdict controls,
    disabled with their reason while the rule does not allow a verdict yet; the reminder note and past rounds
    (docs/desktop.md). The question, the cards, Add option and the verdict controls are the shared DecisionScreen
@@ -89,6 +90,34 @@ else
                     }
                 </section>
             }
+            @if (view.Status == RequestStatus.Withdrawn)
+            {
+                <p class="withdrawn-banner" role="status">@Texts.Get("WithdrawnBanner")</p>
+            }
+            @if (view.CanWithdraw && withdrawing)
+            {
+                <div class="withdraw-step" role="group" aria-labelledby="withdraw-question">
+                    <p id="withdraw-question" class="withdraw-question">@Texts.Get("WithdrawQuestion")</p>
+                    <textarea class="withdraw-reason textarea" rows="2" aria-label="@Texts.Get("ReasonOptional")"
+                              placeholder="@Texts.Get("ReasonOptional")" @bind="withdrawReason"></textarea>
+                    <div class="withdraw-buttons">
+                        <button class="withdraw-confirm btn btn-primary"
+                                @onclick="Withdraw">@Texts.Get("Withdraw")</button>
+                        <button class="withdraw-cancel btn" @onclick="CloseWithdraw"
+                                @ref="withdrawCancel">@Texts.Get("Cancel")</button>
+                    </div>
+                </div>
+            }
+            else if (view.CanWithdraw)
+            {
+                <div class="withdraw-start">
+                    <button class="withdraw btn" @onclick="StartWithdraw">@Texts.Get("Withdraw")</button>
+                </div>
+            }
+            @if (withdrawMessage is not null)
+            {
+                <p class="error withdraw-error" role="alert">@Texts.Fixed(withdrawMessage)</p>
+            }
         </AboveQuestion>
         <BesideQuestion>
             <span class="status"><StatusPill Value="@Shown.SentPill(view, Texts)" /></span>
@@ -160,7 +189,11 @@ else
                             <li class="own-suggestion suggestion-item" data-id="@suggestion.Id">
                                 <div class="suggestion-header">
                                     <span class="change-line wrap-text">@ChangeLine(suggestion)</span>
-                                    <span class="@StatusClass(suggestion.Status)">@StatusText(suggestion.Status)</span>
+                                    @if (ShowsStatus(suggestion))
+                                    {
+                                        <span class="@StatusClass(suggestion.Status)">@StatusText(
+                                            suggestion.Status)</span>
+                                    }
                                 </div>
                                 @if (suggestion.Note is not null)
                                 {
@@ -226,7 +259,7 @@ else
                                             Stroke="1.8" /><span>@Texts.Fixed(suggestion.Refusal)</span></p>
                                     }
                                 }
-                                else
+                                else if (ShowsStatus(suggestion))
                                 {
                                     <div class="suggestion-header">
                                         <span class="@StatusClass(suggestion.Status)">@StatusText(suggestion.Status)</span>
@@ -405,6 +438,13 @@ else
     private string? askerMessage;
     private string reopenDeadline = "";
     private string? reopenMessage;
+    // The confirm step of Withdraw: open or not, its reason, and the last refusal, which stays on the page when the
+    // request turned out to be closed. Its Cancel gets focus after the render that opened it.
+    private bool withdrawing;
+    private string withdrawReason = "";
+    private string? withdrawMessage;
+    private bool focusWithdrawCancel;
+    private ElementReference withdrawCancel;
     // The one open suggestion form, its refusal, and the proposer's notes and last answer refusal per suggestion.
     private SuggestionDraft? draft;
     private string? suggestMessage;
@@ -455,7 +495,13 @@ else
 
     protected override void Refresh()
     {
+        bool couldWithdraw = view?.CanWithdraw ?? false;
         view = App.Find(Key);
+        if (couldWithdraw && view?.CanWithdraw != true)
+        {
+            // The request closed under an open confirm step; a reopened one starts without it.
+            CloseWithdraw();
+        }
     }
 
     private static List<ScreenOption> CardsOf(RequestView shown)
@@ -545,6 +591,28 @@ else
         Refresh();
     }
 
+    private void StartWithdraw()
+    {
+        withdrawing = true;
+        withdrawMessage = null;
+        focusWithdrawCancel = true;
+    }
+
+    private void CloseWithdraw()
+    {
+        withdrawing = false;
+        withdrawReason = "";
+        withdrawMessage = null;
+    }
+
+    private void Withdraw()
+    {
+        string? message = App.Withdraw(Key, withdrawReason);
+        // Refresh closes the confirm step when the request is no longer open; a refusal shows either way.
+        Refresh();
+        withdrawMessage = message;
+    }
+
     private void DecideAsAsker()
     {
         askerMessage = choice.Length == 0 ? Texts.Get("ChooseAnOption") : App.DecideAsAsker(Key, choice);
@@ -603,16 +671,25 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!focusForm || draft is null)
+        ElementReference target;
+        if (focusWithdrawCancel && withdrawing)
+        {
+            focusWithdrawCancel = false;
+            target = withdrawCancel;
+        }
+        else if (focusForm && draft is not null)
+        {
+            focusForm = false;
+            target = TextKey(draft.Change) is not null ? textField : reasonField;
+        }
+        else
         {
             return;
         }
 
-        focusForm = false;
-        bool hasText = TextKey(draft.Change) is not null;
         try
         {
-            await (hasText ? textField : reasonField).FocusAsync();
+            await target.FocusAsync();
         }
         catch (Exception exception) when (exception is JSException or JSDisconnectedException
             or TaskCanceledException or ObjectDisposedException or InvalidOperationException)
@@ -725,6 +802,12 @@ else
             SuggestionChange.ChangePro => Texts.Format("ChangeChangePro", title, old, text),
             _ => Texts.Format("ChangeChangeCon", title, old, text),
         };
+    }
+
+    // A pending suggestion of a withdrawn request waits for nobody, so it has no "Waiting".
+    private bool ShowsStatus(SuggestionView suggestion)
+    {
+        return suggestion.Status != SuggestionStatus.Pending || view?.Status != RequestStatus.Withdrawn;
     }
 
     private static string StatusClass(SuggestionStatus status)

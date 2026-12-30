@@ -10,6 +10,11 @@
       </span>
     </button>
   </div>
+  <div class="withdraw-start">
+    <button blazor:onclick="" class="withdraw btn">
+      "Withdraw"
+    </button>
+  </div>
   <header class="request-header decision-header">
     <div class="decision-title-row">
       <h1 class="question decision-title truncate" title="Which database?">

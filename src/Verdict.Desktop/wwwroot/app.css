@@ -2176,6 +2176,47 @@ q.reason-text {
   }
 }
 
+/* Withdraw above the question: the button, its confirm step in the same place, and the banner of a withdrawn
+   request. */
+.withdraw-start, .withdraw-step {
+  margin-bottom: var(--space-4);
+}
+
+.withdraw-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background-color: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.withdraw-question {
+  margin: 0;
+  font-weight: 600;
+}
+
+.withdraw-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.error.withdraw-error {
+  margin: 0 0 var(--space-4) 0;
+}
+
+.withdrawn-banner {
+  margin: 0 0 var(--space-5) 0;
+  padding: var(--space-4);
+  font-weight: 600;
+  background-color: var(--status-undecided-bg);
+  color: var(--status-undecided-fg);
+  border: 1px solid var(--status-undecided-border);
+  border-radius: var(--radius-lg);
+}
+
 .from-context {
   margin-bottom: var(--space-3);
 }
