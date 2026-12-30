@@ -55,7 +55,21 @@ public sealed class ContextStatusTests : IDisposable
         AssertStatus(Status(id), QuestionState.Discarded, 1);
     }
 
-    // AC-1: no action withdraws today, so the withdrawn record is saved while the app is closed.
+    // Job 1112, AC-3: withdrawing writes the status file at once, without opening the app again.
+    [Fact]
+    public void Withdraw_Withdrawn()
+    {
+        string id = TakeDraft();
+        string key = SendDraft();
+        AssertOpen(Status(id), 1, 0, 1, null);
+
+        Assert.Null(solo.App.Withdraw(key, "zz-reason"));
+
+        AssertStatus(Status(id), QuestionState.Withdrawn, 1);
+        Assert.DoesNotContain("zz-reason", Raw(solo.Folder), StringComparison.Ordinal);
+    }
+
+    // AC-1: a withdrawn record saved while the app was closed (its status file was never written) gets it on start.
     [Fact]
     public void Withdrawn_WrittenWhenTheAppOpens()
     {

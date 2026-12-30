@@ -87,7 +87,8 @@ internal sealed class ParticipantView
     public required int CommentCount { get; init; }
 
     /// <summary>For a decider: "Waiting", "Answered" (participant view) or the chosen option's title (proposer view,
-    /// peer text); null for a consulted person.</summary>
+    /// peer text); null for a consulted person and for a decider of a withdrawn request who has not
+    /// answered.</summary>
     public required string? Answer { get; init; }
 
     /// <summary>True for a decider whose verdict the proposer holds (proposer view) or whom the proposer's latest
@@ -118,6 +119,7 @@ internal sealed class RequestView
 
     public required DecisionRule Rule { get; init; }
 
+    /// <summary>The deadline to show, or null when there is none or the request is withdrawn.</summary>
     public required DateTimeOffset? Deadline { get; init; }
 
     public required DateTimeOffset At { get; init; }
@@ -180,6 +182,9 @@ internal sealed class RequestView
 
     /// <summary>True when this instance proposed the request and it is decided: the proposer may reopen it.</summary>
     public required bool CanReopen { get; init; }
+
+    /// <summary>True when this instance proposed the request and it is open: the proposer may withdraw it.</summary>
+    public required bool CanWithdraw { get; init; }
 
     /// <summary>When the request was decided, or null while it is not.</summary>
     public required DateTimeOffset? DecidedAt { get; init; }

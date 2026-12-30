@@ -169,6 +169,10 @@ Actions return null or a fixed text (never peer text):
   deadline and past rounds) to every participant, and stores the reopen time as `reopened` (job 724; a refused
   reopen leaves it as it was). A participant taking an update of a later round clears its own verdict choice and its
   reminder; its copy never holds a reopen time.
+- `Withdraw(key, reason)` (job 1112): only the asker ("Only the proposer can withdraw a request."; an unknown key: "The
+  request is not known."), and only an open request, escalated ones included; a draft or a closed request gets "The
+  request is not open.". A reason that is not blank is added as the asker's comment first; comment and status
+  `Withdrawn` are one change: one revision and one ordinary `update` per participant. There is no reopening.
 - `Send(draft)` with `draft.Supersedes` (a request key) and `SupersedesRound`: the request must be one this instance
   asked, `Decided`, still in that round, else "The superseded decision has changed; choose it again." and nothing is
   sent. The ref stays on this instance (for the outputs); participants do not get it.
@@ -214,9 +218,9 @@ asked that has a deadline:
   `reminded`. Later checks send nothing; consulted people never get one.
 
 A due deadline the loop has not applied yet is applied first whenever the asker takes a comment, verdict or
-suggestion (received or its own), answers a suggestion or decides: so after a `CloseUndecided` deadline they are
-refused ("The request is not open.") and the update still goes out; after an `Escalate` deadline they are taken on the
-escalated request.
+suggestion (received or its own), answers a suggestion, decides or withdraws: so after a `CloseUndecided` deadline
+they are refused ("The request is not open.") and the update still goes out; after an `Escalate` deadline they are
+taken on the escalated request.
 `DecideAsAsker(key, option)` decides an escalated request the asker holds and sends the update.
 
 ## Inbound rules
@@ -378,10 +382,12 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   Undecided → "Undecided", open and escalated → "Escalated", open with the reminder note → "Reminder", open and this
   instance a decider without a sent verdict → "Open", any other open request → "Waiting". Sent pill: Decided,
   Undecided and Escalated as above, else "Open". Inbox details: asker (with the verified mark) · rule · "due
-  <deadline>" when one is set; Sent details: rule · "N of M deciders answered" (always this plural wording). Sent
+  <deadline>" when one is set and the request is not withdrawn;
+  Sent details: rule · "N of M deciders answered" (always this plural wording). Sent
   adds per participant a row: role (Decider or Consulted), delivery state of the request message (not yet
-  delivered, delivered with a tick, failed), comment count, and for a decider "Waiting" (as a pill) or the option
-  title. Empty lists show an
+  delivered, delivered with a tick, failed), comment count, and for a decider "Waiting" (as a pill; "—" once the
+  request is withdrawn) or the option title. A withdrawn request has the pill "Withdrawn" in both lists.
+  Empty lists show an
   empty state: Inbox "No requests yet. You are all caught up." (without a relay URL it adds the hint pointing to
   Settings), Sent "You have not proposed anything yet.".
 - **Request**: a header with the question and the status pill (the Sent pill), then a meta line: asker, rule chip,
@@ -441,6 +447,16 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   name with the verified mark, role, and for a decider "Answered" or "Waiting"; for a consulted person "N comments",
   "1 comment", to the asker only) under "N of M deciders answered" and a native `<progress>` (value N, max M; no
   width style, the CSP forbids inline styles). Comments and the comment box follow.
+- **Request, withdraw** (job 1112): the asker of an open request (`CanWithdraw`) has "Withdraw" (`button.withdraw`)
+  above the question. It opens an inline confirm step in its place (`div.withdraw-step`, `role="group"`): "Withdraw
+  this request? It cannot be reopened.", "Reason (optional)", Withdraw and Cancel; focus moves to Cancel. Cancel closes
+  the step and drops the reason, and so does the request closing meanwhile. A refusal or a failed save shows in
+  `p.withdraw-error` (`role="alert"`); the step and the reason stay while the request is open, and the message also
+  shows when the request turned out to be closed (a due deadline applied first). A withdrawn request shows the banner
+  "The proposer withdrew this request." (`p.withdrawn-banner`, `role="status"`, the undecided status tokens) to
+  everyone, with the reason as the last comment. It shows no deadline (`RequestView.Deadline` is null) and no
+  "Waiting": not on the chip of a decider who has not answered (`ParticipantView.Answer` is null) nor on a suggestion
+  still pending. Answers already given still show.
 - **Request, suggestions** (job 826): on a participant (`CanSuggest`) every option card sits in an `.option-slot` with
   a `.suggest-tools` group below it: "Rename", "Drop", "Add pro" and "Add con" (each with an `aria-label` naming
   the option, for example "Suggest renaming SQLite"), then each pro and con with "Change" and "Drop". Below the

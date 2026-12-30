@@ -57,6 +57,9 @@
   <data name="Only the proposer can reopen a request." xml:space="preserve">
     <value>Nur die vorschlagende Person kann eine Anfrage wieder öffnen.</value>
   </data>
+  <data name="Only the proposer can withdraw a request." xml:space="preserve">
+    <value>Nur die vorschlagende Person kann eine Anfrage zurückziehen.</value>
+  </data>
   <data name="Option ids must be unique." xml:space="preserve">
     <value>Options-IDs müssen eindeutig sein.</value>
   </data>

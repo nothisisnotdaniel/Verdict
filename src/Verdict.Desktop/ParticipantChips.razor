@@ -1,6 +1,7 @@
 @* The participants of one request as chips under "N of M deciders answered" and a native progress bar (no width
-   style: the CSP forbids inline styles). A decider shows Answered or Waiting; a consulted person shows its comment
-   count to the proposer only. Names go through SafeText (docs/desktop.md). *@
+   style: the CSP forbids inline styles). A decider shows Answered or Waiting (nothing instead of Waiting once the
+   request is withdrawn); a consulted person shows its comment count to the proposer only.
+   Names go through SafeText (docs/desktop.md). *@
 @inherits LiveComponent
 
 @if (view is not null)
@@ -28,14 +29,14 @@
                         <VerifiedMark Verified="@person.Verified" />
                     </span>
                     <span class="chip-role">@Shown.Role(person.Role, Texts)</span>
-                    @if (person.Role == "Decider")
+                    @if (person.Role == "Decider" && person.Answer is not null)
                     {
                         <span class="chip-divider" aria-hidden="true"></span>
                         <span class="@(person.HasAnswered
                             ? "chip-state answered status-pill status-decided"
                             : "chip-state waiting status-pill status-waiting")">@Texts.Get(person.HasAnswered ? "Answered" : "Waiting")</span>
                     }
-                    else if (view.IsMine)
+                    else if (person.Role != "Decider" && view.IsMine)
                     {
                         <span class="chip-divider" aria-hidden="true"></span>
                         <span class="chip-state comments chip-state-text">@Shown.Comments(person.CommentCount, Texts)</span>
