@@ -57,6 +57,9 @@
   <data name="Only the proposer can reopen a request." xml:space="preserve">
     <value>Only the proposer can reopen a request.</value>
   </data>
+  <data name="Only the proposer can withdraw a request." xml:space="preserve">
+    <value>Only the proposer can withdraw a request.</value>
+  </data>
   <data name="Option ids must be unique." xml:space="preserve">
     <value>Option ids must be unique.</value>
   </data>
@@ -353,6 +356,9 @@
   </data>
   <data name="The pushed question is not valid." xml:space="preserve">
     <value>The pushed question is not valid.</value>
+  </data>
+  <data name="The question status is not valid." xml:space="preserve">
+    <value>The question status is not valid.</value>
   </data>
   <data name="The data folder is in use by another program." xml:space="preserve">
     <value>The data folder is in use by another program.</value>

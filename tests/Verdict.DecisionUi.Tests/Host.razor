@@ -1,0 +1,84 @@
+@* A small host app: it owns the state, answers every callback as a real host does and keeps what it was given. *@
+
+<DecisionScreen Question="@Question" Options="@Options" Texts="@Markers.Texts" Selectable="@Selectable"
+                CanChoose="@CanChoose" @bind-ChosenId="ChosenId" ShowAddOption="@ShowAddOption"
+                AddOptionOpen="@AddOptionOpen" AddOptionOpenChanged="@OpenOrClose" @bind-AddOptionDraft="Draft"
+                OnSendOption="@Send" AddOptionMessage="@AddOptionMessage" ShowDecide="@ShowDecide"
+                ShowReason="@ShowReason" @bind-Reason="Reason" OnDecide="@(input => Decisions.Add(input))"
+                DecideHint="@DecideHint" DecideBlocked="@DecideBlocked" BlockedNote="@BlockedNote"
+                DecideMessage="@DecideMessage">
+    <AboveQuestion><i class="slot-above"></i></AboveQuestion>
+    <BesideQuestion><i class="slot-beside"></i></BesideQuestion>
+    <BelowQuestion><i class="slot-below"></i></BelowQuestion>
+    <BeforeOptions><i class="slot-before-options"></i></BeforeOptions>
+    <UnderOption Context="option"><i class="slot-under" data-for="@option.Id"></i></UnderOption>
+    <BeforeDecide><i class="slot-before-decide"></i></BeforeDecide>
+    <DecideActions><button class="host-action btn" @onclick="() => HostClicks++">[host]</button></DecideActions>
+</DecisionScreen>
+
+@code {
+    [Parameter]
+    public string Question { get; set; } = "[question]";
+
+    [Parameter]
+    public IReadOnlyList<ScreenOption> Options { get; set; } = Markers.Options;
+
+    [Parameter]
+    public bool Selectable { get; set; } = true;
+
+    [Parameter]
+    public bool CanChoose { get; set; } = true;
+
+    [Parameter]
+    public bool ShowAddOption { get; set; } = true;
+
+    [Parameter]
+    public string? AddOptionMessage { get; set; }
+
+    [Parameter]
+    public bool ShowDecide { get; set; } = true;
+
+    [Parameter]
+    public bool ShowReason { get; set; } = true;
+
+    [Parameter]
+    public string? DecideHint { get; set; }
+
+    [Parameter]
+    public bool DecideBlocked { get; set; }
+
+    [Parameter]
+    public string? BlockedNote { get; set; }
+
+    [Parameter]
+    public string? DecideMessage { get; set; }
+
+    public string? ChosenId { get; private set; }
+
+    public string Reason { get; private set; } = "";
+
+    public bool AddOptionOpen { get; private set; }
+
+    public NewOption Draft { get; private set; } = new();
+
+    public List<DecisionInput> Decisions { get; } = [];
+
+    public List<NewOption> Sent { get; } = [];
+
+    public List<bool> OpenChanges { get; } = [];
+
+    public int HostClicks { get; private set; }
+
+    private void OpenOrClose(bool open)
+    {
+        OpenChanges.Add(open);
+        AddOptionOpen = open;
+    }
+
+    private void Send(NewOption option)
+    {
+        Sent.Add(option);
+        AddOptionOpen = false;
+        Draft = new NewOption();
+    }
+}

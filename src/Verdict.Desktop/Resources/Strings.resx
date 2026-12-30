@@ -411,6 +411,15 @@
   <data name="Reopen" xml:space="preserve">
     <value>Reopen</value>
   </data>
+  <data name="Withdraw" xml:space="preserve">
+    <value>Withdraw</value>
+  </data>
+  <data name="WithdrawQuestion" xml:space="preserve">
+    <value>Withdraw this request? It cannot be reopened.</value>
+  </data>
+  <data name="WithdrawnBanner" xml:space="preserve">
+    <value>The proposer withdrew this request.</value>
+  </data>
   <data name="Options" xml:space="preserve">
     <value>Options</value>
   </data>
@@ -998,6 +1007,9 @@
   </data>
   <data name="IdentityFilePushed" xml:space="preserve">
     <value>The pushed file</value>
+  </data>
+  <data name="IdentityFileStatus" xml:space="preserve">
+    <value>The status file</value>
   </data>
   <data name="IdentityFileKey" xml:space="preserve">
     <value>A key file</value>

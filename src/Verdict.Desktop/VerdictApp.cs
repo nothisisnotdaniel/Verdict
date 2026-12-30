@@ -118,6 +118,7 @@ internal sealed partial class VerdictApp : IDisposable
     public const string VerdictKnown = "The decider has already given a verdict.";
 
     public const string ReopenNotAsker = "Only the proposer can reopen a request.";
+    public const string WithdrawNotAsker = "Only the proposer can withdraw a request.";
 
     public const string SupersededChanged = "The superseded decision has changed; choose it again.";
     public const string ReminderUnknown = "The reminder is for an unknown request.";
@@ -289,6 +290,9 @@ internal sealed partial class VerdictApp : IDisposable
             UpdateLog log = new(options.Folder);
             updater = new StartupUpdate(sources, () => Updates, updateStatus, log.Write, time, version);
         }
+
+        contextStatusFolder = new ContextStatusFolder(options.Folder);
+        UpdateContextStatus();
     }
 
     /// <summary>Raised after any change of state (on any thread).</summary>
@@ -1271,6 +1275,54 @@ internal sealed partial class VerdictApp : IDisposable
         }
     }
 
+    /// <summary>The proposer withdraws its open request (<see cref="DecisionRequest.Withdraw"/>) and sends the update;
+    /// a <paramref name="reason"/> that is not blank becomes the proposer's comment just before it, in the same change.
+    /// A deadline that is due but not yet applied is applied first, so a request it closes is refused. A draft is
+    /// refused too: it has <see cref="DiscardDraft"/>.</summary>
+    public string? Withdraw(string key, string? reason)
+    {
+        lock (gate)
+        {
+            StoredRequest? stored = FindByKey(key);
+            if (stored is null)
+            {
+                return "The request is not known.";
+            }
+
+            if (stored.Record.Asker != own)
+            {
+                return WithdrawNotAsker;
+            }
+
+            string? due = ApplyDueDeadline(stored, out StoredRequest current);
+            if (due is not null)
+            {
+                return due;
+            }
+
+            stored = current;
+            if (stored.Record.Status != RequestStatus.Open)
+            {
+                return "The request is not open.";
+            }
+
+            DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+            if (!string.IsNullOrWhiteSpace(reason))
+            {
+                request.AddComment(own, reason);
+            }
+
+            request.Withdraw();
+            string? failed = CommitChange(stored, request, null);
+            if (failed is null)
+            {
+                RaiseChangedLater();
+            }
+
+            return failed;
+        }
+    }
+
     /// <summary>The proposer reopens its decided request (<see cref="DecisionRequest.Reopen"/>) with an optional new
     /// deadline, saves it and sends the update to every participant; a reminder sent for the earlier round counts no
     /// more. The model's refusals come back as their text.</summary>
@@ -1316,7 +1368,8 @@ internal sealed partial class VerdictApp : IDisposable
     /// <c>reminder</c> to every decider of an open request who has no verdict and is not this instance, once (it
     /// stores <see cref="StoredRequest.Reminded"/>). At or after the deadline it applies the outcome
     /// (<see cref="DecisionRequest.CheckDeadline"/>: undecided, or escalated) and sends the update. A change that
-    /// cannot be saved is tried again on the next call.</summary>
+    /// cannot be saved is tried again on the next call, and so is a status file for Context that could not be
+    /// written (docs/context-status.md).</summary>
     public void CheckDeadlines()
     {
         bool changed = false;
@@ -1342,6 +1395,8 @@ internal sealed partial class VerdictApp : IDisposable
                     changed |= SendReminders(stored, now);
                 }
             }
+
+            UpdateContextStatus();
         }
 
         if (changed)
@@ -2249,7 +2304,9 @@ internal sealed partial class VerdictApp : IDisposable
     /// when either fails nothing changes (the request file is written back) and it returns
     /// <see cref="SaveFailed"/>, or <see cref="CopyFailed"/> when the save stopped because the copy of an older
     /// request file could not be written. With <paramref name="maxBytes"/> (a received change) a request file that
-    /// would be larger throws <see cref="RequestFileFullException"/> before anything is written.</summary>
+    /// would be larger throws <see cref="RequestFileFullException"/> before anything is written. After a successful
+    /// save it updates the status files for Context (<see cref="UpdateContextStatus"/>), whose failure is not one of
+    /// the commit.</summary>
     private string? Commit(List<StoredRequest> next, IReadOnlyList<OutboxItem> items, long? maxBytes = null)
     {
         try
@@ -2293,7 +2350,9 @@ internal sealed partial class VerdictApp : IDisposable
             }
         }
 
+        NoteDiscardedDrafts(next);
         requests = next;
+        UpdateContextStatus();
         return null;
     }
 
@@ -2539,7 +2598,7 @@ internal sealed partial class VerdictApp : IDisposable
             Question = request.Question,
             Context = request.Context,
             Rule = request.Rule,
-            Deadline = request.Deadline,
+            Deadline = request.Status == RequestStatus.Withdrawn ? null : request.Deadline,
             At = stored.At,
             Revision = stored.Revision,
             Options = request.Options
@@ -2583,6 +2642,7 @@ internal sealed partial class VerdictApp : IDisposable
                 })
                 .ToList(),
             CanReopen = mine && request.Status == RequestStatus.Decided,
+            CanWithdraw = open && mine,
             DecidedAt = request.Status == RequestStatus.Decided ? request.DecidedAt : null,
             DecidedByAsker = request.Status == RequestStatus.Decided && request.DecidedByAsker,
             DecidedBy = mine ? DecidedBy(request) : [],
@@ -2677,6 +2737,12 @@ internal sealed partial class VerdictApp : IDisposable
             {
                 answered = stored.Answered.Contains(participant);
                 answer = texts.Get(answered ? "Answered" : "Waiting");
+            }
+
+            if (!answered && request.Status == RequestStatus.Withdrawn)
+            {
+                // Nobody waits for an answer to a withdrawn request.
+                answer = null;
             }
         }
 

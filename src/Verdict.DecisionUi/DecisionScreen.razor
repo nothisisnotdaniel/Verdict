@@ -1,0 +1,309 @@
+@* The screen for deciding on a question (docs/decision-ui.md): the question, the options as cards (chosen by clicking
+   a card, a native radio per card in one radiogroup), Add option and the decide box. The host gives the data, the
+   texts and the state and gets a callback per action; the slots hold what only the host has. Every text goes through
+   SafeText here. *@
+
+<article class="request-detail decision-screen">
+    @AboveQuestion
+    <header class="request-header decision-header">
+        <div class="decision-title-row">
+            <h1 class="question decision-title truncate"
+                title="@SafeText.OneLine(Question)">@SafeText.Clean(Question)</h1>
+            @BesideQuestion
+        </div>
+        @BelowQuestion
+    </header>
+    @BeforeOptions
+    <div class="options options-grid" role="@(Selectable ? "radiogroup" : null)"
+         aria-label="@SafeText.OneLine(Texts.Options)">
+        @foreach (ScreenOption option in Options)
+        {
+            @if (UnderOption is not null)
+            {
+                <div class="option-slot" data-slot="@option.Id">
+                    @CardOf(option)
+                    @UnderOption(option)
+                </div>
+            }
+            else
+            {
+                @CardOf(option)
+            }
+        }
+    </div>
+    @if (ShowAddOption)
+    {
+        <div class="suggest-new-option">
+            @if (AddOptionOpen)
+            {
+                @AddForm
+            }
+            else
+            {
+                <button class="suggest-add-option btn btn-sm" @onclick="() => AddOptionOpenChanged.InvokeAsync(true)"
+                        >@SafeText.Clean(Texts.AddOption)</button>
+            }
+        </div>
+    }
+    @BeforeDecide
+    @if (ShowDecide)
+    {
+        <DecideBox Heading="@Texts.DecideHeading" Choice="@ChosenTitle" Hint="@DecideHint"
+                   ShowReason="@ShowReason" ReasonLabel="@Texts.Reason" Reason="@Reason" ReasonChanged="@ReasonChanged"
+                   DecideText="@Texts.Decide" OnDecide="@DecideAsync" Actions="@DecideActions"
+                   Blocked="@DecideBlocked" BlockedNote="@BlockedNote" Message="@DecideMessage" />
+    }
+</article>
+
+@code {
+    // One option card: a label with a radio when the card can be chosen, else an article.
+    private RenderFragment CardOf(ScreenOption option) => __builder =>
+    {
+        string id = option.Id;
+        string title = SafeText.OneLine(option.Title);
+        @if (Selectable)
+        {
+            bool selected = ChosenId == id;
+            string choose = SafeText.OneLine(Texts.ChooseOption).Replace("{0}", title, StringComparison.Ordinal);
+            @* The label is the whole card, so a click anywhere on it chooses the option. *@
+            <label class="@CardClass(option, selected)" data-id="@id">
+                <input type="radio" class="option-radio" name="verdict-choice"
+                       value="@id" checked="@selected" disabled="@(!CanChoose)"
+                       aria-label="@choose"
+                       @onchange="() => ChosenIdChanged.InvokeAsync(id)" />
+                <div class="option-card-header">
+                    <div class="option-title-group">
+                        <span class="option-check option-select-check" aria-hidden="true">
+                            <Icon Name="check" Size="11" Stroke="2.4" />
+                        </span>
+                        <h2 class="title option-name truncate" title="@title">@SafeText.Clean(option.Title)</h2>
+                    </div>
+                    @if (option.Recommended)
+                    {
+                        <span class="recommended badge-recommended">@SafeText.Clean(Texts.Recommended)</span>
+                    }
+                </div>
+                <ProConList Pros="@option.Pros" Cons="@option.Cons" ProLabel="@Texts.Pro" ConLabel="@Texts.Con" />
+            </label>
+        }
+        else
+        {
+            <article class="@(option.Chosen ? "option option-card option-card-chosen" : "option option-card")"
+                     data-id="@id">
+                <div class="option-card-header">
+                    <h2 class="title option-name truncate" title="@title">@SafeText.Clean(option.Title)</h2>
+                    @if (option.Chosen)
+                    {
+                        <span class="chosen-pill status-pill status-decided">@SafeText.Clean(Texts.Chosen)</span>
+                    }
+                    else if (option.Recommended)
+                    {
+                        <span class="recommended badge-recommended">@SafeText.Clean(Texts.Recommended)</span>
+                    }
+                </div>
+                <ProConList Pros="@option.Pros" Cons="@option.Cons" ProLabel="@Texts.Pro" ConLabel="@Texts.Con" />
+            </article>
+        }
+    };
+
+    // The Add option form: title, pros and cons (one per line), an optional reason, Send and Cancel.
+    private RenderFragment AddForm => __builder =>
+    {
+        string name = SafeText.OneLine(Texts.OptionTitle);
+        string pros = SafeText.OneLine(Texts.OptionPros);
+        string cons = SafeText.OneLine(Texts.OptionCons);
+        string why = SafeText.OneLine(Texts.OptionReason);
+        <div class="suggest-form" role="group" aria-label="@SafeText.OneLine(Texts.AddOption)">
+            <input class="suggest-text input" placeholder="@name" aria-label="@name" @ref="titleField"
+                   @bind:get="AddOptionDraft.Title"
+                   @bind:set="value => ChangeAsync(AddOptionDraft with { Title = value ?? string.Empty })" />
+            <textarea class="suggest-pros textarea" rows="2" placeholder="@pros" aria-label="@pros"
+                      @bind:get="AddOptionDraft.Pros"
+                      @bind:set="value => ChangeAsync(AddOptionDraft with { Pros = value ?? string.Empty })"></textarea>
+            <textarea class="suggest-cons textarea" rows="2" placeholder="@cons" aria-label="@cons"
+                      @bind:get="AddOptionDraft.Cons"
+                      @bind:set="value => ChangeAsync(AddOptionDraft with { Cons = value ?? string.Empty })"></textarea>
+            <input class="suggest-reason input" placeholder="@why" aria-label="@why"
+                   @bind:get="AddOptionDraft.Reason"
+                   @bind:set="value => ChangeAsync(AddOptionDraft with { Reason = value ?? string.Empty })" />
+            <div class="suggest-form-buttons">
+                <button class="send-suggestion btn btn-sm btn-primary"
+                        @onclick="() => OnSendOption.InvokeAsync(AddOptionDraft)"
+                        >@SafeText.Clean(Texts.SendOption)</button>
+                <button class="cancel-suggestion btn btn-sm btn-ghost"
+                        @onclick="() => AddOptionOpenChanged.InvokeAsync(false)"
+                        >@SafeText.Clean(Texts.CancelOption)</button>
+            </div>
+            @if (AddOptionMessage is not null)
+            {
+                <p class="error suggest-error" role="alert">@SafeText.Clean(AddOptionMessage)</p>
+            }
+        </div>
+    };
+
+    // The title field gets focus after the render that opened the form.
+    private bool formShown;
+    private bool focusTitle;
+    private ElementReference titleField;
+
+    [Parameter]
+    [EditorRequired]
+    public string Question { get; set; } = "";
+
+    [Parameter]
+    [EditorRequired]
+    public IReadOnlyList<ScreenOption> Options { get; set; } = [];
+
+    [Parameter]
+    [EditorRequired]
+    public DecisionTexts Texts { get; set; } = null!;
+
+    /// <summary>True when the cards carry radios.</summary>
+    [Parameter]
+    public bool Selectable { get; set; } = true;
+
+    /// <summary>False disables the radios; it does not block the decide box.</summary>
+    [Parameter]
+    public bool CanChoose { get; set; } = true;
+
+    [Parameter]
+    public string? ChosenId { get; set; }
+
+    [Parameter]
+    public EventCallback<string> ChosenIdChanged { get; set; }
+
+    [Parameter]
+    public bool ShowAddOption { get; set; } = true;
+
+    /// <summary>True while the Add option form is shown instead of its button.</summary>
+    [Parameter]
+    public bool AddOptionOpen { get; set; }
+
+    /// <summary>True from the Add option button, false from Cancel.</summary>
+    [Parameter]
+    public EventCallback<bool> AddOptionOpenChanged { get; set; }
+
+    [Parameter]
+    public NewOption AddOptionDraft { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<NewOption> AddOptionDraftChanged { get; set; }
+
+    /// <summary>The Send button of the form, with what was typed; the host closes the form.</summary>
+    [Parameter]
+    public EventCallback<NewOption> OnSendOption { get; set; }
+
+    /// <summary>Why the option was not sent; null for none.</summary>
+    [Parameter]
+    public string? AddOptionMessage { get; set; }
+
+    /// <summary>False leaves the whole decide box out.</summary>
+    [Parameter]
+    public bool ShowDecide { get; set; } = true;
+
+    [Parameter]
+    public bool ShowReason { get; set; } = true;
+
+    [Parameter]
+    public string Reason { get; set; } = "";
+
+    [Parameter]
+    public EventCallback<string> ReasonChanged { get; set; }
+
+    /// <summary>The decide button, also when no option is chosen: the host answers with
+    /// <see cref="DecideMessage"/>.</summary>
+    [Parameter]
+    public EventCallback<DecisionInput> OnDecide { get; set; }
+
+    /// <summary>A line above the reason, for example the choice already made; null for none.</summary>
+    [Parameter]
+    public string? DecideHint { get; set; }
+
+    /// <summary>True disables the reason and the decide button and shows <see cref="BlockedNote"/>; the cards stay
+    /// as <see cref="CanChoose"/> says.</summary>
+    [Parameter]
+    public bool DecideBlocked { get; set; }
+
+    [Parameter]
+    public string? BlockedNote { get; set; }
+
+    /// <summary>Why the decision was not taken; null for none.</summary>
+    [Parameter]
+    public string? DecideMessage { get; set; }
+
+    [Parameter]
+    public RenderFragment? AboveQuestion { get; set; }
+
+    /// <summary>In the title row, after the question.</summary>
+    [Parameter]
+    public RenderFragment? BesideQuestion { get; set; }
+
+    [Parameter]
+    public RenderFragment? BelowQuestion { get; set; }
+
+    [Parameter]
+    public RenderFragment? BeforeOptions { get; set; }
+
+    /// <summary>Under each card.</summary>
+    [Parameter]
+    public RenderFragment<ScreenOption>? UnderOption { get; set; }
+
+    /// <summary>Between Add option and the decide box.</summary>
+    [Parameter]
+    public RenderFragment? BeforeDecide { get; set; }
+
+    /// <summary>The host's own buttons, beside the decide button.</summary>
+    [Parameter]
+    public RenderFragment? DecideActions { get; set; }
+
+    private string? ChosenTitle => Options.FirstOrDefault(option => option.Id == ChosenId)?.Title;
+
+    protected override void OnParametersSet()
+    {
+        bool shown = ShowAddOption && AddOptionOpen;
+        focusTitle |= shown && !formShown;
+        formShown = shown;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusTitle)
+        {
+            return;
+        }
+
+        focusTitle = false;
+        if (!formShown)
+        {
+            return;
+        }
+
+        try
+        {
+            await titleField.FocusAsync();
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException
+            or TaskCanceledException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Focus is a help only; the window may be closing.
+        }
+    }
+
+    // The classes of a card that can be chosen: selected, recommended and, while choosing is not allowed, disabled.
+    private string CardClass(ScreenOption option, bool selected)
+    {
+        return "option option-card option-card-selectable" + (selected ? " selected" : "")
+            + (option.Recommended ? " option-card-recommended" : "") + (CanChoose ? "" : " is-disabled");
+    }
+
+    private Task ChangeAsync(NewOption draft)
+    {
+        return AddOptionDraftChanged.InvokeAsync(draft);
+    }
+
+    private Task DecideAsync()
+    {
+        return OnDecide.InvokeAsync(
+            new DecisionInput { OptionId = ChosenTitle is null ? null : ChosenId, Reason = Reason });
+    }
+}

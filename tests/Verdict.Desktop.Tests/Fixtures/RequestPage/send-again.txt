@@ -1,0 +1,336 @@
+<article class="request-detail">
+  <div class="back-bar">
+    <button blazor:onclick="" class="back btn btn-ghost">
+      <svg aria-hidden="true" class="icon icon-back" fill="none" focusable="false" height="14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 16 16" width="14">
+        <polyline points="10 3.5 5.5 8 10 12.5">
+        </polyline>
+      </svg>
+      <span>
+        "Back"
+      </span>
+    </button>
+  </div>
+  <header class="request-header decision-header">
+    <div class="decision-title-row">
+      <h1 class="question decision-title truncate" title="Which database?">
+        "Which database?"
+      </h1>
+      <span class="status">
+        <span class="status-pill status-open">
+          "Open"
+        </span>
+      </span>
+    </div>
+    <div class="decision-meta-strip">
+      <span class="asker">
+        "Proposed by "
+        <span class="inline-identity">
+          <strong class="line asker-name" title="Alice">
+            "Alice"
+          </strong>
+        </span>
+      </span>
+      " "
+      <span aria-hidden="true" class="meta-dot">
+        "·"
+      </span>
+      " "
+      <span class="rule rule-chip">
+        "Single owner"
+      </span>
+    </div>
+    <div class="context context-box wrap-text">
+      "We outgrow files. Pick one."
+    </div>
+  </header>
+  <div aria-label="Options" class="options options-grid" role="radiogroup">
+    <div class="option-slot" data-slot="o1">
+      <label class="option option-card option-card-selectable is-disabled" data-id="o1">
+        <input aria-label="Choose SQLite" blazor:onchange="" class="option-radio" disabled="" name="verdict-choice" type="radio" value="o1">
+        </input>
+        <div class="option-card-header">
+          <div class="option-title-group">
+            <span aria-hidden="true" class="option-check option-select-check">
+              <svg aria-hidden="true" class="icon icon-check" fill="none" focusable="false" height="11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 16 16" width="11">
+                <polyline points="3.5 8.5 6.5 11.5 12.5 4.5">
+                </polyline>
+              </svg>
+            </span>
+            <h2 class="title option-name truncate" title="SQLite">
+              "SQLite"
+            </h2>
+          </div>
+        </div>
+        <ul class="pro-con-list">
+          <li class="pro-con-item pro">
+            <span aria-label="Pro" class="marker pro-con-marker marker-pro" role="img">
+              "+"
+            </span>
+            <span class="text wrap-text">
+              "small"
+            </span>
+          </li>
+          <li class="pro-con-item pro">
+            <span aria-label="Pro" class="marker pro-con-marker marker-pro" role="img">
+              "+"
+            </span>
+            <span class="text wrap-text">
+              "no server"
+            </span>
+          </li>
+          <li class="pro-con-item con">
+            <span aria-label="Con" class="marker pro-con-marker marker-con" role="img">
+              "−"
+            </span>
+            <span class="text wrap-text">
+              "one writer"
+            </span>
+          </li>
+        </ul>
+      </label>
+      <div aria-label="Suggest a change" class="suggest-tools" role="group">
+        <div class="suggest-actions">
+          <button aria-label="Suggest renaming SQLite" blazor:onclick="" class="suggest-rename btn btn-sm btn-ghost">
+            "Rename"
+          </button>
+          " "
+          <button aria-label="Suggest dropping SQLite" blazor:onclick="" class="suggest-drop btn btn-sm btn-ghost">
+            "Drop"
+          </button>
+          " "
+          <button aria-label="Suggest a pro for SQLite" blazor:onclick="" class="suggest-add-pro btn btn-sm btn-ghost">
+            "Add pro"
+          </button>
+          " "
+          <button aria-label="Suggest a con for SQLite" blazor:onclick="" class="suggest-add-con btn btn-sm btn-ghost">
+            "Add con"
+          </button>
+        </div>
+        <ul class="suggest-arguments plain-list">
+          <li class="suggest-argument pro">
+            <span class="text truncate" title="small">
+              "small"
+            </span>
+            " "
+            <button aria-label="Suggest changing the pro small" blazor:onclick="" class="suggest-change-pro btn btn-sm btn-ghost">
+              "Change"
+            </button>
+            " "
+            <button aria-label="Suggest dropping the pro small" blazor:onclick="" class="suggest-drop-pro btn btn-sm btn-ghost">
+              "Drop"
+            </button>
+          </li>
+          <li class="suggest-argument pro">
+            <span class="text truncate" title="no server">
+              "no server"
+            </span>
+            " "
+            <button aria-label="Suggest changing the pro no server" blazor:onclick="" class="suggest-change-pro btn btn-sm btn-ghost">
+              "Change"
+            </button>
+            " "
+            <button aria-label="Suggest dropping the pro no server" blazor:onclick="" class="suggest-drop-pro btn btn-sm btn-ghost">
+              "Drop"
+            </button>
+          </li>
+          <li class="suggest-argument con">
+            <span class="text truncate" title="one writer">
+              "one writer"
+            </span>
+            " "
+            <button aria-label="Suggest changing the con one writer" blazor:onclick="" class="suggest-change-con btn btn-sm btn-ghost">
+              "Change"
+            </button>
+            " "
+            <button aria-label="Suggest dropping the con one writer" blazor:onclick="" class="suggest-drop-con btn btn-sm btn-ghost">
+              "Drop"
+            </button>
+          </li>
+        </ul>
+      </div>
+    </div>
+    <div class="option-slot" data-slot="o2">
+      <label class="option option-card option-card-selectable selected option-card-recommended is-disabled" data-id="o2">
+        <input aria-label="Choose Postgres" blazor:onchange="" checked="" class="option-radio" disabled="" name="verdict-choice" type="radio" value="o2">
+        </input>
+        <div class="option-card-header">
+          <div class="option-title-group">
+            <span aria-hidden="true" class="option-check option-select-check">
+              <svg aria-hidden="true" class="icon icon-check" fill="none" focusable="false" height="11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 16 16" width="11">
+                <polyline points="3.5 8.5 6.5 11.5 12.5 4.5">
+                </polyline>
+              </svg>
+            </span>
+            <h2 class="title option-name truncate" title="Postgres">
+              "Postgres"
+            </h2>
+          </div>
+          <span class="recommended badge-recommended">
+            "Recommended"
+          </span>
+        </div>
+        <ul class="pro-con-list">
+          <li class="pro-con-item pro">
+            <span aria-label="Pro" class="marker pro-con-marker marker-pro" role="img">
+              "+"
+            </span>
+            <span class="text wrap-text">
+              "many writers"
+            </span>
+          </li>
+          <li class="pro-con-item con">
+            <span aria-label="Con" class="marker pro-con-marker marker-con" role="img">
+              "−"
+            </span>
+            <span class="text wrap-text">
+              "a server to run"
+            </span>
+          </li>
+        </ul>
+      </label>
+      <div aria-label="Suggest a change" class="suggest-tools" role="group">
+        <div class="suggest-actions">
+          <button aria-label="Suggest renaming Postgres" blazor:onclick="" class="suggest-rename btn btn-sm btn-ghost">
+            "Rename"
+          </button>
+          " "
+          <button aria-label="Suggest dropping Postgres" blazor:onclick="" class="suggest-drop btn btn-sm btn-ghost">
+            "Drop"
+          </button>
+          " "
+          <button aria-label="Suggest a pro for Postgres" blazor:onclick="" class="suggest-add-pro btn btn-sm btn-ghost">
+            "Add pro"
+          </button>
+          " "
+          <button aria-label="Suggest a con for Postgres" blazor:onclick="" class="suggest-add-con btn btn-sm btn-ghost">
+            "Add con"
+          </button>
+        </div>
+        <ul class="suggest-arguments plain-list">
+          <li class="suggest-argument pro">
+            <span class="text truncate" title="many writers">
+              "many writers"
+            </span>
+            " "
+            <button aria-label="Suggest changing the pro many writers" blazor:onclick="" class="suggest-change-pro btn btn-sm btn-ghost">
+              "Change"
+            </button>
+            " "
+            <button aria-label="Suggest dropping the pro many writers" blazor:onclick="" class="suggest-drop-pro btn btn-sm btn-ghost">
+              "Drop"
+            </button>
+          </li>
+          <li class="suggest-argument con">
+            <span class="text truncate" title="a server to run">
+              "a server to run"
+            </span>
+            " "
+            <button aria-label="Suggest changing the con a server to run" blazor:onclick="" class="suggest-change-con btn btn-sm btn-ghost">
+              "Change"
+            </button>
+            " "
+            <button aria-label="Suggest dropping the con a server to run" blazor:onclick="" class="suggest-drop-con btn btn-sm btn-ghost">
+              "Drop"
+            </button>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="suggest-new-option">
+    <button blazor:onclick="" class="suggest-add-option btn btn-sm">
+      "Suggest an option"
+    </button>
+  </div>
+  <div aria-live="polite" class="suggestion-live visually-hidden">
+  </div>
+  <div aria-live="polite" class="chosen-live visually-hidden">
+    <p class="chosen">
+      "Your verdict: Postgres"
+    </p>
+  </div>
+  <section aria-label="Participants" class="participants-section">
+    <div class="progress-header">
+      <span class="progress-label">
+        "0 of 1 deciders answered"
+      </span>
+    </div>
+    <progress aria-label="0 of 1 deciders answered" class="answered-progress progress-track" max="1" value="0">
+    </progress>
+    <ul class="participant-chips plain-list">
+      <li class="participant-chip" data-id="bgcQVtW9ZM_R7GgdIEPo0gSNeBce_GU4sC-pzLOxyHE">
+        <span aria-hidden="true" class="avatar chip-avatar">
+          "B"
+        </span>
+        " "
+        <span class="inline-identity">
+          <span class="chip-name truncate" title="Bob (me)">
+            "Bob (me)"
+          </span>
+          " "
+        </span>
+        " "
+        <span class="chip-role">
+          "Decider"
+        </span>
+        <span aria-hidden="true" class="chip-divider">
+        </span>
+        " "
+        <span class="chip-state waiting status-pill status-waiting">
+          "Waiting"
+        </span>
+      </li>
+    </ul>
+  </section>
+  <section aria-labelledby="comments-heading" class="comments section-block">
+    <h2 class="section-title" id="comments-heading">
+      "Comments"
+    </h2>
+    <div class="comment-composer">
+      <textarea aria-label="Comment" blazor:onchange="" class="comment-text textarea" placeholder="Add a comment" rows="3" value="">
+      </textarea>
+      " "
+      <button blazor:onclick="" class="send-comment btn">
+        "Comment"
+      </button>
+    </div>
+  </section>
+  <section aria-labelledby="verdict-heading" class="verdict verdict-box">
+    <div class="verdict-header-row">
+      <h2 class="verdict-selected-label" id="verdict-heading">
+        "Your verdict: "
+        <span class="verdict-choice">
+          "Postgres"
+        </span>
+      </h2>
+    </div>
+    <p class="own-verdict helper-note truncate" title="You chose Postgres">
+      "You chose Postgres"
+    </p>
+    <div class="verdict-controls">
+      <input aria-label="Reason (optional)" blazor:onchange="" class="verdict-reason input" disabled="" placeholder="Reason (optional)" value="">
+      </input>
+      <button blazor:onclick="" class="give-verdict btn btn-primary" disabled="">
+        "Give verdict"
+      </button>
+      <button aria-label="Send again: Postgres" blazor:onclick="" class="resend-verdict btn">
+        "Send again"
+      </button>
+    </div>
+    <p class="blocked verdict-blocker-note" role="status">
+      <svg aria-hidden="true" class="icon icon-info" fill="none" focusable="false" height="13" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 16 16" width="13">
+        <circle cx="8" cy="8" r="6">
+        </circle>
+        " "
+        <line x1="8" x2="8" y1="5" y2="8.5">
+        </line>
+        " "
+        <line x1="8" x2="8" y1="11" y2="11.01">
+        </line>
+      </svg>
+      <span>
+        "Your verdict is sent; the proposer has not taken it yet."
+      </span>
+    </p>
+  </section>
+</article>

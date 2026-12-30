@@ -57,6 +57,9 @@
   <data name="Only the proposer can reopen a request." xml:space="preserve">
     <value>Nur die vorschlagende Person kann eine Anfrage wieder öffnen.</value>
   </data>
+  <data name="Only the proposer can withdraw a request." xml:space="preserve">
+    <value>Nur die vorschlagende Person kann eine Anfrage zurückziehen.</value>
+  </data>
   <data name="Option ids must be unique." xml:space="preserve">
     <value>Options-IDs müssen eindeutig sein.</value>
   </data>
@@ -353,6 +356,9 @@
   </data>
   <data name="The pushed question is not valid." xml:space="preserve">
     <value>Die gesendete Frage ist ungültig.</value>
+  </data>
+  <data name="The question status is not valid." xml:space="preserve">
+    <value>Der Status der Frage ist ungültig.</value>
   </data>
   <data name="The data folder is in use by another program." xml:space="preserve">
     <value>Der Datenordner wird von einem anderen Programm verwendet.</value>

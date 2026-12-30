@@ -10,20 +10,27 @@
 #   exists on any other commit, the run fails: a release never moves an existing tag.
 # - tests-macos, tests-windows and tests-linux run restore, build and every test on their OS. Each build job needs
 #   only its own OS's tests: build-macos makes the desktop app and the relay for osx-arm64, build-windows both for
-#   win-x64, build-linux the relay for linux-x64 and linux-arm64. Each reports the SHA-256 of every file it uploads
-#   as a job output and uploads its files as one artifact.
+#   win-x64, build-linux the relay for linux-x64 and linux-arm64 and the relay hosting kit for Docker hosts
+#   (.github/scripts/relay-kit.sh). Each reports the SHA-256 of every file it uploads as a job output and uploads its
+#   files as one artifact.
 # - build-macos and build-windows also pack the desktop app's self-update files with vpk (Velopack, docs/update.md):
 #   vpk at the exact version of the Velopack package in Verdict.Desktop.csproj, no delta, no token, channel <os> for
 #   a release and develop-<os> for a prerelease (os: osx, win), so the feeds of the two OSes and of develop never
 #   mix. .github/scripts/vpk-files.sh moves the files into the upload and reports "<sha256>  <name>" for each as the
 #   vpk_sha256 output; every name matches ^[A-Za-z0-9._-]+$.
-# - release builds nothing. It downloads the artifacts, fails unless they hold exactly the six expected files and
+# - release builds nothing. It downloads the artifacts, fails unless they hold exactly the seven expected files and
 #   the reported vpk files (no name twice), each matching the hash its build job reported, then writes SHA256SUMS,
 #   attests every file in it (build provenance) and creates the GitHub release with all of them. After a proper
 #   vX.Y.Z it prunes the -develop prereleases at or below it (.github/scripts/old-prereleases.sh); a failed prune
 #   is only a warning.
-# - Only release has write permissions; every other job reads contents at most. Checkout never keeps the token in
-#   .git/config, and only the release and prune steps get the token in their env.
+# - build-linux also packs the decision screen (src/Verdict.DecisionUi, docs/decision-ui.md) as a NuGet package, an
+#   artifact of its own that release does not see. publish-package builds nothing: after the release it checks the
+#   package's hash, attests it and pushes it to GitHub Packages. check-package then restores tests/PackageHost with
+#   that version from the feed and runs it.
+# - Only release (contents) and publish-package (packages) have write permissions, both also for the attestations;
+#   every other job reads contents at most, check-package also packages. Checkout never keeps the token in
+#   .git/config. Only the release, prune, push and feed restore steps get the token in their env; NuGet reads it
+#   through a job-local config in $RUNNER_TEMP that holds only the variable's name.
 # - Refs, PR fields, job outputs and the run number reach the shell only through environment variables, never
 #   through an expression inside a run: script.
 # - Actions are pinned to full commit SHAs (the tag each one had is in the trailing comment), so a moved tag cannot
@@ -472,6 +479,8 @@ jobs:
     outputs:
       relay_x64_sha256: ${{ steps.hash.outputs.relay_x64_sha256 }}
       relay_arm64_sha256: ${{ steps.hash.outputs.relay_arm64_sha256 }}
+      relay_docker_sha256: ${{ steps.hash.outputs.relay_docker_sha256 }}
+      package_sha256: ${{ steps.package.outputs.package_sha256 }}
     env:
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
@@ -507,6 +516,17 @@ jobs:
             tar -czf "dist/$NAME.tar.gz" -C "$RUNNER_TEMP/relay" "$NAME"
           done
 
+      # The kit for Docker hosts (docs/relay.md, "Hosting kit"): the same script the tests pack it with. The packed
+      # Compose file is read by the real Docker Compose with dummy settings.
+      - name: Pack the relay hosting kit
+        run: |
+          set -eu
+          sh .github/scripts/relay-kit.sh "$RELEASE_VERSION" dist
+          mkdir -p "$RUNNER_TEMP/kit"
+          tar -xzf "dist/verdict-relay-docker-$RELEASE_VERSION.tar.gz" -C "$RUNNER_TEMP/kit"
+          cd "$RUNNER_TEMP/kit/verdict-relay-docker-$RELEASE_VERSION"
+          TS_HOSTNAME=relay RELAY_HOST=relay.example.ts.net VERDICT_TAG=v0.0.0 docker compose config -q
+
       - name: Hash the files
         id: hash
         run: |
@@ -515,12 +535,35 @@ jobs:
           ARM64=$(sha256sum "dist/verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz")
           echo "relay_x64_sha256=${X64%% *}" >> "$GITHUB_OUTPUT"
           echo "relay_arm64_sha256=${ARM64%% *}" >> "$GITHUB_OUTPUT"
+          DOCKER=$(sha256sum "dist/verdict-relay-docker-$RELEASE_VERSION.tar.gz")
+          echo "relay_docker_sha256=${DOCKER%% *}" >> "$GITHUB_OUTPUT"
 
       - name: Upload the files
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: build-linux
           path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+      # The decision screen as a NuGet package, for publish-package. Its artifact's name does not start with build-,
+      # so the release job does not download it.
+      - name: Restore the decision screen (locked)
+        run: dotnet restore src/Verdict.DecisionUi --locked-mode --force
+
+      - name: Pack the decision screen
+        id: package
+        run: |
+          set -eu
+          dotnet pack src/Verdict.DecisionUi --no-restore -c Release -p:Version="$RELEASE_VERSION" -o package
+          SUM=$(sha256sum "package/Verdict.DecisionUi.$RELEASE_VERSION.nupkg")
+          echo "package_sha256=${SUM%% *}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the decision screen
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: decision-ui-package
+          path: package/
           if-no-files-found: error
           compression-level: 0
 
@@ -551,7 +594,7 @@ jobs:
           merge-multiple: true
           path: dist
 
-      # Exactly the six built files and the vpk files the macOS and Windows builds reported, no name twice, each
+      # Exactly the seven built files and the vpk files the macOS and Windows builds reported, no name twice, each
       # byte-identical to what its build job hashed before the upload. The hashes come from the build jobs'
       # outputs, a separate channel from the artifact store, and reach the shell only through env:; each must be 64
       # lowercase hex characters before it is compared, and each vpk line must be "<sha256>  <name>" with a name of
@@ -565,6 +608,7 @@ jobs:
           WINDOWS_RELAY_SHA256: ${{ needs.build-windows.outputs.relay_sha256 }}
           LINUX_X64_SHA256: ${{ needs.build-linux.outputs.relay_x64_sha256 }}
           LINUX_ARM64_SHA256: ${{ needs.build-linux.outputs.relay_arm64_sha256 }}
+          LINUX_DOCKER_SHA256: ${{ needs.build-linux.outputs.relay_docker_sha256 }}
           MACOS_VPK_SHA256: ${{ needs.build-macos.outputs.vpk_sha256 }}
           WINDOWS_VPK_SHA256: ${{ needs.build-windows.outputs.vpk_sha256 }}
         run: |
@@ -586,14 +630,15 @@ jobs:
           TWICE=$( {
             printf '%s\n' "verdict-$V-osx-arm64.tar.gz" "verdict-relay-$V-osx-arm64.tar.gz" \
               "verdict-$V-win-x64.zip" "verdict-relay-$V-win-x64.zip" \
-              "verdict-relay-$V-linux-x64.tar.gz" "verdict-relay-$V-linux-arm64.tar.gz" SHA256SUMS
+              "verdict-relay-$V-linux-x64.tar.gz" "verdict-relay-$V-linux-arm64.tar.gz" \
+              "verdict-relay-docker-$V.tar.gz" SHA256SUMS
             cut -c67- "$VPK"
           } | LC_ALL=C sort | uniq -d)
           if [ -n "$TWICE" ]; then
             echo "Two release files share a name" >&2
             exit 1
           fi
-          EXPECTED=$((6 + $(wc -l < "$VPK")))
+          EXPECTED=$((7 + $(wc -l < "$VPK")))
           COUNT=$(find dist -mindepth 1 | wc -l)
           if [ "$COUNT" -ne "$EXPECTED" ]; then
             echo "The downloaded artifacts hold $COUNT entries, not the $EXPECTED expected files" >&2
@@ -629,12 +674,13 @@ jobs:
           check "verdict-relay-$V-win-x64.zip" "$WINDOWS_RELAY_SHA256"
           check "verdict-relay-$V-linux-x64.tar.gz" "$LINUX_X64_SHA256"
           check "verdict-relay-$V-linux-arm64.tar.gz" "$LINUX_ARM64_SHA256"
+          check "verdict-relay-docker-$V.tar.gz" "$LINUX_DOCKER_SHA256"
           # No pipe, so check's exit ends the step.
           while read -r HASH NAME; do
             check "$NAME" "$HASH"
           done < "$VPK"
 
-      # The six files and every checked vpk file, one line each.
+      # The seven files and every checked vpk file, one line each.
       - name: Checksums
         run: |
           set -eu
@@ -645,7 +691,8 @@ jobs:
             "verdict-$RELEASE_VERSION-win-x64.zip" \
             "verdict-relay-$RELEASE_VERSION-win-x64.zip" \
             "verdict-relay-$RELEASE_VERSION-linux-x64.tar.gz" \
-            "verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz"
+            "verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz" \
+            "verdict-relay-docker-$RELEASE_VERSION.tar.gz"
           while read -r HASH NAME; do
             set -- "$@" "$NAME"
           done < "$RUNNER_TEMP/vpk-files"
@@ -656,7 +703,7 @@ jobs:
           fi
           cat SHA256SUMS
 
-      # Every file SHA256SUMS lists: the six and the vpk files.
+      # Every file SHA256SUMS lists: the seven and the vpk files.
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -695,6 +742,7 @@ jobs:
             "dist/verdict-relay-$RELEASE_VERSION-win-x64.zip" \
             "dist/verdict-relay-$RELEASE_VERSION-linux-x64.tar.gz" \
             "dist/verdict-relay-$RELEASE_VERSION-linux-arm64.tar.gz" \
+            "dist/verdict-relay-docker-$RELEASE_VERSION.tar.gz" \
             dist/SHA256SUMS \
             "$@"
 
@@ -731,3 +779,162 @@ jobs:
             echo "Deleting prerelease $TAG"
             gh release delete "$TAG" --cleanup-tag --yes || echo "::warning::Could not delete prerelease $TAG"
           done
+
+  publish-package:
+    needs: [version, build-linux, release]
+    if: needs.version.outputs.skip == 'false'
+    # Builds nothing and runs no repository code: it checks, attests and pushes the package build-linux packed.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Download the package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: decision-ui-package
+          path: package
+
+      # Exactly the one package, byte-identical to what build-linux hashed before the upload.
+      - name: Check the package
+        env:
+          PACKAGE_SHA256: ${{ needs.build-linux.outputs.package_sha256 }}
+        run: |
+          set -eu
+          FILE="package/Verdict.DecisionUi.$RELEASE_VERSION.nupkg"
+          COUNT=$(find package -mindepth 1 | wc -l)
+          if [ "$COUNT" -ne 1 ] || [ ! -f "$FILE" ] || [ -L "$FILE" ]; then
+            echo "The artifact does not hold exactly the one package" >&2
+            exit 1
+          fi
+          case "$PACKAGE_SHA256" in
+            '' | *[!0-9a-f]*)
+              echo "The reported hash is not 64 lowercase hex characters" >&2
+              exit 1
+              ;;
+          esac
+          if [ "${#PACKAGE_SHA256}" -ne 64 ]; then
+            echo "The reported hash is not 64 lowercase hex characters" >&2
+            exit 1
+          fi
+          ACTUAL=$(sha256sum "$FILE")
+          if [ "${ACTUAL%% *}" != "$PACKAGE_SHA256" ]; then
+            echo "The package does not match the hash build-linux reported" >&2
+            exit 1
+          fi
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: package/*.nupkg
+
+      # The config holds only the name of the variable; NuGet expands it in memory, so the token is in no argument
+      # and no file. A version that is already there (a re-run) is skipped.
+      - name: Push to GitHub Packages
+        env:
+          PACKAGES_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          CONFIG_DIR="$RUNNER_TEMP/nuget-push"
+          mkdir "$CONFIG_DIR"
+          cat > "$CONFIG_DIR/nuget.config" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="github" value="https://nuget.pkg.github.com/nothisisnotdaniel/index.json" />
+            </packageSources>
+            <packageSourceCredentials>
+              <github>
+                <add key="Username" value="x-access-token" />
+                <add key="ClearTextPassword" value="%PACKAGES_TOKEN%" />
+              </github>
+            </packageSourceCredentials>
+          </configuration>
+          EOF
+          dotnet nuget push "package/Verdict.DecisionUi.$RELEASE_VERSION.nupkg" --source github --configfile "$CONFIG_DIR/nuget.config" --skip-duplicate
+
+  check-package:
+    needs: [version, publish-package]
+    if: needs.version.outputs.skip == 'false'
+    # The proof that a consumer can restore the published package and show the screen.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.target }}
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      # The one restore without --locked-mode: PackageHost has no lock file, because the version is new on every run.
+      # The feed may list a new version only after a moment, so the restore is tried at most ten times.
+      - name: Restore the package from the feed
+        env:
+          PACKAGES_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          CONFIG_DIR="$RUNNER_TEMP/nuget-check"
+          mkdir "$CONFIG_DIR"
+          cat > "$CONFIG_DIR/nuget.config" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+              <add key="github" value="https://nuget.pkg.github.com/nothisisnotdaniel/index.json" />
+            </packageSources>
+            <packageSourceMapping>
+              <packageSource key="nuget.org">
+                <package pattern="*" />
+              </packageSource>
+              <packageSource key="github">
+                <package pattern="Verdict.DecisionUi" />
+              </packageSource>
+            </packageSourceMapping>
+            <packageSourceCredentials>
+              <github>
+                <add key="Username" value="x-access-token" />
+                <add key="ClearTextPassword" value="%PACKAGES_TOKEN%" />
+              </github>
+            </packageSourceCredentials>
+          </configuration>
+          EOF
+          TRY=1
+          until dotnet restore tests/PackageHost --no-cache --configfile "$CONFIG_DIR/nuget.config" -p:DecisionUiVersion="$RELEASE_VERSION"; do
+            if [ "$TRY" -ge 10 ]; then
+              echo "The feed did not give version $RELEASE_VERSION in $TRY tries" >&2
+              exit 1
+            fi
+            TRY=$((TRY + 1))
+            sleep 15
+          done
+
+      - name: Show the screen
+        run: |
+          set -eu
+          dotnet build tests/PackageHost --no-restore -p:DecisionUiVersion="$RELEASE_VERSION"
+          dotnet run --project tests/PackageHost --no-build -p:DecisionUiVersion="$RELEASE_VERSION"

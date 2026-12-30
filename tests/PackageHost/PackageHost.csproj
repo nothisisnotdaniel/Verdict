@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A host app that knows Verdict.DecisionUi only as a package (docs/decision-ui.md): it renders the screen and exits
+       non-zero when a part is missing. Not in Verdict.slnx: PackageTests and the release workflow restore it with
+       -p:DecisionUiVersion=<version> and a config that names the feed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- The one project without a lock file: it restores a new package version on every run. -->
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <RestoreLockedMode>false</RestoreLockedMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Verdict.DecisionUi" Version="[$(DecisionUiVersion)]" />
+  </ItemGroup>
+
+</Project>

@@ -411,6 +411,15 @@
   <data name="Reopen" xml:space="preserve">
     <value>Wieder öffnen</value>
   </data>
+  <data name="Withdraw" xml:space="preserve">
+    <value>Zurückziehen</value>
+  </data>
+  <data name="WithdrawQuestion" xml:space="preserve">
+    <value>Diese Anfrage zurückziehen? Sie kann nicht wieder geöffnet werden.</value>
+  </data>
+  <data name="WithdrawnBanner" xml:space="preserve">
+    <value>Die vorschlagende Person hat diese Anfrage zurückgezogen.</value>
+  </data>
   <data name="Options" xml:space="preserve">
     <value>Optionen</value>
   </data>
@@ -998,6 +1007,9 @@
   </data>
   <data name="IdentityFilePushed" xml:space="preserve">
     <value>Die gesendete Datei</value>
+  </data>
+  <data name="IdentityFileStatus" xml:space="preserve">
+    <value>Die Statusdatei</value>
   </data>
   <data name="IdentityFileKey" xml:space="preserve">
     <value>Eine Schlüsseldatei</value>

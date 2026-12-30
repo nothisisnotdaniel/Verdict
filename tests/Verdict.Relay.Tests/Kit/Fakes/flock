@@ -1,0 +1,4 @@
+#!/bin/bash
+# A fake flock for the updater tests (KitRig; macOS has none): the lock is taken while $FAKE/busy exists.
+[ "$*" = '-n 9' ] || exit 64
+[ ! -e "$FAKE/busy" ]

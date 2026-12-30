@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Verdict.Desktop;
+namespace Verdict.DecisionUi;
 
 /// <summary>
 /// Makes peer text safe to render (a copy of Context's <c>SafeText</c> and <c>DesktopText.OneLine</c>): control

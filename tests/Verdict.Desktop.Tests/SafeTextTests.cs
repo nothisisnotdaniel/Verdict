@@ -94,14 +94,16 @@ public sealed class SafeTextTests : IDisposable
     [Fact]
     public void Sources_UseNoMarkupString()
     {
-        string folder = Path.Combine(RepoRoot(), "src", "Verdict.Desktop");
-        string[] files = Directory.GetFiles(folder, "*.*", SearchOption.AllDirectories)
+        string[] files = new[] { "Verdict.Desktop", "Verdict.DecisionUi" }
+            .SelectMany(project => Directory.GetFiles(
+                Path.Combine(RepoRoot(), "src", project), "*.*", SearchOption.AllDirectories))
             .Where(file => file.EndsWith(".razor", StringComparison.Ordinal) || file.EndsWith(".cs", StringComparison.Ordinal))
             .Where(file => !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
                 && !file.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             .ToArray();
 
         Assert.NotEmpty(files);
+        Assert.Contains(files, file => Path.GetFileName(file) == "SafeText.cs");
         Assert.All(files, file => Assert.DoesNotContain("MarkupString", File.ReadAllText(file), StringComparison.Ordinal));
     }
 

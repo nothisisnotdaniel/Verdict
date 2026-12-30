@@ -27,6 +27,7 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `update.log` | `UpdateLog` | one line per update check, the newest 100 ([update.md](update.md)) |
 | `requests.json` | `RequestStore` | every request this instance asked or received, as a `RequestRecord` plus the revision, comment ids taken, deciders who answered, its own verdict, the outbox item per participant `reminded` (when the reminder was sent or taken, else null) and `reopened` (asker only: when the asker reopened the request into its current round, else null; job 724; also set when an accepted suggestion starts a new round, job 826) and `droppedComments` (job 996: `[{"commentId","at"}]`, a participant's own comments the asker dropped over the cap, with the time the notice came; empty on the asker); version 7 (version 6, without `droppedComments`, loads with none; version 5, without the record's `suggestions` and `argumentsChangedAt`, loads with no suggestions; version 4, also without `reopened`, loads with no reopen time as well; version 3, without the record's `round`, `pastRounds` and `supersedes`, loads as round 1; version 2, also without `contextSource`, loads with no source as well; version 1, also without `reminded`, `escalatedAt` and `decidedByAsker`, loads with no reminder as well; the next save writes version 7, after it first keeps the older file as it is in `requests.v6.json`, `requests.v5.json`, `requests.v4.json`, `requests.v3.json`, `requests.v2.json` or `requests.v1.json`, owner-only, never overwriting an existing copy; when that copy cannot be written the save stops with `RequestCopyException` before `requests.json` is touched, and the copy is tried again on the next save; a `requests.json` that cannot be read for the copy keeps its own error); at most 64 MiB, and a received change is saved only while the file stays within the inbound byte budget (`Save(requests, maxBytes)` refuses a larger file with `RequestFileFullException` before writing anything) |
 | `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
+| `context-status/` | `ContextStatusFolder` | how each question from Context stands, one `<request id>.json` each, for Context to read ([context-status.md](context-status.md)) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
 
 Every store writes a `.new` file (created owner-only) and renames it over the old one; the key files and
@@ -168,6 +169,10 @@ Actions return null or a fixed text (never peer text):
   deadline and past rounds) to every participant, and stores the reopen time as `reopened` (job 724; a refused
   reopen leaves it as it was). A participant taking an update of a later round clears its own verdict choice and its
   reminder; its copy never holds a reopen time.
+- `Withdraw(key, reason)` (job 1112): only the asker ("Only the proposer can withdraw a request."; an unknown key: "The
+  request is not known."), and only an open request, escalated ones included; a draft or a closed request gets "The
+  request is not open.". A reason that is not blank is added as the asker's comment first; comment and status
+  `Withdrawn` are one change: one revision and one ordinary `update` per participant. There is no reopening.
 - `Send(draft)` with `draft.Supersedes` (a request key) and `SupersedesRound`: the request must be one this instance
   asked, `Decided`, still in that round, else "The superseded decision has changed; choose it again." and nothing is
   sent. The ref stays on this instance (for the outputs); participants do not get it.
@@ -213,9 +218,9 @@ asked that has a deadline:
   `reminded`. Later checks send nothing; consulted people never get one.
 
 A due deadline the loop has not applied yet is applied first whenever the asker takes a comment, verdict or
-suggestion (received or its own), answers a suggestion or decides: so after a `CloseUndecided` deadline they are
-refused ("The request is not open.") and the update still goes out; after an `Escalate` deadline they are taken on the
-escalated request.
+suggestion (received or its own), answers a suggestion, decides or withdraws: so after a `CloseUndecided` deadline
+they are refused ("The request is not open.") and the update still goes out; after an `Escalate` deadline they are
+taken on the escalated request.
 `DecideAsAsker(key, option)` decides an escalated request the asker holds and sends the update.
 
 ## Inbound rules
@@ -377,10 +382,12 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   Undecided → "Undecided", open and escalated → "Escalated", open with the reminder note → "Reminder", open and this
   instance a decider without a sent verdict → "Open", any other open request → "Waiting". Sent pill: Decided,
   Undecided and Escalated as above, else "Open". Inbox details: asker (with the verified mark) · rule · "due
-  <deadline>" when one is set; Sent details: rule · "N of M deciders answered" (always this plural wording). Sent
+  <deadline>" when one is set and the request is not withdrawn;
+  Sent details: rule · "N of M deciders answered" (always this plural wording). Sent
   adds per participant a row: role (Decider or Consulted), delivery state of the request message (not yet
-  delivered, delivered with a tick, failed), comment count, and for a decider "Waiting" (as a pill) or the option
-  title. Empty lists show an
+  delivered, delivered with a tick, failed), comment count, and for a decider "Waiting" (as a pill; "—" once the
+  request is withdrawn) or the option title. A withdrawn request has the pill "Withdrawn" in both lists.
+  Empty lists show an
   empty state: Inbox "No requests yet. You are all caught up." (without a relay URL it adds the hint pointing to
   Settings), Sent "You have not proposed anything yet.".
 - **Request**: a header with the question and the status pill (the Sent pill), then a meta line: asker, rule chip,
@@ -417,6 +424,12 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   less 306 px below the 1100 px default); there is no minimum window size.
   Windows (WebView2) and Linux (WebKitGTK) are not measured.
   A refusal shows under that row (`role="alert"`). Earlier rounds show as "Round N: <option title>, <date>".
+  The question, the cards, Add option and the verdict controls are the shared `DecisionScreen`
+  ([decision-ui.md](decision-ui.md)); `RequestPage.razor` gives it the texts and the state, answers its callbacks and
+  fills its slots (Back and the banner, the status pill, the facts and context, the suggestions, the chips and
+  comments, "Send again"). "Decide as proposer" is a `DecideBox` of its own. `DecisionScreenHtmlTests` compares the
+  page's HTML in six scenes with `tests/Verdict.Desktop.Tests/Fixtures/RequestPage/`; after a wanted change of the
+  markup, run that class with `VERDICT_RECORD_HTML=1` to write the files again, and read their diff.
   Options are cards:
   title, then one list (`ProConList`) with each pro as "+" and each con as "−" (the marker has `aria-label`
   "Pro"/"Con"), "Recommended" on the recommended one. On a Decided request the decided option's card has the class
@@ -434,6 +447,16 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   name with the verified mark, role, and for a decider "Answered" or "Waiting"; for a consulted person "N comments",
   "1 comment", to the asker only) under "N of M deciders answered" and a native `<progress>` (value N, max M; no
   width style, the CSP forbids inline styles). Comments and the comment box follow.
+- **Request, withdraw** (job 1112): the asker of an open request (`CanWithdraw`) has "Withdraw" (`button.withdraw`)
+  above the question. It opens an inline confirm step in its place (`div.withdraw-step`, `role="group"`): "Withdraw
+  this request? It cannot be reopened.", "Reason (optional)", Withdraw and Cancel; focus moves to Cancel. Cancel closes
+  the step and drops the reason, and so does the request closing meanwhile. A refusal or a failed save shows in
+  `p.withdraw-error` (`role="alert"`); the step and the reason stay while the request is open, and the message also
+  shows when the request turned out to be closed (a due deadline applied first). A withdrawn request shows the banner
+  "The proposer withdrew this request." (`p.withdrawn-banner`, `role="status"`, the undecided status tokens) to
+  everyone, with the reason as the last comment. It shows no deadline (`RequestView.Deadline` is null) and no
+  "Waiting": not on the chip of a decider who has not answered (`ParticipantView.Answer` is null) nor on a suggestion
+  still pending. Answers already given still show.
 - **Request, suggestions** (job 826): on a participant (`CanSuggest`) every option card sits in an `.option-slot` with
   a `.suggest-tools` group below it: "Rename", "Drop", "Add pro" and "Add con" (each with an `aria-label` naming
   the option, for example "Suggest renaming SQLite"), then each pro and con with "Change" and "Drop". Below the
@@ -557,7 +580,8 @@ The look follows the approved mockup `docs/design/mockup.html` (job 723); its de
 switch, "Simulate rule lock", DEMO labels) are not part of the app. Since job 741 the component rules of `app.css`
 are the mockup's own (same selectors and declarations, in its order, between the tokens and the app-only rules at
 the end), and the pages render the mockup's markup and class names; the hooks tests and `aria-*` rely on stay as
-extra classes. See "Screenshots" for the check and the listed differences.
+extra classes. The rules for the shared decision screen are also in `decision.css`, for other hosts
+([decision-ui.md](decision-ui.md)): change both together. See "Screenshots" for the check and the listed differences.
 
 - **Tokens**: every colour is a CSS custom property in `:root` of `wwwroot/app.css` (light theme), and every one is
   redefined in `@media (prefers-color-scheme: dark)`; the default theme, Verdict, follows the system setting. Other
@@ -573,7 +597,8 @@ extra classes. See "Screenshots" for the check and the listed differences.
   (violet); the text always names the state, the colour only repeats it.
 - **CSP**: `index.html` (with its CSP) is unchanged; `verdict.js` adds only `verdictTheme` (job 728). `app.css` loads nothing (no `url(`,
   `@import` or `@font-face`); no Razor source has a `style=` attribute, `<img`, `<link`, a URL with a host or
-  `MarkupString`; icons are inline SVG (`Icon.razor`, no `xmlns`). The answered bar is a native `<progress>`.
+  `MarkupString`; icons are inline SVG (`Icon.razor` in `src/Verdict.DecisionUi/`, no `xmlns`).
+  The answered bar is a native `<progress>`.
   Option cards and segmented controls hide the native radio visually but keep it focusable; the focus ring shows on
   the card or segment (`:focus-within`, `:has(input:focus-visible)`).
 
@@ -660,6 +685,9 @@ restart; a value other than `system`, `en` or `de` is refused with `VerdictApp.L
   are translated ([themes.md](themes.md), "Contrast").
 
 ## Peer text
+
+`SafeText` is in `src/Verdict.DecisionUi/` (internal, opened to the app), so the shared decision screen and the app
+clean text with the same code.
 
 Every peer text (names, questions, context, options, pros, cons, comments) goes through `SafeText.Clean` (multi-line)
 or `SafeText.OneLine` (newlines to spaces) before it renders: control characters, bidi marks, embeddings, overrides

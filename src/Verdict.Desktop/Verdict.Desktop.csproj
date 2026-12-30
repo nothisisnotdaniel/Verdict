@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Verdict.Core\Verdict.Core.csproj" />
+    <ProjectReference Include="..\Verdict.DecisionUi\Verdict.DecisionUi.csproj" />
     <ProjectReference Include="..\Verdict.Identity\Verdict.Identity.csproj" />
   </ItemGroup>
 
@@ -36,6 +37,11 @@
   <!-- The preset themes (docs/themes.md), byte for byte Context's files. -->
   <ItemGroup>
     <EmbeddedResource Include="Themes\dim-cream.json" LogicalName="Verdict.Desktop.Themes.dim-cream.json" />
+  </ItemGroup>
+
+  <!-- SafeText and the decision screen's types, in the .cs files as in the .razor files. -->
+  <ItemGroup>
+    <Using Include="Verdict.DecisionUi" />
   </ItemGroup>
 
   <ItemGroup>

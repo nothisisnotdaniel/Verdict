@@ -1,0 +1,3 @@
+#!/bin/bash
+# A fake sync for the updater tests (KitRig): a real one would wait for the whole machine's disks.
+exit 0
