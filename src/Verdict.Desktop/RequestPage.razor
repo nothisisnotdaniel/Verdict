@@ -497,9 +497,9 @@ else
     {
         bool couldWithdraw = view?.CanWithdraw ?? false;
         view = App.Find(Key);
-        if (couldWithdraw && view?.CanWithdraw != true)
+        if (couldWithdraw != (view?.CanWithdraw ?? false))
         {
-            // The request closed under an open confirm step; a reopened one starts without it.
+            // The request closed under an open confirm step; a reopened one starts without it or an old refusal.
             CloseWithdraw();
         }
     }

@@ -218,10 +218,9 @@ asked that has a deadline:
   `reminded`. Later checks send nothing; consulted people never get one.
 
 A due deadline the loop has not applied yet is applied first whenever the asker takes a comment, verdict or
-suggestion (received or its own), answers a suggestion, decides or
-withdraws: so after a `CloseUndecided` deadline they are
-refused ("The request is not open.") and the update still goes out; after an `Escalate` deadline they are taken on the
-escalated request.
+suggestion (received or its own), answers a suggestion, decides or withdraws: so after a `CloseUndecided` deadline
+they are refused ("The request is not open.") and the update still goes out; after an `Escalate` deadline they are
+taken on the escalated request.
 `DecideAsAsker(key, option)` decides an escalated request the asker holds and sends the update.
 
 ## Inbound rules

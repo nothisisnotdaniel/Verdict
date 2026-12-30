@@ -351,15 +351,17 @@ public sealed class WithdrawTests : IDisposable
         await Network.PollAsync(trio.A, trio.B, trio.C);
 
         string withdrawn = trio.A.Texts.Get("StatusWithdrawn");
-        Assert.All(all, cut =>
-        {
-            cut.WaitForAssertion(
-                () => Assert.Contains(withdrawn, cut.FindAll(".status-pill").Select(pill => pill.TextContent)),
-                Wait.Limit);
-            Assert.DoesNotContain(waiting, cut.Markup, StringComparison.Ordinal);
-            Assert.DoesNotContain(due, TextOf(cut), StringComparison.Ordinal);
-        });
-        Assert.Equal("—", sent.Find($"tr[data-id='{trio.B.OwnId}'] .answer").TextContent.Trim());
+        Assert.All(all, cut => cut.WaitForAssertion(
+            () =>
+            {
+                Assert.Contains(withdrawn, cut.FindAll(".status-pill").Select(pill => pill.TextContent));
+                Assert.DoesNotContain(waiting, cut.Markup, StringComparison.Ordinal);
+                Assert.DoesNotContain(due, TextOf(cut), StringComparison.Ordinal);
+            },
+            Wait.Limit));
+        sent.WaitForAssertion(
+            () => Assert.Equal("—", sent.Find($"tr[data-id='{trio.B.OwnId}'] .answer").TextContent.Trim()),
+            Wait.Limit);
         Assert.Single(all[2].FindAll(".suggestion"));
         Assert.Empty(all[2].FindAll(".suggestion-status"));
         Assert.Single(all[4].FindAll(".own-suggestion"));
