@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "peers": [
+    {
+      "card": "verdict-peer-v1.Qm9i.bgcQVtW9ZM_R7GgdIEPo0gSNeBce_GU4sC-pzLOxyHE.F4CPf6GB76yOrqXW1lTfymWIiJAXp3vePIWilGA1pDI.3X5LQw",
+      "verified": "Sbr7\u00B7t8oB\u00B7EwsY"
+    },
+    {
+      "card": "verdict-peer-v1.Q2Fyb2w.6gj2g6gw8hdwu00DfTYHJWb7E2GChxBIED-AJIGz870.8iGAlX-VuoRu2FhcOYpgWfUIutjE8956tHLZoTIhIk4.d3w59A",
+      "verified": null
+    }
+  ]
+}

@@ -1,10 +1,10 @@
 using Verdict.Core;
 
-namespace Verdict.Desktop;
+namespace Verdict.Requests;
 
 /// <summary>A peer as the Peers page lists it. <see cref="Name"/> is peer text (shown through
 /// <see cref="SafeText.OneLine"/>).</summary>
-internal sealed class PeerView
+public sealed class PeerView
 {
     public required string Id { get; init; }
 
@@ -19,7 +19,7 @@ internal sealed class PeerView
 }
 
 /// <summary>The invite made last, as the Peers page shows it (memory only), until it expires or is used.</summary>
-internal sealed class InviteView
+public sealed class InviteView
 {
     /// <summary>The code the user shares: <c>verdict-invite-v2.&lt;secret&gt;.&lt;check&gt;</c>.</summary>
     public required string Code { get; init; }
@@ -29,7 +29,7 @@ internal sealed class InviteView
 }
 
 /// <summary>One option of a shown request. Title, pros and cons are peer text.</summary>
-internal sealed class OptionView
+public sealed class OptionView
 {
     public required string Id { get; init; }
 
@@ -43,7 +43,7 @@ internal sealed class OptionView
 }
 
 /// <summary>One comment of a shown request. Author name and text are peer text.</summary>
-internal sealed class CommentView
+public sealed class CommentView
 {
     public required string AuthorName { get; init; }
 
@@ -56,7 +56,7 @@ internal sealed class CommentView
 }
 
 /// <summary>Where the request message to one participant stands.</summary>
-internal enum DeliveryState
+public enum DeliveryState
 {
     /// <summary>The proposer itself: nothing to deliver.</summary>
     None,
@@ -68,7 +68,7 @@ internal enum DeliveryState
 /// <summary>One participant of a shown request: name (peer text), role, delivery of the request (proposer only),
 /// comment count and, for a decider, the answer: for the proposer "Waiting" or the option title of the current
 /// verdict; for a participant only "Answered" or "Waiting".</summary>
-internal sealed class ParticipantView
+public sealed class ParticipantView
 {
     public required string Id { get; init; }
 
@@ -97,7 +97,7 @@ internal sealed class ParticipantView
 }
 
 /// <summary>A request as the pages show it.</summary>
-internal sealed class RequestView
+public sealed class RequestView
 {
     /// <summary>Unique per instance: the proposer's id and the request id.</summary>
     public required string Key { get; init; }
@@ -218,7 +218,7 @@ internal sealed class RequestView
 }
 
 /// <summary>One suggestion of a shown request (job 826). Titles, arguments, reason and note are peer text.</summary>
-internal sealed class SuggestionView
+public sealed class SuggestionView
 {
     public required string Id { get; init; }
 
@@ -258,7 +258,7 @@ internal sealed class SuggestionView
 }
 
 /// <summary>One person who decided a request, as the proposer sees it. Name and reason are peer text.</summary>
-internal sealed class DecidedByView
+public sealed class DecidedByView
 {
     public required string Name { get; init; }
 
@@ -270,7 +270,7 @@ internal sealed class DecidedByView
 }
 
 /// <summary>One decided round of a reopened request.</summary>
-internal sealed class PastRoundView
+public sealed class PastRoundView
 {
     public required int Round { get; init; }
 
@@ -281,7 +281,7 @@ internal sealed class PastRoundView
 }
 
 /// <summary>What the Propose page sends: the form's fields as typed.</summary>
-internal sealed class ProposeDraft
+public sealed class ProposeDraft
 {
     /// <summary>The key of the stored draft (a question pushed from Context) this form completes, or null for a new
     /// request.</summary>
@@ -310,7 +310,7 @@ internal sealed class ProposeDraft
     /// <summary>The key of the decided request (proposed by this instance) this one supersedes, or null.</summary>
     public string? Supersedes { get; set; }
 
-    /// <summary>The round of <see cref="Supersedes"/> that was chosen; <see cref="VerdictApp.Send"/> refuses when
+    /// <summary>The round of <see cref="Supersedes"/> that was chosen; <see cref="RequestService.Send"/> refuses when
     /// that request is no longer decided in this round.</summary>
     public int SupersedesRound { get; set; }
 
@@ -356,7 +356,7 @@ internal sealed class ProposeDraft
 }
 
 /// <summary>One option on the Propose page; pros and cons one per line.</summary>
-internal sealed class OptionDraft
+public sealed class OptionDraft
 {
     public string Title { get; set; } = "";
 
@@ -368,7 +368,7 @@ internal sealed class OptionDraft
 /// <summary>What the suggest form of the Request page sends (job 826): the change, the option and pro or con it is
 /// about (with the text shown, so a stale suggestion is refused), the new text, a new option's pros and cons one per
 /// line, and an optional reason. Fields the change does not use are left as they are and ignored.</summary>
-internal sealed class SuggestionDraft
+public sealed class SuggestionDraft
 {
     public SuggestionChange Change { get; set; }
 

@@ -94,7 +94,7 @@ public sealed class ExchangeTests : IDisposable
         (string? key, string? error) = trio.A.Send(draft);
 
         Assert.Null(key);
-        Assert.Equal(VerdictApp.TooLarge, error);
+        Assert.Equal(RequestService.TooLarge, error);
         Assert.Empty(trio.A.Sent);
         Assert.False(File.Exists(Path.Combine(trio.Net.FolderOf("Alice"), RequestStore.FileName)));
         Assert.Empty(new FileOutboxStore(trio.Net.FolderOf("Alice")).Items);
@@ -146,7 +146,7 @@ public sealed class ExchangeTests : IDisposable
     public async Task CommentThenVerdict_DecidesEverywhere()
     {
         string key = await trio.AskAsync();
-        Assert.Equal(VerdictApp.ConsultPending, trio.B.Find(key)!.VerdictBlocked);
+        Assert.Equal(RequestService.ConsultPending, trio.B.Find(key)!.VerdictBlocked);
 
         trio.Net.Clock.Advance(TimeSpan.FromMinutes(5));
         Assert.Null(trio.C.Comment(key, "Postgres, we have ops."));
@@ -195,20 +195,20 @@ public sealed class ExchangeTests : IDisposable
         await Network.PollAsync(trio.A, trio.B);
 
         Assert.Null(trio.B.GiveVerdict(key!, "o1", null));
-        Assert.Equal(VerdictApp.VerdictGiven, trio.B.GiveVerdict(key!, "o2", null));
-        Assert.Equal(VerdictApp.VerdictSent, trio.B.Find(key!)!.VerdictBlocked);
+        Assert.Equal(RequestService.VerdictGiven, trio.B.GiveVerdict(key!, "o2", null));
+        Assert.Equal(RequestService.VerdictSent, trio.B.Find(key!)!.VerdictBlocked);
         Assert.True(trio.B.Find(key!)!.CanResend);
         Assert.Equal("SQLite", trio.B.Find(key!)!.OwnVerdictTitle);
         Assert.Equal(1, trio.B.Undelivered);
 
         await Network.PollAsync(trio.B, trio.A, trio.B);
-        Assert.Equal(VerdictApp.VerdictGiven, trio.B.Find(key!)!.VerdictBlocked);
+        Assert.Equal(RequestService.VerdictGiven, trio.B.Find(key!)!.VerdictBlocked);
         Assert.False(trio.B.Find(key!)!.CanResend);
-        Assert.Equal(VerdictApp.VerdictGiven, trio.B.GiveVerdict(key!, "o1", null));
+        Assert.Equal(RequestService.VerdictGiven, trio.B.GiveVerdict(key!, "o1", null));
 
         Assert.Null(trio.A.GiveVerdict(key!, "o2", null));
-        Assert.Equal(VerdictApp.VerdictGiven, trio.A.GiveVerdict(key!, "o1", null));
-        Assert.Equal(VerdictApp.VerdictGiven, trio.A.Find(key!)!.VerdictBlocked);
+        Assert.Equal(RequestService.VerdictGiven, trio.A.GiveVerdict(key!, "o1", null));
+        Assert.Equal(RequestService.VerdictGiven, trio.A.Find(key!)!.VerdictBlocked);
         Assert.Equal("Postgres", trio.A.Find(key!)!.OwnVerdictTitle);
     }
 
@@ -241,7 +241,7 @@ public sealed class ExchangeTests : IDisposable
 
         await Network.PollAsync(trio.B);
         Assert.False(trio.B.Find(key!)!.CanResend);
-        Assert.Equal(VerdictApp.VerdictGiven, trio.B.Find(key!)!.VerdictBlocked);
+        Assert.Equal(RequestService.VerdictGiven, trio.B.Find(key!)!.VerdictBlocked);
     }
 
     // Review round 2 (human feedback): B's clock runs 2 minutes ahead. B's verdict after the deadline on B's clock
@@ -281,9 +281,9 @@ public sealed class ExchangeTests : IDisposable
         Assert.Equal(1, a.RefusedCount);
         Assert.Equal(RequestStatus.Open, a.Find(key!)!.Status);
         RequestView stuck = b.Find(bobKey)!;
-        Assert.Equal(VerdictApp.VerdictSent, stuck.VerdictBlocked);
+        Assert.Equal(RequestService.VerdictSent, stuck.VerdictBlocked);
         Assert.True(stuck.CanResend);
-        Assert.Equal(VerdictApp.VerdictGiven, b.GiveVerdict(bobKey, "o1", null));
+        Assert.Equal(RequestService.VerdictGiven, b.GiveVerdict(bobKey, "o1", null));
 
         net.Clock.Advance(TimeSpan.FromMinutes(2));
         bobClock.Advance(TimeSpan.FromMinutes(2));
@@ -305,7 +305,7 @@ public sealed class ExchangeTests : IDisposable
         string key = await trio.AskAsync();
         RequestView view = trio.B.Find(key)!;
 
-        Assert.Equal(VerdictApp.ConsultPending, view.VerdictBlocked);
+        Assert.Equal(RequestService.ConsultPending, view.VerdictBlocked);
         Assert.NotNull(trio.B.GiveVerdict(key, view.Options[0].Id, null));
         Assert.Equal(0, trio.B.Undelivered);
     }

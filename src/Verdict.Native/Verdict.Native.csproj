@@ -7,7 +7,20 @@
     <RootNamespace>Verdict.Native</RootNamespace>
     <!-- LibC.cs: LibraryImport passes the fstat buffer as a pointer. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>true</IsPackable>
+    <PackageId>Verdict.Native</PackageId>
+    <Authors>nothisisnotdaniel</Authors>
+    <Description>The native file calls Verdict.Identity uses at run time; it has no public types.</Description>
+    <RepositoryUrl>https://github.com/nothisisnotdaniel/Verdict</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
+    <PackageReadmeFile>native.md</PackageReadmeFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\LICENSE.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\..\docs\native.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
 
   <!-- Internal types only: Identity and Outputs call them, the tests reach them for the layout and retry checks. -->
   <ItemGroup>

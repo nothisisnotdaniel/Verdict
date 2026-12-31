@@ -1,13 +1,13 @@
 using System.Text;
 
-namespace Verdict.DecisionUi;
+namespace Verdict.Core;
 
 /// <summary>
 /// Makes peer text safe to render (a copy of Context's <c>SafeText</c> and <c>DesktopText.OneLine</c>): control
 /// characters never reach the page; each one becomes a visible <see cref="Placeholder"/>, so the user can see
 /// something was there. Razor encodes the result, so markup in peer text shows as literal text.
 /// </summary>
-internal static class SafeText
+public static class SafeText
 {
     /// <summary>Shown in place of each control character (U+FFFD REPLACEMENT CHARACTER).</summary>
     public const char Placeholder = '�';

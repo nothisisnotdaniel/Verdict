@@ -12,7 +12,9 @@ Verdict calls the operating system directly. Those calls have one copy, in `src/
 - Every type is `internal`. `InternalsVisibleTo` names Verdict.Identity, Verdict.Outputs, Verdict.Core.Tests and
   Verdict.Desktop.Tests, each with `Key="$(VerdictPublicKey)"`. It is public-signed like the other libraries and
   builds without `CS8002` (identity.md, "Strong name").
-- Verdict.Core still references nothing and touches no files; Context does not need Verdict.Native.
+- Verdict.Core still references nothing and touches no files.
+- It is published as the package `Verdict.Native`, because the package `Verdict.Identity` needs it at run time
+  ([requests.md](requests.md)). It has no public types, so no app references it itself.
 
 ## What it holds
 

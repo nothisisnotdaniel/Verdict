@@ -60,7 +60,7 @@ public sealed class RequestCopyFailureTests : IDisposable
 
         RequestCopyException error = Assert.Throws<RequestCopyException>(() => store.Save(loaded));
 
-        Assert.Equal(VerdictApp.CopyFailed, error.Message);
+        Assert.Equal(RequestService.CopyFailed, error.Message);
         Assert.Equal(
             "The backup copy of the request file could not be written, so the change was not saved.", error.Message);
         Assert.Null(error.InnerException);
@@ -91,8 +91,8 @@ public sealed class RequestCopyFailureTests : IDisposable
 
         string? failed = alice.Comment(key, "One more thing.");
 
-        Assert.Equal(VerdictApp.CopyFailed, failed);
-        Assert.NotEqual(VerdictApp.SaveFailed, failed);
+        Assert.Equal(RequestService.CopyFailed, failed);
+        Assert.NotEqual(RequestService.SaveFailed, failed);
         Assert.Empty(alice.Find(key)!.Comments);
         Assert.Equal(revision, alice.Find(key)!.Revision);
         Assert.Equal(outbox, OutboxIds());
@@ -117,7 +117,7 @@ public sealed class RequestCopyFailureTests : IDisposable
         byte[] before = File.ReadAllBytes(RequestsPath);
         Directory.CreateDirectory(RequestsPath + ".new");
 
-        Assert.Equal(VerdictApp.SaveFailed, alice.Comment(key, "One more thing."));
+        Assert.Equal(RequestService.SaveFailed, alice.Comment(key, "One more thing."));
 
         Assert.Empty(alice.Find(key)!.Comments);
         Assert.Equal(before, File.ReadAllBytes(RequestsPath));
@@ -138,8 +138,8 @@ public sealed class RequestCopyFailureTests : IDisposable
         File.WriteAllBytes(RequestsPath, []);
 
         IdentityException error = Assert.Throws<IdentityException>(() => store.Save(loaded));
-        Assert.NotEqual(VerdictApp.CopyFailed, error.Message);
-        Assert.Equal(VerdictApp.SaveFailed, alice.Comment(key, "One more thing."));
+        Assert.NotEqual(RequestService.CopyFailed, error.Message);
+        Assert.Equal(RequestService.SaveFailed, alice.Comment(key, "One more thing."));
 
         Assert.Empty(alice.Find(key)!.Comments);
         Assert.False(File.Exists(CopyPath));
@@ -182,7 +182,7 @@ public sealed class RequestCopyFailureTests : IDisposable
 
     // AC-6: the request page shows the text in its error line, in the language of the app.
     [Theory]
-    [InlineData(VerdictSettings.LanguageEnglish, VerdictApp.CopyFailed)]
+    [InlineData(VerdictSettings.LanguageEnglish, RequestService.CopyFailed)]
     [InlineData(VerdictSettings.LanguageGerman, German)]
     public async Task RequestPage_CopyBlocked_ShowsTheTextInTheErrorLine(string language, string expected)
     {

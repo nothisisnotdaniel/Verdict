@@ -101,12 +101,12 @@ public sealed class WithdrawTests : IDisposable
         foreach ((VerdictApp app, string name) in new[] { (trio.B, "Bob"), (trio.C, "Carol") })
         {
             byte[] before = RequestsBytes(name);
-            Assert.Equal(VerdictApp.WithdrawNotAsker, app.Withdraw(key, Reason));
+            Assert.Equal(RequestService.WithdrawNotAsker, app.Withdraw(key, Reason));
             Assert.Equal(before, RequestsBytes(name));
             Assert.Empty(Outbox(name));
         }
 
-        Assert.Equal("Only the proposer can withdraw a request.", VerdictApp.WithdrawNotAsker);
+        Assert.Equal("Only the proposer can withdraw a request.", RequestService.WithdrawNotAsker);
         Assert.Equal("The request is not known.", trio.A.Withdraw("none", null));
     }
 
@@ -302,7 +302,7 @@ public sealed class WithdrawTests : IDisposable
         string block = Path.Combine(trio.Net.FolderOf("Alice"), RequestStore.FileName + ".new");
         Directory.CreateDirectory(block);
 
-        IRenderedComponent<RequestPage> cut = ExpectFailure(key, Reason, VerdictApp.SaveFailed);
+        IRenderedComponent<RequestPage> cut = ExpectFailure(key, Reason, RequestService.SaveFailed);
 
         Directory.Delete(block);
         StaleClick.Click(cut, () => cut.Find(".withdraw-confirm"));
@@ -317,7 +317,7 @@ public sealed class WithdrawTests : IDisposable
     {
         string key = await trio.AskAsync();
 
-        ExpectFailure(key, new string('x', RelayClient.MaxBlobBytes), VerdictApp.TooLarge);
+        ExpectFailure(key, new string('x', RelayClient.MaxBlobBytes), RequestService.TooLarge);
     }
 
     // AC-4, AC-11: no "Waiting" and no due date on any page of a withdrawn request; the open one shows both.

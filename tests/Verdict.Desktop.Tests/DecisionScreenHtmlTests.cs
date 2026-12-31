@@ -79,7 +79,7 @@ public sealed partial class DecisionScreenHtmlTests
     public void Sources_HaveNoNoLongerNeededText()
     {
         string separator = Path.DirectorySeparatorChar.ToString();
-        string[] files = new[] { "Verdict.Desktop", "Verdict.DecisionUi" }
+        string[] files = new[] { "Verdict.Desktop", "Verdict.DecisionUi", "Verdict.Requests" }
             .SelectMany(project => Directory.GetFiles(
                 Path.Combine(LocalisationTests.RepoRoot(), "src", project), "*.*", SearchOption.AllDirectories))
             .Where(file => !file.Contains(separator + "obj" + separator, StringComparison.Ordinal)

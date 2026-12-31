@@ -20,7 +20,10 @@ public sealed partial class LibrarySourceTests
         XElement package = Assert.Single(project.Descendants("PackageReference"));
         Assert.Equal("Microsoft.AspNetCore.Components.Web", (string?)package.Attribute("Include"));
         Assert.Equal("9.0.1", (string?)package.Attribute("Version"));
-        foreach (string other in new[] { "ProjectReference", "FrameworkReference", "Reference" })
+        // Job 1155: Core, where SafeText is.
+        XElement core = Assert.Single(project.Descendants("ProjectReference"));
+        Assert.Equal(@"..\Verdict.Core\Verdict.Core.csproj", (string?)core.Attribute("Include"));
+        foreach (string other in new[] { "FrameworkReference", "Reference" })
         {
             Assert.Empty(project.Descendants(other));
         }
@@ -34,7 +37,8 @@ public sealed partial class LibrarySourceTests
 
         Assert.NotEmpty(references);
         Assert.All(references, reference => Assert.Matches(
-            @"^(System(\..+)?|netstandard|Microsoft\.AspNetCore\.Components(\..+)?|Microsoft\.JSInterop)$",
+            @"^(System(\..+)?|netstandard|Microsoft\.AspNetCore\.Components(\..+)?|Microsoft\.JSInterop|"
+                + @"Verdict\.Core)$",
             reference.Name));
     }
 

@@ -3,7 +3,7 @@ using Verdict.Core.Identity;
 namespace Verdict.Desktop.Tests;
 
 /// <summary>Job 987: an invite upload that finishes after <see cref="VerdictApp.Dispose"/> keeps no reply key and
-/// changes nothing. Dispose lands mid-upload through the <see cref="VerdictApp.InviteCodeMade"/> seam, which runs
+/// changes nothing. Dispose lands mid-upload through the <see cref="RequestService.InviteCodeMade"/> seam, which runs
 /// after the first state lock and before the upload, so the upload completes after Dispose without a delay.</summary>
 public sealed class InviteDisposeTests : IDisposable
 {
@@ -21,7 +21,7 @@ public sealed class InviteDisposeTests : IDisposable
         VerdictApp alice = net.Open("Alice", 1);
         VerdictApp bob = net.Open("Bob", 2);
         List<InviteCode> codes = [];
-        alice.InviteCodeMade = code =>
+        alice.Service.InviteCodeMade = code =>
         {
             codes.Add(code);
             alice.Dispose();
@@ -49,7 +49,7 @@ public sealed class InviteDisposeTests : IDisposable
         InviteView before = alice.Invite!;
 
         int changes = 0;
-        alice.InviteCodeMade = _ =>
+        alice.Service.InviteCodeMade = _ =>
         {
             alice.Dispose();
             // Counted from here on, so only what CreateInviteAsync does after Dispose counts.
@@ -69,7 +69,7 @@ public sealed class InviteDisposeTests : IDisposable
     {
         VerdictApp alice = net.Open("Alice", 1);
         List<InviteCode> codes = [];
-        alice.InviteCodeMade = codes.Add;
+        alice.Service.InviteCodeMade = codes.Add;
         Assert.Null(await alice.CreateInviteAsync());
         InviteCode made = Assert.Single(codes);
         Assert.False(made.IsCleared);

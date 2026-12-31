@@ -197,7 +197,7 @@ public sealed class InboundTests : IDisposable
         Assert.Equal("First.", BobsStoredReason());
 
         await SealAndPostAsync(bobKeys, aliceKeys, SignedVerdicts.Kind, SignedVerdicts.Payload(id, 1, "o2", null));
-        await ExpectDroppedAsync(trio.A, aliceKeys, VerdictApp.VerdictKnown, key);
+        await ExpectDroppedAsync(trio.A, aliceKeys, RequestService.VerdictKnown, key);
         Assert.Equal(1, trio.A.RefusedCount);
         Assert.Equal(2, trio.A.RepeatedVerdictCount);
         Assert.Equal("Bob", trio.A.LastRepeatPeer);
@@ -366,7 +366,7 @@ public sealed class InboundTests : IDisposable
 
         await trio.B.PollOnceAsync(CancellationToken.None);
         RelayMessage waiting = Assert.Single(await trio.Net.ClientFor(bobKeys).FetchAsync(CancellationToken.None));
-        bool taken = trio.B.Receive(waiting);
+        bool taken = trio.B.Service.Receive(waiting);
 
         Assert.False(taken);
         Assert.Empty(trio.B.Inbox);
@@ -400,7 +400,7 @@ public sealed class InboundTests : IDisposable
         File.Delete(file);
 
         RelayMessage waiting = Assert.Single(await trio.Net.ClientFor(bobKeys).FetchAsync(CancellationToken.None));
-        bool taken = trio.B.Receive(waiting);
+        bool taken = trio.B.Service.Receive(waiting);
         await trio.B.PollOnceAsync(CancellationToken.None);
 
         Assert.False(taken);
@@ -413,7 +413,7 @@ public sealed class InboundTests : IDisposable
         Assert.Single(await trio.Net.ClientFor(bobKeys).FetchAsync(CancellationToken.None));
 
         KeyStore.CreateOwnerOnly(file, valid);
-        bool takenThen = trio.B.Receive(waiting);
+        bool takenThen = trio.B.Service.Receive(waiting);
 
         Assert.True(takenThen);
         Assert.Single(trio.B.Inbox);
@@ -564,8 +564,8 @@ public sealed class InboundCapTests : IDisposable
 
         Assert.Equal(2, alice.Inbox.Count);
         Assert.Equal(1, alice.RefusedCount);
-        Assert.Equal(VerdictApp.AskerFull, alice.LastRefusal);
-        Assert.Equal("The proposer has too many open requests here.", VerdictApp.AskerFull);
+        Assert.Equal(RequestService.AskerFull, alice.LastRefusal);
+        Assert.Equal("The proposer has too many open requests here.", RequestService.AskerFull);
         Assert.Equal(2, new RequestStore(net.FolderOf("Alice")).Load().Count);
         Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
 
@@ -608,8 +608,8 @@ public sealed class InboundCapTests : IDisposable
         Assert.Equal(3, alice.Inbox.Count);
         Assert.Single(alice.Sent);
         Assert.Equal(1, alice.RefusedCount);
-        Assert.Equal(VerdictApp.InboxFull, alice.LastRefusal);
-        Assert.Equal("Too many open requests are waiting here.", VerdictApp.InboxFull);
+        Assert.Equal(RequestService.InboxFull, alice.LastRefusal);
+        Assert.Equal("Too many open requests are waiting here.", RequestService.InboxFull);
         Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
     }
 
@@ -760,8 +760,8 @@ public sealed class InboundCapTests : IDisposable
     }
 
     /// <summary>Runs <paramref name="deliver"/> (which puts one message for Alice on the relay), then one poll of
-    /// Alice: the message is dropped with <see cref="VerdictApp.StoreFull"/>, the file is byte-for-byte unchanged and
-    /// nothing is left on the relay.</summary>
+    /// Alice: the message is dropped with <see cref="RequestService.StoreFull"/>, the file is byte-for-byte unchanged
+    /// and nothing is left on the relay.</summary>
     private async Task ExpectOverBudgetAsync(Func<Task> deliver)
     {
         string file = Path.Combine(net.FolderOf("Alice"), RequestStore.FileName);
@@ -772,8 +772,8 @@ public sealed class InboundCapTests : IDisposable
         await alice.PollOnceAsync(CancellationToken.None);
 
         Assert.Equal(refusedBefore + 1, alice.RefusedCount);
-        Assert.Equal(VerdictApp.StoreFull, alice.LastRefusal);
-        Assert.Equal("The request file has no room for received messages.", VerdictApp.StoreFull);
+        Assert.Equal(RequestService.StoreFull, alice.LastRefusal);
+        Assert.Equal("The request file has no room for received messages.", RequestService.StoreFull);
         Assert.Equal(before, File.ReadAllBytes(file));
         Assert.False(File.Exists(file + ".new"));
         Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
@@ -813,7 +813,7 @@ public sealed class InboundShareTests : IDisposable
     [Fact]
     public void AskerShareFull_FixedText()
     {
-        Assert.Equal("The proposer has no room left here for more requests.", VerdictApp.AskerShareFull);
+        Assert.Equal("The proposer has no room left here for more requests.", RequestService.AskerShareFull);
         using HttpClient http = new();
         Assert.Equal(8L * 1024 * 1024, new VerdictAppOptions
         {
@@ -900,7 +900,7 @@ public sealed class InboundShareTests : IDisposable
         await alice.PollOnceAsync(CancellationToken.None);
 
         Assert.Equal(1, alice.RefusedCount);
-        Assert.Equal(VerdictApp.StoreFull, alice.LastRefusal);
+        Assert.Equal(RequestService.StoreFull, alice.LastRefusal);
         Assert.Equal(before, File.ReadAllBytes(file));
         Assert.Equal(RequestStatus.Open, alice.Find(other)!.Status);
         Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));
@@ -985,12 +985,12 @@ public sealed class InboundShareTests : IDisposable
         ReopenAlice(new InboundCaps { BytesPerAsker = share, OpenPerAsker = 1 });
         await SendAsync(bob);
         await alice.PollOnceAsync(CancellationToken.None);
-        Assert.Equal(VerdictApp.AskerFull, alice.LastRefusal);
+        Assert.Equal(RequestService.AskerFull, alice.LastRefusal);
 
         ReopenAlice(new InboundCaps { BytesPerAsker = share, OpenTotal = 1 });
         await SendAsync(bob);
         await alice.PollOnceAsync(CancellationToken.None);
-        Assert.Equal(VerdictApp.InboxFull, alice.LastRefusal);
+        Assert.Equal(RequestService.InboxFull, alice.LastRefusal);
         Assert.Single(alice.Inbox);
     }
 
@@ -1050,8 +1050,8 @@ public sealed class InboundShareTests : IDisposable
     }
 
     /// <summary>Runs <paramref name="deliver"/> (which puts one message for Alice on the relay), then one poll of
-    /// Alice: the message is dropped with <see cref="VerdictApp.AskerShareFull"/>, the file is byte-for-byte unchanged
-    /// and nothing is left on the relay.</summary>
+    /// Alice: the message is dropped with <see cref="RequestService.AskerShareFull"/>, the file is byte-for-byte
+    /// unchanged and nothing is left on the relay.</summary>
     private async Task ExpectShareFullAsync(Func<Task> deliver)
     {
         string file = Path.Combine(net.FolderOf("Alice"), RequestStore.FileName);
@@ -1062,7 +1062,7 @@ public sealed class InboundShareTests : IDisposable
         await alice.PollOnceAsync(CancellationToken.None);
 
         Assert.Equal(refusedBefore + 1, alice.RefusedCount);
-        Assert.Equal(VerdictApp.AskerShareFull, alice.LastRefusal);
+        Assert.Equal(RequestService.AskerShareFull, alice.LastRefusal);
         Assert.Equal(before, File.ReadAllBytes(file));
         Assert.False(File.Exists(file + ".new"));
         Assert.Empty(await net.ClientFor(Keys("Alice")).FetchAsync(CancellationToken.None));

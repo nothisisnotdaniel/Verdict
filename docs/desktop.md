@@ -9,7 +9,7 @@ stay `osx-arm64;win-x64` (the release builds both).
 `Program.Main` opens `<ApplicationData>/Verdict` (`Environment.SpecialFolder.ApplicationData`: `~/.config/Verdict`
 on macOS and Linux, `%APPDATA%\Verdict` on Windows) through `VerdictApp`, registers it and shows the window
 (1100 x 750, browser permissions not granted). A data file the stores refuse shows its fixed message instead of the
-pages; nothing is overwritten. Once settings name a relay URL, `VerdictApp.Start` runs `RelayPoller.RunAsync` in the
+pages; nothing is overwritten. Once settings name a relay URL, `RequestService.Start` runs `RelayPoller.RunAsync` in the
 background (every 60 s); saving another relay URL restarts it. `Start` also runs the deadline loop, with or
 without a relay URL: `CheckDeadlines` at once and then every `VerdictAppOptions.DeadlineInterval` (60 s) on the
 clock; a check that fails is tried again at the next one. Likewise it runs the intake loop: `TakeIntake` at once
@@ -40,7 +40,13 @@ file is not valid.", "The outbox file is a link.", ...) and left as it is.
 
 ## VerdictApp
 
-`VerdictApp` (internal) is the one service the pages use; tests drive it directly. It takes the folder, the clock
+Receiving and answering requests is in `RequestService` of `Verdict.Requests` ([requests.md](requests.md)), which other
+apps use as a package. `VerdictApp` (internal) is the desktop's thin layer on it: it creates the one `RequestService`
+(`VerdictApp.Service`), gives it the texts of the current language, starts and stops it, and adds the themes, the
+language, the update settings and the update loop. The service writes `settings.json`; the desktop changes its part of
+it through `SaveHostSettings`. The pages use both; tests drive them directly.
+
+`RequestService` takes the folder, the clock
 (`TimeProvider`), `IRandomSource`, `INonceSource`, the curve and the `HttpClient`. One lock guards its state; every
 change is made on a copy (`DecisionRequest.FromRecord`), saved to `requests.json`, then the new outbox items are
 added to `outbox.json`; when a save fails nothing changes and the action returns "The change could not be saved.".
@@ -126,7 +132,7 @@ Actions return null or a fixed text (never peer text):
   lock. `AcceptInviteAsync` adds the inviter the same way (`AddPeerAsync`'s path) and queues the `invite-reply`
   under the state lock afterwards. A received `invite-reply` (the poller, under the state lock) first tries the
   lock once without waiting. When that try finds it busy (a UI peer change or another program holds it; job 965),
-  `Receive` releases the state lock, waits up to `VerdictApp.InviteReplyLockWait` (2 s, a constant, no setting)
+  `Receive` releases the state lock, waits up to `RequestService.InviteReplyLockWait` (2 s, a constant, no setting)
   for the identity lock on the poller's thread, then takes the state lock again and handles the same blob anew
   holding both, identity lock first as every peer change does (peers.json is read again and the invite looked up
   again, so nothing is applied twice). UI peer changes that take the lock around every poll so no longer delay the
@@ -225,7 +231,7 @@ taken on the escalated request.
 
 ## Inbound rules
 
-`MessageInbox` (the poller's `IRelayInbox`) hands each blob to `VerdictApp.Receive`. Before it opens a blob,
+`MessageInbox` (the poller's `IRelayInbox`) hands each blob to `RequestService.Receive`. Before it opens a blob,
 `Receive` reads `peers.json` again when its bytes changed (`PeerStore.LoadIfChanged`, job 745): a peer that Context
 added is accepted without a restart, and one it removed is refused from then on. When the file cannot be read
 safely, `Receive` returns false: nothing changes, nothing is counted as refused and the blob stays on the relay
@@ -236,7 +242,7 @@ forms) return `SaveFailed` and
 write no new file. Verdict
 takes no mail and changes no peer until the file is put back or Verdict is restarted, which starts with an empty
 book as on a first start ([identity.md](identity.md), "Two apps, one folder"). Such a stop also sets
-`VerdictApp.PeerFileUnreadable` (job 819, in memory only, false at start), which shows the peer file banner (see
+`RequestService.PeerFileUnreadable` (job 819, in memory only, false at start), which shows the peer file banner (see
 "Pages"); while it is set, every finished poll reads `peers.json` again the same way (`LoadIfChanged`, under the
 state lock), and the first read that succeeds, there or in `Receive`, clears it, also when no mail is waiting.
 `Changed` is raised each time it flips. Nothing else about `Receive` changes. A blob is taken only when:
@@ -314,8 +320,8 @@ only: 0 and null on every start, nothing written to any file. A quiet repeat rai
 page updates. Other verdict refusals (another round, a payload that does not parse, a changed option) leave both as
 they were.
 
-Peers cannot fill the request store (jobs 725 and 738). `VerdictAppOptions` sets four limits; the counts use the asker of the
-verified envelope, never a payload field:
+Peers cannot fill the request store (jobs 725 and 738). Four internal options set the limits; the counts use the asker
+of the verified envelope, never a payload field:
 
 - `InboundOpenPerAsker` (default 50): a new `request` from an asker who already has that many stored requests with
   status `Open` is dropped with "The proposer has too many open requests here.";
@@ -339,8 +345,8 @@ verified envelope, never a payload field:
   change only those) are not checked against the share. The open caps are checked first; the share is checked
   before the byte budget, so when both would be exceeded the text is the share's.
 
-Per participant and request (job 996; `VerdictApp.MaxPendingSuggestions` and `VerdictApp.MaxComments`, fixed, not
-options), counted for the verified envelope's sender after the "already taken" replay check:
+Per participant and request (job 996; `RequestService.MaxPendingSuggestions` and `RequestService.MaxComments`, fixed,
+not options), counted for the verified envelope's sender after the "already taken" replay check:
 
 - a `suggestion` from a sender who already has 20 suggestions with status `Pending` on the request is dropped with
   "The participant already has 20 pending suggestions on this request."; accepted, rejected and dropped ones do not
@@ -350,7 +356,7 @@ options), counted for the verified envelope's sender after the "already taken" r
 
 Such a drop leaves `requests.json` byte-for-byte unchanged and enqueues one sealed `cap-refusal` to the sender
 (`{"requestId","item","itemId"}`, [messages.md](messages.md)), at most once per (sender, request, item, id) since
-start and at most `VerdictApp.MaxCapNotices` (20) per (sender, request, item) since start (kept in memory, at
+start and at most `RequestService.MaxCapNotices` (20) per (sender, request, item) since start (kept in memory, at
 most 20 ids per (sender, request, item)); once 20 notices have gone out for one, every further over-cap blob for it
 is dropped and counted the same way with no notice, so a participant posting fresh ids cannot fill the asker's
 `outbox.json`. When the outbox cannot be saved the blob stays on the relay. A participant checks the caps
@@ -604,7 +610,7 @@ extra classes. The rules for the shared decision screen are also in `decision.cs
 
 ## Relay state
 
-`VerdictApp.RelayState` (job 721) says whether the app reaches its relay; `RelayHost` is the `Uri.Host` of the relay
+`RequestService.RelayState` (job 721) says whether the app reaches its relay; `RelayHost` is the `Uri.Host` of the relay
 URL and `LastContact` the clock's time at the end of the last poll that reached the relay (in memory only, never
 saved; a restart starts without one). The state comes from `RelayPoller.PollFinished` ([relay.md](relay.md)), for
 the background loop and `PollOnceAsync` alike; a poll of a poller for an earlier URL is ignored. Retrying is
@@ -686,8 +692,8 @@ restart; a value other than `system`, `en` or `de` is refused with `VerdictApp.L
 
 ## Peer text
 
-`SafeText` is in `src/Verdict.DecisionUi/` (internal, opened to the app), so the shared decision screen and the app
-clean text with the same code.
+`SafeText` is in `src/Verdict.Core/` (public), so the decision screen, `Verdict.Requests` and the app clean text with
+the same code.
 
 Every peer text (names, questions, context, options, pros, cons, comments) goes through `SafeText.Clean` (multi-line)
 or `SafeText.OneLine` (newlines to spaces) before it renders: control characters, bidi marks, embeddings, overrides

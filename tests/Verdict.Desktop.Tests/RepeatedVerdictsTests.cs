@@ -72,7 +72,7 @@ public sealed class RepeatedVerdictsTests : IDisposable
         await alice.PollOnceAsync(CancellationToken.None);
 
         cut.WaitForAssertion(() => Assert.Equal("1", cut.Find("p.refused-count").TextContent), Wait.Limit);
-        Assert.Equal(VerdictApp.VerdictKnown, alice.LastRefusal);
+        Assert.Equal(RequestService.VerdictKnown, alice.LastRefusal);
         Assert.DoesNotContain("Eve", alice.LastRefusal, StringComparison.Ordinal);
         Assert.Equal("1", cut.Find("p.repeated-verdict-count").TextContent);
         Assert.Equal(helper, cut.Find("p.last-repeat-peer").TextContent);

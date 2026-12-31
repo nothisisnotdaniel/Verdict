@@ -7,6 +7,7 @@
     <Project Path="src/Verdict.Native/Verdict.Native.csproj" />
     <Project Path="src/Verdict.Outputs/Verdict.Outputs.csproj" />
     <Project Path="src/Verdict.Relay/Verdict.Relay.csproj" />
+    <Project Path="src/Verdict.Requests/Verdict.Requests.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Verdict.Core.Tests/Verdict.Core.Tests.csproj" />

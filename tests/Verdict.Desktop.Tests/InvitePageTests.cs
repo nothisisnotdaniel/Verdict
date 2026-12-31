@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using AngleSharp.Dom;
 using Bunit;
+using Verdict.Core;
 using Verdict.Core.Identity;
 using Verdict.Core.Tests.Identity;
 
@@ -90,7 +91,7 @@ public sealed class InvitePageTests : IDisposable
         cut.WaitForAssertion(
             () =>
             {
-                Assert.Equal(VerdictApp.InviteRelayFull, cut.Find(".invite-error").TextContent);
+                Assert.Equal(RequestService.InviteRelayFull, cut.Find(".invite-error").TextContent);
                 Assert.False(cut.Find("button.create-invite").HasAttribute("disabled"));
             },
             Wait.Limit);
@@ -229,7 +230,7 @@ public sealed class InvitePageTests : IDisposable
         cut.WaitForAssertion(
             () =>
             {
-                Assert.Equal(VerdictApp.InviteNotFound, cut.Find(".add-peer .error").TextContent);
+                Assert.Equal(RequestService.InviteNotFound, cut.Find(".add-peer .error").TextContent);
                 Assert.False(cut.Find("button.add").HasAttribute("aria-busy"));
             },
             Wait.Limit);

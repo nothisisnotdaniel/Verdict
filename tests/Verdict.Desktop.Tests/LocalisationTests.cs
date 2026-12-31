@@ -68,15 +68,18 @@ public sealed partial class LocalisationTests
         Assert.All(german, entry => Assert.NotEqual(entry.Key, entry.Value));
     }
 
-    // AC-2: Fixed.resx names exactly the VerdictApp constants that end in ".", the single literals thrown as a
-    // whole message by the fixed exception types in Core (without Outputs/), Identity and Desktop, and (job 758)
-    // every whole-sentence literal of the same sources that is a const value or stands alone after return, =, ?, :
-    // or ?? (FixedSentences), less the entries of NotFixed.
+    // AC-2: Fixed.resx names exactly the VerdictApp and RequestService constants that end in ".", the single
+    // literals thrown as a whole message by the fixed exception types in Core (without Outputs/), Identity, Requests
+    // and Desktop, and (job 758) every whole-sentence literal of the same sources that is a const value or stands
+    // alone after return, =, ?, : or ?? (FixedSentences), less the entries of NotFixed.
     [Fact]
     public void FixedResource_NamesExactlyTheFixedTexts()
     {
         SortedSet<string> expected = new(StringComparer.Ordinal);
-        foreach (FieldInfo field in typeof(VerdictApp).GetFields(BindingFlags.Public | BindingFlags.Static))
+        const BindingFlags Constants = BindingFlags.Public | BindingFlags.Static;
+        FieldInfo[] fields =
+            [.. typeof(VerdictApp).GetFields(Constants), .. typeof(RequestService).GetFields(Constants)];
+        foreach (FieldInfo field in fields)
         {
             if (field.IsLiteral && field.GetRawConstantValue() is string text && text.EndsWith('.'))
             {
@@ -104,6 +107,7 @@ public sealed partial class LocalisationTests
             Assert.True(expected.Remove(entry.Text), entry.Text + ": not found by the rule");
         });
         Assert.Contains(VerdictApp.LanguageRefused, expected);
+        Assert.Contains(RequestService.VerdictGiven, expected);
         Assert.Contains("The name is blank.", expected);
         Assert.Contains("The question is blank.", expected);
         Assert.Contains("The request is not known.", expected);
@@ -213,7 +217,7 @@ public sealed partial class LocalisationTests
 
         Assert.Equal(german, texts.German);
         Assert.Equal(german ? "Einstellungen" : "Settings", texts.Get("NavSettings"));
-        Assert.Equal(german ? "Der Name ist leer." : "The name is blank.", texts.Fixed(VerdictApp.NameBlank));
+        Assert.Equal(german ? "Der Name ist leer." : "The name is blank.", texts.Fixed(RequestService.NameBlank));
         Assert.Equal(culture, texts.Culture.Name);
     }
 
@@ -279,8 +283,9 @@ public sealed partial class LocalisationTests
 
         Assert.Equal("Not a fixed text.", german.Fixed("Not a fixed text."));
         Assert.Null(german.Fixed(null));
-        Assert.Equal(VerdictApp.NameBlank, Texts.English.Fixed(VerdictApp.NameBlank));
-        Assert.Equal(VerdictApp.NameBlank, new Texts(CultureInfo.GetCultureInfo("fr-FR")).Fixed(VerdictApp.NameBlank));
+        Assert.Equal(RequestService.NameBlank, Texts.English.Fixed(RequestService.NameBlank));
+        Assert.Equal(
+            RequestService.NameBlank, new Texts(CultureInfo.GetCultureInfo("fr-FR")).Fixed(RequestService.NameBlank));
     }
 
     /// <summary>Job 758: the whole-sentence string literals of a C# source (upper-case first letter, a space, a final
@@ -610,7 +615,7 @@ public sealed partial class LocalisationTests
     {
         string src = Path.Combine(RepoRoot(), "src");
         string outputs = Path.Combine(src, "Verdict.Core", "Outputs") + Path.DirectorySeparatorChar;
-        foreach (string project in new[] { "Verdict.Core", "Verdict.Identity", "Verdict.Desktop" })
+        foreach (string project in new[] { "Verdict.Core", "Verdict.Identity", "Verdict.Requests", "Verdict.Desktop" })
         {
             foreach (string file in Directory.GetFiles(Path.Combine(src, project), "*.cs", SearchOption.AllDirectories))
             {

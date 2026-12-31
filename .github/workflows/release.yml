@@ -23,10 +23,11 @@
 #   attests every file in it (build provenance) and creates the GitHub release with all of them. After a proper
 #   vX.Y.Z it prunes the -develop prereleases at or below it (.github/scripts/old-prereleases.sh); a failed prune
 #   is only a warning.
-# - build-linux also packs the decision screen (src/Verdict.DecisionUi, docs/decision-ui.md) as a NuGet package, an
-#   artifact of its own that release does not see. publish-package builds nothing: after the release it checks the
-#   package's hash, attests it and pushes it to GitHub Packages. check-package then restores tests/PackageHost with
-#   that version from the feed and runs it.
+# - build-linux also packs five libraries as NuGet packages: Verdict.Core, Verdict.Native, Verdict.Identity,
+#   Verdict.Requests (docs/requests.md) and Verdict.DecisionUi (docs/decision-ui.md), one artifact of their own that
+#   release does not see. publish-package builds nothing: after the release it checks that there are exactly these
+#   five files with the hashes build-linux reported, attests them and pushes them to GitHub Packages. check-package
+#   then restores tests/PackageHost and tests/RequestHost with that version from the feed and runs both.
 # - Only release (contents) and publish-package (packages) have write permissions, both also for the attestations;
 #   every other job reads contents at most, check-package also packages. Checkout never keeps the token in
 #   .git/config. Only the release, prune, push and feed restore steps get the token in their env; NuGet reads it
@@ -480,7 +481,11 @@ jobs:
       relay_x64_sha256: ${{ steps.hash.outputs.relay_x64_sha256 }}
       relay_arm64_sha256: ${{ steps.hash.outputs.relay_arm64_sha256 }}
       relay_docker_sha256: ${{ steps.hash.outputs.relay_docker_sha256 }}
-      package_sha256: ${{ steps.package.outputs.package_sha256 }}
+      core_package_sha256: ${{ steps.packages.outputs.core_package_sha256 }}
+      native_package_sha256: ${{ steps.packages.outputs.native_package_sha256 }}
+      identity_package_sha256: ${{ steps.packages.outputs.identity_package_sha256 }}
+      requests_package_sha256: ${{ steps.packages.outputs.requests_package_sha256 }}
+      decisionui_package_sha256: ${{ steps.packages.outputs.decisionui_package_sha256 }}
     env:
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
@@ -546,23 +551,37 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-      # The decision screen as a NuGet package, for publish-package. Its artifact's name does not start with build-,
-      # so the release job does not download it.
-      - name: Restore the decision screen (locked)
-        run: dotnet restore src/Verdict.DecisionUi --locked-mode --force
-
-      - name: Pack the decision screen
-        id: package
+      # The five NuGet packages, for publish-package. Their artifact's name does not start with build-, so the release
+      # job does not download it. Restoring Verdict.Requests restores Core, Native and Identity with it.
+      - name: Restore the packages (locked)
         run: |
           set -eu
-          dotnet pack src/Verdict.DecisionUi --no-restore -c Release -p:Version="$RELEASE_VERSION" -o package
-          SUM=$(sha256sum "package/Verdict.DecisionUi.$RELEASE_VERSION.nupkg")
-          echo "package_sha256=${SUM%% *}" >> "$GITHUB_OUTPUT"
+          dotnet restore src/Verdict.Requests --locked-mode --force
+          dotnet restore src/Verdict.DecisionUi --locked-mode --force
 
-      - name: Upload the decision screen
+      - name: Pack the packages
+        id: packages
+        run: |
+          set -eu
+          dotnet pack src/Verdict.Core --no-restore -c Release -p:Version="$RELEASE_VERSION" -o package
+          dotnet pack src/Verdict.Native --no-restore -c Release -p:Version="$RELEASE_VERSION" -o package
+          dotnet pack src/Verdict.Identity --no-restore -c Release -p:Version="$RELEASE_VERSION" -o package
+          dotnet pack src/Verdict.Requests --no-restore -c Release -p:Version="$RELEASE_VERSION" -o package
+          dotnet pack src/Verdict.DecisionUi --no-restore -c Release -p:Version="$RELEASE_VERSION" -o package
+          report() {
+            SUM=$(sha256sum "package/$2.$RELEASE_VERSION.nupkg")
+            echo "$1_package_sha256=${SUM%% *}" >> "$GITHUB_OUTPUT"
+          }
+          report core Verdict.Core
+          report native Verdict.Native
+          report identity Verdict.Identity
+          report requests Verdict.Requests
+          report decisionui Verdict.DecisionUi
+
+      - name: Upload the packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: decision-ui-package
+          name: nuget-packages
           path: package/
           if-no-files-found: error
           compression-level: 0
@@ -783,7 +802,7 @@ jobs:
   publish-package:
     needs: [version, build-linux, release]
     if: needs.version.outputs.skip == 'false'
-    # Builds nothing and runs no repository code: it checks, attests and pushes the package build-linux packed.
+    # Builds nothing and runs no repository code: it checks, attests and pushes the packages build-linux packed.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -803,36 +822,51 @@ jobs:
       - name: Download the package
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: decision-ui-package
+          name: nuget-packages
           path: package
 
-      # Exactly the one package, byte-identical to what build-linux hashed before the upload.
+      # Exactly the five packages, each byte-identical to what build-linux hashed before the upload.
       - name: Check the package
         env:
-          PACKAGE_SHA256: ${{ needs.build-linux.outputs.package_sha256 }}
+          CORE_SHA256: ${{ needs.build-linux.outputs.core_package_sha256 }}
+          NATIVE_SHA256: ${{ needs.build-linux.outputs.native_package_sha256 }}
+          IDENTITY_SHA256: ${{ needs.build-linux.outputs.identity_package_sha256 }}
+          REQUESTS_SHA256: ${{ needs.build-linux.outputs.requests_package_sha256 }}
+          DECISIONUI_SHA256: ${{ needs.build-linux.outputs.decisionui_package_sha256 }}
         run: |
           set -eu
-          FILE="package/Verdict.DecisionUi.$RELEASE_VERSION.nupkg"
           COUNT=$(find package -mindepth 1 | wc -l)
-          if [ "$COUNT" -ne 1 ] || [ ! -f "$FILE" ] || [ -L "$FILE" ]; then
-            echo "The artifact does not hold exactly the one package" >&2
+          if [ "$COUNT" -ne 5 ]; then
+            echo "The artifact does not hold exactly the five packages" >&2
             exit 1
           fi
-          case "$PACKAGE_SHA256" in
-            '' | *[!0-9a-f]*)
-              echo "The reported hash is not 64 lowercase hex characters" >&2
+          check() {
+            FILE="package/$1.$RELEASE_VERSION.nupkg"
+            if [ ! -f "$FILE" ] || [ -L "$FILE" ]; then
+              echo "The artifact does not hold the package $1" >&2
               exit 1
-              ;;
-          esac
-          if [ "${#PACKAGE_SHA256}" -ne 64 ]; then
-            echo "The reported hash is not 64 lowercase hex characters" >&2
-            exit 1
-          fi
-          ACTUAL=$(sha256sum "$FILE")
-          if [ "${ACTUAL%% *}" != "$PACKAGE_SHA256" ]; then
-            echo "The package does not match the hash build-linux reported" >&2
-            exit 1
-          fi
+            fi
+            case "$2" in
+              '' | *[!0-9a-f]*)
+                echo "The reported hash of $1 is not 64 lowercase hex characters" >&2
+                exit 1
+                ;;
+            esac
+            if [ "${#2}" -ne 64 ]; then
+              echo "The reported hash of $1 is not 64 lowercase hex characters" >&2
+              exit 1
+            fi
+            ACTUAL=$(sha256sum "$FILE")
+            if [ "${ACTUAL%% *}" != "$2" ]; then
+              echo "The package $1 does not match the hash build-linux reported" >&2
+              exit 1
+            fi
+          }
+          check Verdict.Core "$CORE_SHA256"
+          check Verdict.Native "$NATIVE_SHA256"
+          check Verdict.Identity "$IDENTITY_SHA256"
+          check Verdict.Requests "$REQUESTS_SHA256"
+          check Verdict.DecisionUi "$DECISIONUI_SHA256"
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -840,7 +874,8 @@ jobs:
           subject-path: package/*.nupkg
 
       # The config holds only the name of the variable; NuGet expands it in memory, so the token is in no argument
-      # and no file. A version that is already there (a re-run) is skipped.
+      # and no file. A package comes after the ones it depends on. A version that is already there (a re-run) is
+      # skipped.
       - name: Push to GitHub Packages
         env:
           PACKAGES_TOKEN: ${{ github.token }}
@@ -863,12 +898,16 @@ jobs:
             </packageSourceCredentials>
           </configuration>
           EOF
+          dotnet nuget push "package/Verdict.Core.$RELEASE_VERSION.nupkg" --source github --configfile "$CONFIG_DIR/nuget.config" --skip-duplicate
+          dotnet nuget push "package/Verdict.Native.$RELEASE_VERSION.nupkg" --source github --configfile "$CONFIG_DIR/nuget.config" --skip-duplicate
+          dotnet nuget push "package/Verdict.Identity.$RELEASE_VERSION.nupkg" --source github --configfile "$CONFIG_DIR/nuget.config" --skip-duplicate
+          dotnet nuget push "package/Verdict.Requests.$RELEASE_VERSION.nupkg" --source github --configfile "$CONFIG_DIR/nuget.config" --skip-duplicate
           dotnet nuget push "package/Verdict.DecisionUi.$RELEASE_VERSION.nupkg" --source github --configfile "$CONFIG_DIR/nuget.config" --skip-duplicate
 
   check-package:
     needs: [version, publish-package]
     if: needs.version.outputs.skip == 'false'
-    # The proof that a consumer can restore the published package and show the screen.
+    # The proof that a consumer can restore the published packages, show the screen, and receive and answer a request.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -890,8 +929,9 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      # The one restore without --locked-mode: PackageHost has no lock file, because the version is new on every run.
-      # The feed may list a new version only after a moment, so the restore is tried at most ten times.
+      # The two restores without --locked-mode: PackageHost and RequestHost have no lock file, because the version is
+      # new on every run. The feed may list a new version only after a moment, so the restores are tried at most ten
+      # times together.
       - name: Restore the package from the feed
         env:
           PACKAGES_TOKEN: ${{ github.token }}
@@ -912,6 +952,10 @@ jobs:
                 <package pattern="*" />
               </packageSource>
               <packageSource key="github">
+                <package pattern="Verdict.Core" />
+                <package pattern="Verdict.Native" />
+                <package pattern="Verdict.Identity" />
+                <package pattern="Verdict.Requests" />
                 <package pattern="Verdict.DecisionUi" />
               </packageSource>
             </packageSourceMapping>
@@ -932,9 +976,23 @@ jobs:
             TRY=$((TRY + 1))
             sleep 15
           done
+          until dotnet restore tests/RequestHost --no-cache --configfile "$CONFIG_DIR/nuget.config" -p:RequestsVersion="$RELEASE_VERSION"; do
+            if [ "$TRY" -ge 10 ]; then
+              echo "The feed did not give version $RELEASE_VERSION in $TRY tries" >&2
+              exit 1
+            fi
+            TRY=$((TRY + 1))
+            sleep 15
+          done
 
       - name: Show the screen
         run: |
           set -eu
           dotnet build tests/PackageHost --no-restore -p:DecisionUiVersion="$RELEASE_VERSION"
           dotnet run --project tests/PackageHost --no-build -p:DecisionUiVersion="$RELEASE_VERSION"
+
+      - name: Receive and answer a request
+        run: |
+          set -eu
+          dotnet build tests/RequestHost --no-restore -p:RequestsVersion="$RELEASE_VERSION"
+          dotnet run --project tests/RequestHost --no-build -p:RequestsVersion="$RELEASE_VERSION"

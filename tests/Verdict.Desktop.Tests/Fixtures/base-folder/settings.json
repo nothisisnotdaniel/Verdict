@@ -1,0 +1,14 @@
+{
+  "version": 4,
+  "name": "Alice",
+  "relayUrl": "http://localhost/",
+  "updates": {
+    "enabled": false,
+    "channel": "develop",
+    "intervalHours": 12
+  },
+  "appearance": {
+    "theme": "cream"
+  },
+  "language": "en"
+}

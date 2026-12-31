@@ -233,7 +233,7 @@ public sealed class SuggestionPageTests : IDisposable
             () =>
             {
                 Assert.Equal("alert", cut.Find("p.suggestion-error").GetAttribute("role"));
-                Assert.Equal(VerdictApp.SaveFailed, cut.Find("p.suggestion-error").TextContent);
+                Assert.Equal(RequestService.SaveFailed, cut.Find("p.suggestion-error").TextContent);
             },
             Wait.Limit);
         Directory.Delete(blocker);
@@ -427,13 +427,13 @@ public sealed class SuggestionPageTests : IDisposable
 
         StaleClick.Click(cut, () => cut.Find("button.accept-suggestion"));
         cut.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.SaveFailed, cut.Find("p.suggestion-error").TextContent), Wait.Limit);
+            () => Assert.Equal(RequestService.SaveFailed, cut.Find("p.suggestion-error").TextContent), Wait.Limit);
         Assert.Equal("alert", cut.Find("p.suggestion-error").GetAttribute("role"));
         Assert.Equal("", cut.Find("div.suggestion-live").TextContent);
 
         StaleClick.Click(cut, () => cut.Find("button.reject-suggestion"));
         cut.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.SaveFailed, cut.Find("p.suggestion-error").TextContent), Wait.Limit);
+            () => Assert.Equal(RequestService.SaveFailed, cut.Find("p.suggestion-error").TextContent), Wait.Limit);
         Assert.Equal("", cut.Find("div.suggestion-live").TextContent);
         Directory.Delete(blocker);
     }

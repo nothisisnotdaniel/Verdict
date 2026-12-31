@@ -54,9 +54,9 @@ public sealed class ReopenInvalidRecordTests : IDisposable
 
     private static List<StoredRequest> RequestsOf(VerdictApp app)
     {
-        FieldInfo field = typeof(VerdictApp).GetField("requests", BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException("VerdictApp has no requests field.");
-        return (List<StoredRequest>)field.GetValue(app)!;
+        FieldInfo field = typeof(RequestService).GetField("requests", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("RequestService has no requests field.");
+        return (List<StoredRequest>)field.GetValue(app.Service)!;
     }
 
     private static RequestRecord SupersedingItself(RequestRecord record)

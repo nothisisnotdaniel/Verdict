@@ -229,7 +229,7 @@ public sealed class InviteTests : IDisposable
         string? result = await bob.AcceptInviteAsync(alice.Invite!.Code);
 
         Assert.Equal("The inviter was added, but your card could not be sent back.", result);
-        Assert.Equal(VerdictApp.InviteReplyNotSent, result);
+        Assert.Equal(RequestService.InviteReplyNotSent, result);
         PeerView peer = Assert.Single(bob.Peers);
         Assert.Equal(alice.OwnId, peer.Id);
         Assert.True(peer.Verified);
@@ -550,7 +550,7 @@ public sealed class InviteTests : IDisposable
         Assert.Null(await bob.AcceptInviteAsync(code));
         List<InviteCode> parsed = Collect(carol);
 
-        Assert.Equal(VerdictApp.InviteNotFound, await carol.AcceptInviteAsync(code));
+        Assert.Equal(RequestService.InviteNotFound, await carol.AcceptInviteAsync(code));
 
         Assert.True(Assert.Single(parsed).IsCleared);
     }
@@ -566,7 +566,7 @@ public sealed class InviteTests : IDisposable
         await PlantAsync(code.Id, Encoding.UTF8.GetBytes(carol.OwnCard!));
         List<InviteCode> parsed = Collect(bob);
 
-        Assert.Equal(VerdictApp.InviteMismatch, await bob.AcceptInviteAsync(code.Text));
+        Assert.Equal(RequestService.InviteMismatch, await bob.AcceptInviteAsync(code.Text));
 
         Assert.True(Assert.Single(parsed).IsCleared);
     }
@@ -582,7 +582,7 @@ public sealed class InviteTests : IDisposable
         relay.Down = true;
         List<InviteCode> parsed = Collect(bob);
 
-        Assert.Equal(VerdictApp.RelayUnreachable, await bob.AcceptInviteAsync(alice.Invite!.Code));
+        Assert.Equal(RequestService.RelayUnreachable, await bob.AcceptInviteAsync(alice.Invite!.Code));
 
         Assert.True(Assert.Single(parsed).IsCleared);
     }
@@ -615,7 +615,7 @@ public sealed class InviteTests : IDisposable
         File.WriteAllText(Path.Combine(outboxFile, "in-the-way"), "x");
         List<InviteCode> parsed = Collect(bob);
 
-        Assert.Equal(VerdictApp.InviteReplyNotSent, await bob.AcceptInviteAsync(alice.Invite!.Code));
+        Assert.Equal(RequestService.InviteReplyNotSent, await bob.AcceptInviteAsync(alice.Invite!.Code));
 
         Assert.True(Assert.Single(parsed).IsCleared);
         Directory.Delete(outboxFile, recursive: true);
@@ -637,7 +637,7 @@ public sealed class InviteTests : IDisposable
     private static List<InviteCode> Collect(VerdictApp app)
     {
         List<InviteCode> codes = [];
-        app.InviteCodeMade = codes.Add;
+        app.Service.InviteCodeMade = codes.Add;
         return codes;
     }
 

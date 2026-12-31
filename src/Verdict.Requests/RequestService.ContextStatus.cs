@@ -2,13 +2,14 @@ using Verdict.Core;
 using Verdict.Core.Intake;
 using Verdict.Identity;
 
-namespace Verdict.Desktop;
+namespace Verdict.Requests;
 
 /// <summary>The status files Context reads (docs/context-status.md): one per request or draft of this instance that
 /// came from Context, written after the request file was saved.</summary>
-internal sealed partial class VerdictApp
+public sealed partial class RequestService
 {
-    private readonly ContextStatusFolder contextStatusFolder;
+    // Null when the host switched the status files off.
+    private readonly ContextStatusFolder? contextStatusFolder;
 
     // The drafts from Context discarded since start whose "discarded" file is not written yet, by request id.
     // Read and written under gate.
@@ -21,6 +22,11 @@ internal sealed partial class VerdictApp
     /// lock, before <paramref name="next"/> replaces the request list.</summary>
     private void NoteDiscardedDrafts(List<StoredRequest> next)
     {
+        if (contextStatusFolder is null)
+        {
+            return;
+        }
+
         foreach (StoredRequest stored in requests)
         {
             if (stored.Record.Status == RequestStatus.Draft
@@ -40,6 +46,11 @@ internal sealed partial class VerdictApp
     /// constructor).</summary>
     private void UpdateContextStatus()
     {
+        if (contextStatusFolder is null)
+        {
+            return;
+        }
+
         if (contextStatuses is null)
         {
             if (contextStatusFolder.ReadAll() is not { } found)
@@ -59,7 +70,7 @@ internal sealed partial class VerdictApp
         {
             if (QuestionStatuses.Of(record, mine, now) is { } status)
             {
-                WriteContextStatus(contextStatuses, status);
+                WriteContextStatus(contextStatusFolder, contextStatuses, status);
             }
         }
 
@@ -74,7 +85,8 @@ internal sealed partial class VerdictApp
 
         foreach ((string request, ContextSource source) in discardedDrafts.ToList())
         {
-            if (WriteContextStatus(contextStatuses, QuestionStatuses.Discarded(source, request, now)))
+            if (WriteContextStatus(
+                contextStatusFolder, contextStatuses, QuestionStatuses.Discarded(source, request, now)))
             {
                 discardedDrafts.Remove(request);
             }
@@ -82,14 +94,15 @@ internal sealed partial class VerdictApp
     }
 
     /// <summary>True when the file holds <paramref name="status"/>, written now or before.</summary>
-    private bool WriteContextStatus(Dictionary<string, QuestionStatus> known, QuestionStatus status)
+    private static bool WriteContextStatus(
+        ContextStatusFolder folder, Dictionary<string, QuestionStatus> known, QuestionStatus status)
     {
         if (known.TryGetValue(status.Request, out QuestionStatus? old) && old.SaysTheSameAs(status))
         {
             return true;
         }
 
-        if (!contextStatusFolder.Write(status))
+        if (!folder.Write(status))
         {
             return false;
         }

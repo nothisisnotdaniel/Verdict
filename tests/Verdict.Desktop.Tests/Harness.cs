@@ -211,7 +211,7 @@ internal sealed class Network : IDisposable
             InboundBytesPerAsker = caps?.BytesPerAsker ?? defaults.InboundBytesPerAsker,
             PeerStore = peerStore,
             NameNormalizer = nameNormalizer,
-            InviteReplyLockWait = inviteReplyLockWait ?? VerdictApp.InviteReplyLockWait,
+            InviteReplyLockWait = inviteReplyLockWait ?? RequestService.InviteReplyLockWait,
         });
         apps.Add(app);
         return app;
@@ -265,6 +265,24 @@ internal sealed class Network : IDisposable
         HttpClient http = relay.CreateClient();
         clients.Add(http);
         return http;
+    }
+
+    /// <summary>The options of a <see cref="RequestService"/> on the data folder <paramref name="name"/> that reaches
+    /// the relay through <paramref name="relaySwitch"/> (job 1155); every switch of the service is on.</summary>
+    public RequestServiceOptions ServiceOptions(string name, byte seed, RelaySwitch relaySwitch)
+    {
+        HttpClient http = relay.CreateDefaultClient(relaySwitch);
+        clients.Add(http);
+        return new RequestServiceOptions
+        {
+            Folder = FolderOf(name),
+            Time = Clock,
+            Random = new FixedRandomSource(seed),
+            Nonces = new FakeNonceSource(),
+            Curve = Instances.Curve,
+            Http = http,
+            Words = word => word,
+        };
     }
 
     /// <summary>Every instance knows every other one.</summary>

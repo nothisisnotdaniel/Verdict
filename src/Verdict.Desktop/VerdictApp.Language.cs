@@ -9,16 +9,7 @@ namespace Verdict.Desktop;
 internal sealed partial class VerdictApp
 {
     /// <summary>The language setting: <c>system</c>, <c>en</c> or <c>de</c>.</summary>
-    public string Language
-    {
-        get
-        {
-            lock (gate)
-            {
-                return settings.Language;
-            }
-        }
-    }
+    public string Language => service.Host.Language;
 
     /// <summary>The texts of the current language; a new instance after each language change.</summary>
     public Texts Texts => texts;
@@ -37,8 +28,8 @@ internal sealed partial class VerdictApp
     }
 
     /// <summary>Saves the language (<c>system</c>, <c>en</c> or <c>de</c>) in settings.json and applies it at once:
-    /// null, <see cref="LanguageRefused"/> for another value (nothing saved), or <see cref="SaveFailed"/> (the old
-    /// language stays). Fires <see cref="Changed"/> after a change.</summary>
+    /// null, <see cref="LanguageRefused"/> for another value (nothing saved), or
+    /// <see cref="RequestService.SaveFailed"/> (the old language stays). Fires <see cref="Changed"/> after a change.</summary>
     public string? SetLanguage(string language)
     {
         if (!VerdictSettings.IsLanguage(language))
@@ -46,24 +37,19 @@ internal sealed partial class VerdictApp
             return LanguageRefused;
         }
 
+        bool changed = false;
         lock (gate)
         {
-            if (string.Equals(settings.Language, language, StringComparison.Ordinal))
+            string? error = service.SaveHostSettings(host =>
             {
-                return null;
+                changed = !string.Equals(host.Language, language, StringComparison.Ordinal);
+                return changed ? new HostSettings(host.Updates, host.Theme, language) : host;
+            });
+            if (error is not null || !changed)
+            {
+                return error;
             }
 
-            VerdictSettings next = new(settings.Name, settings.RelayUrl, settings.Updates, settings.Theme, language);
-            try
-            {
-                settingsStore.Save(next);
-            }
-            catch (Exception error) when (IsStoreError(error))
-            {
-                return SaveFailed;
-            }
-
-            settings = next;
             texts = TextsFor(language);
         }
 

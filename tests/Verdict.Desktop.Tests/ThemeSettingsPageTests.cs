@@ -4,6 +4,7 @@ using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using Verdict.Core;
 using Verdict.Identity;
 
 namespace Verdict.Desktop.Tests;
@@ -142,7 +143,7 @@ public sealed class ThemeSettingsPageTests : IDisposable
 
         cut.WaitForAssertion(() => Assert.Equal("alert", cut.Find("p.theme-message").GetAttribute("role")),
             Wait.Limit);
-        Assert.Equal(VerdictApp.SaveFailed, cut.Find("p.theme-message").TextContent);
+        Assert.Equal(RequestService.SaveFailed, cut.Find("p.theme-message").TextContent);
         Assert.Equal(["Verdict"], Pressed(cut));
         Assert.Equal("verdict", solo.App.StoredTheme);
     }

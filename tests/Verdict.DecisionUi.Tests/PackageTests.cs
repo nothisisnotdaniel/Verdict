@@ -1,14 +1,16 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
+using System.Text;
 using System.Xml.Linq;
 using Verdict.Core.Tests;
 using Verdict.Tests.Shared;
 
 namespace Verdict.DecisionUi.Tests;
 
-/// <summary>Job 1104 (AC-4, AC-11): the library, copied to a temp folder and packed there, is a package that
-/// <c>tests/PackageHost</c> restores from that folder and shows. No network and no write to the machine's packages
+/// <summary>Jobs 1104 and 1155: the five libraries, copied to a temp folder and packed there, are packages that
+/// <c>tests/PackageHost</c> (the decision screen) and <c>tests/RequestHost</c> (a proposer and a decider without a
+/// user interface) restore from that folder and run. No network and no write to the machine's packages
 /// folder: the only source is the temp folder, and the machine's packages are the read-only fallback.</summary>
 public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
 {
@@ -21,11 +23,11 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
         this.library = library;
     }
 
-    // AC-11
+    // Job 1104, AC-11; job 1155: Verdict.Core, where SafeText is, is its second dependency.
     [Fact]
-    public void ThePackageHasItsIdVersionRepositoryAssemblyStylesheetAndOneDependency()
+    public void ThePackageHasItsIdVersionRepositoryAssemblyStylesheetAndTwoDependencies()
     {
-        using ZipArchive package = ZipFile.OpenRead(library.Package);
+        using ZipArchive package = ZipFile.OpenRead(library.PackageOf("Verdict.DecisionUi"));
         string[] entries = [.. package.Entries.Select(entry => entry.FullName)];
         using Stream stream = package.GetEntry("Verdict.DecisionUi.nuspec")!.Open();
         XElement metadata = XDocument.Load(stream).Root!.Elements().Single(
@@ -36,10 +38,8 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
         Assert.Equal(
             "https://github.com/nothisisnotdaniel/Verdict",
             (string?)metadata.Elements().Single(element => element.Name.LocalName == "repository").Attribute("url"));
-        XElement dependency = Assert.Single(
-            metadata.Descendants(), element => element.Name.LocalName == "dependency");
-        Assert.Equal("Microsoft.AspNetCore.Components.Web", (string?)dependency.Attribute("id"));
-        Assert.Equal("9.0.1", (string?)dependency.Attribute("version"));
+        Assert.Equal(
+            ["Microsoft.AspNetCore.Components.Web 9.0.1", "Verdict.Core " + Version], Dependencies(metadata));
         Assert.DoesNotContain(metadata.Descendants(), element => element.Name.LocalName == "frameworkReference");
         Assert.Contains("lib/net10.0/Verdict.DecisionUi.dll", entries);
         Assert.Contains("staticwebassets/decision.css", entries);
@@ -47,11 +47,94 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
         Assert.Contains("decision-ui.md", entries);
     }
 
-    // AC-4
+    // Job 1155, AC-1: each package holds its one assembly, its licence and its readme, and names exactly the
+    // packages it needs, Verdict's own at the same version.
+    [Theory]
+    [InlineData("Verdict.Core", "model.md", "")]
+    [InlineData("Verdict.Native", "native.md", "")]
+    [InlineData(
+        "Verdict.Identity", "identity.md",
+        "BouncyCastle.Cryptography 2.6.2;Verdict.Core " + Version + ";Verdict.Native " + Version)]
+    [InlineData("Verdict.Requests", "requests.md", "Verdict.Core " + Version + ";Verdict.Identity " + Version)]
+    public void EachLibraryPackageHasItsMetadataAndExactlyItsDependencies(
+        string id, string readme, string dependencies)
+    {
+        using ZipArchive package = ZipFile.OpenRead(library.PackageOf(id));
+        string[] entries = [.. package.Entries.Select(entry => entry.FullName)];
+        using Stream stream = package.GetEntry(id + ".nuspec")!.Open();
+        XElement metadata = XDocument.Load(stream).Root!.Elements().Single(
+            element => element.Name.LocalName == "metadata");
+
+        Assert.Equal(id, Value(metadata, "id"));
+        Assert.Equal(Version, Value(metadata, "version"));
+        Assert.Equal("LICENSE.md", Value(metadata, "license"));
+        Assert.Equal(readme, Value(metadata, "readme"));
+        Assert.Equal(
+            "https://github.com/nothisisnotdaniel/Verdict",
+            (string?)metadata.Elements().Single(element => element.Name.LocalName == "repository").Attribute("url"));
+        Assert.Equal(dependencies.Split(';', StringSplitOptions.RemoveEmptyEntries), Dependencies(metadata));
+        Assert.DoesNotContain(metadata.Descendants(), element => element.Name.LocalName == "frameworkReference");
+        Assert.Equal(
+            ["lib/net10.0/" + id + ".dll"],
+            entries.Where(entry => entry.StartsWith("lib/", StringComparison.Ordinal)));
+        Assert.Contains("LICENSE.md", entries);
+        Assert.Contains(readme, entries);
+    }
+
+    // Job 1155: the packages may become public, so none holds symbols, or the folder it was built in (an assembly
+    // names its PDB file, which Directory.Build.props maps).
+    [Theory]
+    [InlineData("Verdict.Core")]
+    [InlineData("Verdict.Native")]
+    [InlineData("Verdict.Identity")]
+    [InlineData("Verdict.Requests")]
+    [InlineData("Verdict.DecisionUi")]
+    public void NoPackageHoldsSymbolsOrTheFolderItWasBuiltIn(string id)
+    {
+        using ZipArchive package = ZipFile.OpenRead(library.PackageOf(id));
+
+        Assert.DoesNotContain(
+            package.Entries, entry => entry.FullName.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase));
+        foreach (ZipArchiveEntry entry in package.Entries)
+        {
+            using Stream stream = entry.Open();
+            using MemoryStream copy = new();
+            stream.CopyTo(copy);
+            byte[] bytes = copy.ToArray();
+            foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode })
+            {
+                Assert.True(bytes.AsSpan().IndexOf(encoding.GetBytes(library.FolderName)) < 0, entry.FullName);
+            }
+        }
+    }
+
+    // Job 1155, AC-1, AC-5, AC-6: the host knows the packages only.
+    [Fact]
+    public void AHostWithoutAUserInterfaceReceivesAndAnswersARequest()
+    {
+        string host = library.CopyHost("RequestHost");
+        string version = "-p:RequestsVersion=" + Version;
+
+        library.Dotnet("restore", host, "--configfile", library.Config, version);
+        library.Dotnet("build", host, "--no-restore", version);
+        string output = library.Dotnet("run", "--project", host, "--no-build", version);
+
+        Assert.Contains("The request was received, answered and guarded.", output, StringComparison.Ordinal);
+        foreach (string id in new[] { "verdict.core", "verdict.native", "verdict.identity", "verdict.requests" })
+        {
+            Assert.True(Directory.Exists(Path.Combine(library.Packages, id, Version)), id);
+        }
+
+        // AC-6: a step that does not hold ends the host with a failure.
+        ExpectFailure(host, version, "byte", "Failed: a request with a changed byte is not in the inbox");
+        ExpectFailure(host, version, "stranger", "Failed: a request from an unknown sender is not in the inbox");
+    }
+
+    // Job 1104, AC-4
     [Fact]
     public void AHostRestoresThePackageAndShowsTheScreen()
     {
-        string host = library.CopyHost();
+        string host = library.CopyHost("PackageHost");
 
         library.Dotnet("restore", host, "--configfile", library.Config, "-p:DecisionUiVersion=" + Version);
         library.Dotnet("build", host, "--no-restore", "-p:DecisionUiVersion=" + Version);
@@ -61,11 +144,12 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
         Assert.True(Directory.Exists(Path.Combine(library.Packages, "verdict.decisionui", Version)));
     }
 
-    // The host is not part of the solution and is the only project without a lock file (AC-12).
+    // The two hosts are not part of the solution and are the only projects without a lock file (job 1104, AC-12).
     [Fact]
-    public void OnlyTheHostTurnsTheLockFileOff()
+    public void OnlyTheTwoHostsTurnTheLockFileOff()
     {
         Assert.DoesNotContain("PackageHost", RepoFiles.ReadText("Verdict.slnx"), StringComparison.Ordinal);
+        Assert.DoesNotContain("RequestHost", RepoFiles.ReadText("Verdict.slnx"), StringComparison.Ordinal);
         string separator = Path.DirectorySeparatorChar.ToString();
         string[] projects = new[] { "src", "tests" }
             .SelectMany(folder => Directory.GetFiles(RepoFiles.PathOf(folder), "*.*proj", SearchOption.AllDirectories))
@@ -75,9 +159,28 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
                 && (text.Contains("RestorePackagesWithLockFile", StringComparison.Ordinal)
                     || text.Contains("RestoreLockedMode", StringComparison.Ordinal)))
             .Select(file => Path.GetFileName(file))
+            .Order(StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(["PackageHost.csproj"], projects);
+        Assert.Equal(["PackageHost.csproj", "RequestHost.csproj"], projects);
+    }
+
+    private void ExpectFailure(string host, string version, string broken, string message)
+    {
+        (int exitCode, string output) = library.Run(
+            "run", "--project", host, "--no-build", version, "--", "--break", broken);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains(message, output, StringComparison.Ordinal);
+    }
+
+    private static string[] Dependencies(XElement metadata)
+    {
+        return metadata.Descendants()
+            .Where(element => element.Name.LocalName == "dependency")
+            .Select(element => (string?)element.Attribute("id") + " " + (string?)element.Attribute("version"))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
     }
 
     private static string? Value(XElement metadata, string name)
@@ -85,14 +188,18 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
         return metadata.Elements().Single(element => element.Name.LocalName == name).Value;
     }
 
-    /// <summary>The library's sources in a temp folder of their own, packed into its <c>feed</c> folder.</summary>
+    /// <summary>The five libraries' sources in a temp folder of their own, packed into its <c>feed</c>
+    /// folder.</summary>
     public sealed class PackedLibrary : IDisposable
     {
         // Below the 120 s of the hang blame, so a hanging dotnet fails with its command and output.
         private static readonly TimeSpan Limit = TimeSpan.FromSeconds(100);
 
+        private static readonly string[] Libraries =
+            ["Verdict.Core", "Verdict.Native", "Verdict.Identity", "Verdict.Requests", "Verdict.DecisionUi"];
+
         private readonly string root =
-            Path.Combine(Path.GetTempPath(), "verdict-package-" + Guid.NewGuid().ToString("N"));
+            Path.Combine(RealTempPath(), "verdict-package-" + Guid.NewGuid().ToString("N"));
 
         public PackedLibrary()
         {
@@ -111,22 +218,48 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
 
         public string Config => Path.Combine(root, "nuget.config");
 
-        public string Package => Path.Combine(root, "feed", "Verdict.DecisionUi." + Version + ".nupkg");
+        // On macOS the temp folder is under /var, a link to /private/var. The compiler names its files by the real
+        // path, so the build must start from that one for PathMap (Directory.Build.props) to fit.
+        private static string RealTempPath()
+        {
+            string temp = Path.GetTempPath();
+            return OperatingSystem.IsMacOS() && temp.StartsWith("/var/", StringComparison.Ordinal)
+                ? "/private" + temp
+                : temp;
+        }
+
+        /// <summary>The temp folder's own name, which only its paths hold.</summary>
+        public string FolderName => Path.GetFileName(root);
+
+        public string PackageOf(string id)
+        {
+            return Path.Combine(root, "feed", id + "." + Version + ".nupkg");
+        }
 
         public void Dispose()
         {
-            TempFolders.Delete(root);
+            // The same folder by the temp path's own spelling, the only one TempFolders accepts.
+            TempFolders.Delete(Path.Combine(Path.GetTempPath(), FolderName));
         }
 
-        public string CopyHost()
+        public string CopyHost(string name)
         {
-            string host = Path.Combine(root, "tests", "PackageHost");
-            Copy(RepoFiles.PathOf("tests", "PackageHost"), host);
+            string host = Path.Combine(root, "tests", name);
+            Copy(RepoFiles.PathOf("tests", name), host);
             return host;
         }
 
-        /// <summary>Runs <c>dotnet</c> to its end, bounded by <see cref="Limit"/>, and returns its output.</summary>
+        /// <summary>As <see cref="Run"/>, for a command that must succeed; returns its output.</summary>
         public string Dotnet(params string[] arguments)
+        {
+            (int exitCode, string text) = Run(arguments);
+            Assert.True(exitCode == 0, $"dotnet {string.Join(' ', arguments)} failed:\n{text}");
+            return text;
+        }
+
+        /// <summary>Runs <c>dotnet</c> to its end, bounded by <see cref="Limit"/>, and returns its exit code and
+        /// output.</summary>
+        public (int ExitCode, string Output) Run(params string[] arguments)
         {
             ProcessStartInfo start = new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
             {
@@ -172,19 +305,21 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
             string text = Task.WhenAll(output, error).Wait(TimeSpan.FromSeconds(10))
                 ? output.Result + error.Result
                 : "(its output did not end)";
-            Assert.True(
-                ended && process.ExitCode == 0,
-                $"dotnet {string.Join(' ', arguments)} {(ended ? "failed" : "did not end in time")}:\n{text}");
-            return text;
+            Assert.True(ended, $"dotnet {string.Join(' ', arguments)} did not end in time:\n{text}");
+            return (process.ExitCode, text);
         }
 
         private void Pack()
         {
-            string project = Path.Combine(root, "src", "Verdict.DecisionUi");
-            Copy(RepoFiles.PathOf("src", "Verdict.DecisionUi"), project);
+            foreach (string name in Libraries)
+            {
+                Copy(RepoFiles.PathOf("src", name), Path.Combine(root, "src", name));
+            }
+
             foreach (string file in new[]
             {
-                "Directory.Build.props", "Verdict.snk", "LICENSE.md", "docs/decision-ui.md",
+                "Directory.Build.props", "Verdict.snk", "LICENSE.md", "docs/decision-ui.md", "docs/identity.md",
+                "docs/model.md", "docs/native.md", "docs/requests.md",
             })
             {
                 string target = Path.Combine([root, .. file.Split('/')]);
@@ -201,8 +336,14 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
                     new XElement("clear"),
                     new XElement("add", new XAttribute("key", "test"), new XAttribute("value", feed))))).Save(Config);
 
-            Dotnet("restore", project, "--locked-mode", "--force", "--configfile", Config);
-            Dotnet("pack", project, "--no-restore", "-c", "Release", "-p:Version=" + Version, "-o", feed);
+            // One solution, so the five are restored and packed by one command each.
+            string solution = Path.Combine(root, "Packages.slnx");
+            new XDocument(new XElement(
+                "Solution",
+                Libraries.Select(name => new XElement(
+                    "Project", new XAttribute("Path", $"src/{name}/{name}.csproj"))))).Save(solution);
+            Dotnet("restore", solution, "--locked-mode", "--force", "--configfile", Config);
+            Dotnet("pack", solution, "--no-restore", "-c", "Release", "-p:Version=" + Version, "-o", feed);
         }
 
         private static string MachinePackages()

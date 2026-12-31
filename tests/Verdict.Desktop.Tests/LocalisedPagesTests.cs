@@ -167,9 +167,9 @@ public sealed partial class LocalisedPagesTests : IDisposable
         (string? key, string? error) = trio.A.Send(draft);
 
         Assert.Null(key);
-        Assert.Equal(VerdictApp.DraftUnknown, error);
+        Assert.Equal(RequestService.DraftUnknown, error);
         string shown = trio.A.Texts.Fixed(error)!;
-        Assert.Equal(Resx("Fixed.de.resx")[VerdictApp.DraftUnknown], shown);
+        Assert.Equal(Resx("Fixed.de.resx")[RequestService.DraftUnknown], shown);
         Assert.NotEqual(error, shown);
     }
 

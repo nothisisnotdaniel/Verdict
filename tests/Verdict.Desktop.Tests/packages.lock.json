@@ -724,7 +724,8 @@
       "verdict.decisionui": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.AspNetCore.Components.Web": "[9.0.1, )"
+          "Microsoft.AspNetCore.Components.Web": "[9.0.1, )",
+          "Verdict.Core": "[1.0.0, )"
         }
       },
       "verdict.desktop": {
@@ -734,7 +735,8 @@
           "Velopack": "[1.2.161, )",
           "Verdict.Core": "[1.0.0, )",
           "Verdict.DecisionUi": "[1.0.0, )",
-          "Verdict.Identity": "[1.0.0, )"
+          "Verdict.Identity": "[1.0.0, )",
+          "Verdict.Requests": "[1.0.0, )"
         }
       },
       "verdict.identity": {
@@ -747,6 +749,13 @@
       },
       "verdict.native": {
         "type": "Project"
+      },
+      "verdict.requests": {
+        "type": "Project",
+        "dependencies": {
+          "Verdict.Core": "[1.0.0, )",
+          "Verdict.Identity": "[1.0.0, )"
+        }
       }
     }
   }
