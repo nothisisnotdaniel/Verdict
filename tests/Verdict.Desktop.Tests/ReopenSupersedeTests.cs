@@ -200,7 +200,7 @@ public sealed class ReopenSupersedeTests : IDisposable
         string key = await DecidedAsync(hours: 72);
 
         Assert.Equal("Only the proposer can reopen a request.", trio.B.Reopen(key, null));
-        Assert.Equal(VerdictApp.ReopenNotAsker, trio.C.Reopen(key, null));
+        Assert.Equal(RequestService.ReopenNotAsker, trio.C.Reopen(key, null));
         Assert.Equal("The request is not known.", trio.A.Reopen("nobody/none", null));
         Assert.Equal(
             "The deadline must be in the future.", trio.A.Reopen(key, trio.Net.Clock.GetUtcNow()));
@@ -315,8 +315,8 @@ public sealed class ReopenSupersedeTests : IDisposable
         int outbox = new FileOutboxStore(trio.Net.FolderOf("Alice")).Items.Count;
 
         cut.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.SupersededChanged, cut.Find("span.check").TextContent), Wait.Limit);
-        Assert.Equal("The superseded decision has changed; choose it again.", VerdictApp.SupersededChanged);
+            () => Assert.Equal(RequestService.SupersededChanged, cut.Find("span.check").TextContent), Wait.Limit);
+        Assert.Equal("The superseded decision has changed; choose it again.", RequestService.SupersededChanged);
         Assert.Equal("status", cut.Find("span.check").GetAttribute("role"));
         Assert.True(cut.Find("button.send").HasAttribute("disabled"));
         Assert.Single(trio.A.Sent);

@@ -154,16 +154,7 @@ internal sealed partial class VerdictApp
     }
 
     /// <summary>The stored theme choice, as written in settings.json.</summary>
-    public string StoredTheme
-    {
-        get
-        {
-            lock (gate)
-            {
-                return settings.Theme;
-            }
-        }
-    }
+    public string StoredTheme => service.Host.Theme;
 
     /// <summary>The choice that applies: the stored one, or <c>system</c> when it names a theme that is gone or
     /// refused, a preset the app does not ship, or is not known.</summary>
@@ -190,7 +181,8 @@ internal sealed partial class VerdictApp
     }
 
     /// <summary>Saves the theme choice in settings.json: null, <see cref="ThemeGone"/> when the choice names
-    /// nothing that exists (nothing saved), or <see cref="SaveFailed"/> (the old choice stays).</summary>
+    /// nothing that exists (nothing saved), or <see cref="RequestService.SaveFailed"/> (the old choice
+    /// stays).</summary>
     public string? SetTheme(string choice)
     {
         ArgumentNullException.ThrowIfNull(choice);
@@ -229,7 +221,7 @@ internal sealed partial class VerdictApp
     }
 
     /// <summary>Writes a new theme and chooses it: null with the new choice in <paramref name="created"/>,
-    /// <see cref="ThemeNameInvalid"/> (nothing written) or <see cref="SaveFailed"/>.</summary>
+    /// <see cref="ThemeNameInvalid"/> (nothing written) or <see cref="RequestService.SaveFailed"/>.</summary>
     public string? CreateTheme(
         string name,
         ThemeBase baseTheme,
@@ -249,9 +241,9 @@ internal sealed partial class VerdictApp
         {
             theme = themeStore.Create(name, baseTheme, colours, cardColours);
         }
-        catch (Exception error) when (IsStoreError(error))
+        catch (Exception error) when (RequestService.IsStoreError(error))
         {
-            return SaveFailed;
+            return RequestService.SaveFailed;
         }
 
         created = ThemeChoice.Custom(theme.Slug);
@@ -262,7 +254,8 @@ internal sealed partial class VerdictApp
     }
 
     /// <summary>Writes the theme <paramref name="slug"/> anew: null, <see cref="ThemeNameInvalid"/>,
-    /// <see cref="ThemeGone"/> when its file has gone (nothing written) or <see cref="SaveFailed"/>.</summary>
+    /// <see cref="ThemeGone"/> when its file has gone (nothing written) or
+    /// <see cref="RequestService.SaveFailed"/>.</summary>
     public string? SaveCustomTheme(
         string slug,
         string name,
@@ -286,9 +279,9 @@ internal sealed partial class VerdictApp
         {
             themeStore.Save(slug, name, baseTheme, colours, cardColours);
         }
-        catch (Exception error) when (IsStoreError(error))
+        catch (Exception error) when (RequestService.IsStoreError(error))
         {
-            return SaveFailed;
+            return RequestService.SaveFailed;
         }
 
         ThemeChanged?.Invoke();
@@ -297,7 +290,7 @@ internal sealed partial class VerdictApp
     }
 
     /// <summary>Renames the theme <paramref name="slug"/> (the slug stays): null, <see cref="ThemeNameInvalid"/>,
-    /// <see cref="ThemeGone"/> or <see cref="SaveFailed"/>.</summary>
+    /// <see cref="ThemeGone"/> or <see cref="RequestService.SaveFailed"/>.</summary>
     public string? RenameTheme(string slug, string name)
     {
         ArgumentNullException.ThrowIfNull(slug);
@@ -315,9 +308,9 @@ internal sealed partial class VerdictApp
         {
             return ThemeGone;
         }
-        catch (Exception error) when (IsStoreError(error))
+        catch (Exception error) when (RequestService.IsStoreError(error))
         {
-            return SaveFailed;
+            return RequestService.SaveFailed;
         }
 
         RaiseChanged();
@@ -325,7 +318,8 @@ internal sealed partial class VerdictApp
     }
 
     /// <summary>Deletes the file of the theme <paramref name="slug"/> and nothing else: null, <see cref="ThemeGone"/>
-    /// or <see cref="SaveFailed"/>. A chosen theme that is deleted resolves to System; settings.json keeps it.
+    /// or <see cref="RequestService.SaveFailed"/>. A chosen theme that is deleted resolves to System;
+    /// settings.json keeps it.
     /// </summary>
     public string? DeleteTheme(string slug)
     {
@@ -338,9 +332,9 @@ internal sealed partial class VerdictApp
         {
             return ThemeGone;
         }
-        catch (Exception error) when (IsStoreError(error))
+        catch (Exception error) when (RequestService.IsStoreError(error))
         {
-            return SaveFailed;
+            return RequestService.SaveFailed;
         }
 
         ThemeChanged?.Invoke();
@@ -389,21 +383,6 @@ internal sealed partial class VerdictApp
 
     private string? SaveTheme(string choice)
     {
-        lock (gate)
-        {
-            VerdictSettings next = new(settings.Name, settings.RelayUrl, settings.Updates, choice, settings.Language);
-            try
-            {
-                settingsStore.Save(next);
-            }
-            catch (Exception error) when (IsStoreError(error))
-            {
-                return SaveFailed;
-            }
-
-            settings = next;
-        }
-
-        return null;
+        return service.SaveHostSettings(host => new HostSettings(host.Updates, choice, host.Language));
     }
 }

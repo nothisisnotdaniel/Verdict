@@ -58,9 +58,9 @@ A request that supersedes a decision but is still open leaves the old one `decid
 ## How Verdict writes it
 
 - Only for requests and drafts this instance asked that have a `ContextSource`. A peer's instance writes none.
-- `VerdictApp` updates the files after each successful save of `requests.json`, inside the app lock, so a file never
-  shows a state that was not saved. It does so again when the app opens and in `CheckDeadlines` (every 60 s). A file
-  that already says the right thing is not written, so it keeps its `updated`.
+- `RequestService` ([requests.md](requests.md)) updates the files after each successful save of `requests.json`, inside
+  the app lock, so a file never shows a state that was not saved. It does so again when the app opens and in
+  `CheckDeadlines` (every 60 s). A file that already says the right thing is not written, so it keeps its `updated`.
 - When the app opens it reads the folder once: missing, broken or outdated files are written, and a `draft` file whose
   request is no longer stored becomes `discarded`. Afterwards it remembers what each file says, so a file deleted while
   Verdict runs comes back with the next change of its request or the next start.

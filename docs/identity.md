@@ -21,7 +21,9 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
   `InstanceKeys` (implements `IIdentityKeys` and the relay client's `IRelaySigner`), `KeyStore`, `PeerStore`, and
   internally `OwnerOnlyFile` (file and folder checks) and `NativeFile` (the native open and `fstat`).
   It also holds the desktop's `SettingsStore`, `RequestStore` and `FileOutboxStore` (internally `JsonFile`), checked
-  and written like `peers.json` ([desktop.md](desktop.md)). Desktop references it; Context can reference it too.
+  and written like `peers.json` ([desktop.md](desktop.md)). `Verdict.Requests` and
+  Desktop reference it. It is published as the package `Verdict.Identity`, which `Verdict.Requests` brings with it
+  ([requests.md](requests.md)).
 
 ## Keys on disk
 
@@ -188,16 +190,15 @@ What the code gives and does not give:
   before. NFKC and not NFC because the key only decides whether a sender is marked Verified without a compare,
   so folding more is the safe side; the key is never stored or shown. A name that still cannot be normalised (in
   one of its readings) has no key, and the reply is then not marked Verified: taking a reply never throws on a
-  name (a test seam, `VerdictAppOptions.NameNormalizer`, which the app never sets, makes the normaliser throw to
-  check this). This check catches only names that differ in
-  these ways; any other difference gives another key, even where the pages show the two names alike. One known
-  gap is letters of another script that look the same (homoglyphs, a Cyrillic "о" for a Latin "o"), and any
-  other blank-looking code point than the three fillers above in place of a space. A sender with such a name
-  is still marked Verified, so these stay with the fingerprint compare, as for a pasted card. With the exact name
-  of a known peer, `PeerBook.Add` also clears that peer's Verified flag, as a pasted card of that name does:
-  whoever holds a code can so make the inviter compare one fingerprint again, and nothing more.
-  The Peers page says so in a fixed line under the note
-  ([desktop.md](desktop.md), "Pages"), and the peer list shows both as Unverified.
+  name (a test seam, `RequestServiceOptions.NameNormalizer`, internal and never set by the app, makes the normaliser
+  throw to check this). This check catches only names that differ in these ways; any other difference gives another key,
+  even where the pages show the two names alike. One known gap is letters of another script that look the same
+  (homoglyphs, a Cyrillic "о" for a Latin "o"), and any other blank-looking code point than the three fillers above in
+  place of a space. A sender with such a name is still marked Verified, so these stay with the fingerprint compare, as
+  for a pasted card. With the exact name of a known peer, `PeerBook.Add` also clears that peer's Verified flag, as a
+  pasted card of that name does: whoever holds a code can so make the inviter compare one fingerprint again, and nothing
+  more. The Peers page says so in a fixed line under the note ([desktop.md](desktop.md), "Pages"), and the peer list
+  shows both as Unverified.
 - Both apps mark the other side Verified without a fingerprint compare: the code is the out-of-band check, just
   as the manual compare is worth as much as the channel used to compare. Both cover the signing key and the
   sealing key: the code's check covers the whole card (see the check above), the reply's proof covers the whole
@@ -357,12 +358,12 @@ programs until both are updated; nothing else breaks, and no message is refused.
 `peers.json` with the book it loaded at its start, which drops a peer the other app added since. Update Verdict
 before Context shares its data folder.
 
-The desktop app uses `Change` for `AddPeer`, `MarkPeerVerified` and `RemovePeerVerification` (the mark checks,
-inside the change, that the saved card still has the compared name and fingerprint, job 822) and `LoadIfChanged` before each received message
-([desktop.md](desktop.md)). Since job 814 it waits for the lock (`LockForChange`) outside its state lock, off the
-UI thread for the pages' calls, and only then takes the state lock for `Change(held, …)`; a peer change that times
-out says "The data folder is in use by another program.". A received `invite-reply` is taken under the state
-lock, so it tries the lock once with no wait; while another program holds it the blob stays on the relay and the
+The app (`RequestService`) uses `Change` for `AddPeer`, `MarkPeerVerified` and `RemovePeerVerification` (the mark
+checks, inside the change, that the saved card still has the compared name and fingerprint, job 822) and `LoadIfChanged`
+before each received message ([desktop.md](desktop.md)). Since job 814 it waits for the lock (`LockForChange`) outside
+its state lock, off the UI thread for the pages' calls, and only then takes the state lock for `Change(held, …)`; a peer
+change that times out says "The data folder is in use by another program.". A received `invite-reply` is taken under the
+state lock, so it tries the lock once with no wait; while another program holds it the blob stays on the relay and the
 next poll tries again. The wait itself (10 s) and the lock file are unchanged.
 
 ### Strong name
@@ -379,10 +380,10 @@ Context does with `Context.snk`:
   assembly, so the name is an identity, not a protection.
 - `VerdictPublicKey` in `Directory.Build.props` is the hex text of that file. Every `InternalsVisibleTo` names its
   friend with `Key="$(VerdictPublicKey)"`; a friend without the key no longer compiles.
-- `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs`, `Verdict.Native` and `Verdict.DecisionUi` build without
-  `CS8002` (BouncyCastle is strong-named).
+- `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs`, `Verdict.Native`, `Verdict.DecisionUi` and
+  `Verdict.Requests` build without `CS8002` (BouncyCastle is strong-named).
   Only `Verdict.Desktop` turns the warning off, for `Photino.Blazor` and `Photino.NET`, which have no strong name.
-- `StrongNameTests` check the token of the five libraries, the file's size and kind, and the friends' keys.
+- `StrongNameTests` check the token of the six libraries, the file's size and kind, and the friends' keys.
 
 ## Envelope (one message, one recipient)
 

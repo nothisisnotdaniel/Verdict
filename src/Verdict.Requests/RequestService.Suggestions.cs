@@ -3,13 +3,13 @@ using Verdict.Core.Messages;
 using Verdict.Core.Relay;
 using Verdict.Identity;
 
-namespace Verdict.Desktop;
+namespace Verdict.Requests;
 
 /// <summary>Suggestions (job 826, docs/desktop.md, "Suggestions"): a decider or consulted person sends the proposer a
 /// signed <c>suggestion</c> to change an option, pro or con; the proposer accepts it (the change is applied, saved and
 /// sent to every participant as an update) or rejects it, and either way sends a <c>suggestion-answer</c> to the
 /// author.</summary>
-internal sealed partial class VerdictApp
+public sealed partial class RequestService
 {
     public const string SuggestionTooLarge = "The suggestion is too large to send.";
     public const string SuggestionNotProposed = "The suggestion is for a request this instance did not propose.";

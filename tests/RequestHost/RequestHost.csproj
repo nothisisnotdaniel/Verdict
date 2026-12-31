@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A host without a user interface that knows Verdict.Requests only as a package (docs/requests.md): a proposer and
+       a decider exchange a request over a relay in memory, and it exits non-zero when a step fails. Not in
+       Verdict.slnx: PackageTests and the release workflow restore it with -p:RequestsVersion=<version> and a config
+       that names the feed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- Like tests/PackageHost without a lock file: it restores a new package version on every run. -->
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <RestoreLockedMode>false</RestoreLockedMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Verdict.Requests" Version="[$(RequestsVersion)]" />
+  </ItemGroup>
+
+</Project>

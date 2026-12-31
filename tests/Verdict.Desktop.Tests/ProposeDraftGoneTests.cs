@@ -66,7 +66,7 @@ public sealed class ProposeDraftGoneTests : IDisposable
         Assert.Equal("Which editor?", request.Question);
         Assert.Null(request.ContextNote);
         Assert.Null(request.ContextKey);
-        Assert.DoesNotContain(VerdictApp.DraftUnknown, cut.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain(RequestService.DraftUnknown, cut.Markup, StringComparison.Ordinal);
         Assert.Empty(cut.FindAll(".error"));
     }
 
@@ -105,7 +105,7 @@ public sealed class ProposeDraftGoneTests : IDisposable
         Assert.Equal("Which store, really?", request.Question);
         Assert.Null(request.ContextNote);
         Assert.Null(request.ContextKey);
-        Assert.DoesNotContain(VerdictApp.DraftUnknown, cut.Markup, StringComparison.Ordinal);
+        Assert.DoesNotContain(RequestService.DraftUnknown, cut.Markup, StringComparison.Ordinal);
         Assert.Empty(cut.FindAll(".error"));
     }
 

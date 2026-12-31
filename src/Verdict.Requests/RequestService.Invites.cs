@@ -5,13 +5,13 @@ using Verdict.Core.Messages;
 using Verdict.Core.Relay;
 using Verdict.Identity;
 
-namespace Verdict.Desktop;
+namespace Verdict.Requests;
 
 /// <summary>One-time invite codes (docs/desktop.md, "Invite codes"): the inviter parks its card on the relay and
 /// shares a short code; the invitee takes the card with it, gets the inviter as a Verified peer and sends its own
 /// card back as a sealed <c>invite-reply</c> with a proof made from the code, so the inviter gains the invitee
 /// too.</summary>
-internal sealed partial class VerdictApp
+public sealed partial class RequestService
 {
     public const string InviteNeedsName = "Set your name before you make an invite.";
     public const string InviteNeedsRelay = "Set a relay before you use invites.";

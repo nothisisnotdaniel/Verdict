@@ -11,7 +11,7 @@ namespace Verdict.Desktop.Tests;
 
 /// <summary>Job 814: a peer change waits for the identity lock off the caller's thread and outside the state lock,
 /// the Peers page shows the clicked button busy meanwhile, and a lock held past the wait gives
-/// <see cref="VerdictApp.FolderInUse"/>. The lock is held by the test (<see cref="Network.HoldLock"/>); a long-wait
+/// <see cref="RequestService.FolderInUse"/>. The lock is held by the test (<see cref="Network.HoldLock"/>); a long-wait
 /// store (<see cref="Network.PatientPeers"/>) keeps a change pending until the test releases it, a zero-wait store
 /// (<see cref="Network.ImpatientPeers"/>) makes it time out at once.</summary>
 public sealed class PeerLockWaitTests : IDisposable
@@ -31,8 +31,8 @@ public sealed class PeerLockWaitTests : IDisposable
     [Fact]
     public void FolderInUse_IsTheLockText()
     {
-        Assert.Equal(IdentityLock.InUse, VerdictApp.FolderInUse);
-        Assert.Equal("The data folder is in use by another program.", VerdictApp.FolderInUse);
+        Assert.Equal(IdentityLock.InUse, RequestService.FolderInUse);
+        Assert.Equal("The data folder is in use by another program.", RequestService.FolderInUse);
     }
 
     // AC-4
@@ -121,7 +121,7 @@ public sealed class PeerLockWaitTests : IDisposable
         Task<string?> bad = alice.AddPeerAsync("not a card");
 
         Assert.True(unknown.IsCompleted);
-        Assert.Equal(VerdictApp.PeerUnknown, await unknown);
+        Assert.Equal(RequestService.PeerUnknown, await unknown);
         Assert.True(bad.IsCompleted);
         Assert.NotNull(await bad);
         Assert.Equal(2, Volatile.Read(ref changes));
@@ -143,11 +143,11 @@ public sealed class PeerLockWaitTests : IDisposable
 
         using (net.HoldLock("Bob"))
         {
-            Assert.Equal(VerdictApp.FolderInUse, bob.AddPeer(dave.OwnCard!));
-            Assert.Equal(VerdictApp.FolderInUse, await bob.AddPeerAsync(dave.OwnCard!));
-            Assert.Equal(VerdictApp.FolderInUse, bob.MarkVerified(carol.OwnId));
-            Assert.Equal(VerdictApp.FolderInUse, await bob.MarkVerifiedAsync(carol.OwnId));
-            Assert.Equal(VerdictApp.FolderInUse, await bob.AcceptInviteAsync(alice.Invite!.Code));
+            Assert.Equal(RequestService.FolderInUse, bob.AddPeer(dave.OwnCard!));
+            Assert.Equal(RequestService.FolderInUse, await bob.AddPeerAsync(dave.OwnCard!));
+            Assert.Equal(RequestService.FolderInUse, bob.MarkVerified(carol.OwnId));
+            Assert.Equal(RequestService.FolderInUse, await bob.MarkVerifiedAsync(carol.OwnId));
+            Assert.Equal(RequestService.FolderInUse, await bob.AcceptInviteAsync(alice.Invite!.Code));
         }
 
         PeerView only = Assert.Single(bob.Peers);
@@ -175,9 +175,9 @@ public sealed class PeerLockWaitTests : IDisposable
             KeyStore.CreateOwnerOnly(file, "not json"u8.ToArray());
         }
 
-        Assert.Equal(VerdictApp.SaveFailed, await alice.AddPeerAsync(carol.OwnCard!));
-        Assert.Equal(VerdictApp.SaveFailed, await alice.MarkVerifiedAsync(bob.OwnId));
-        Assert.Equal(VerdictApp.SaveFailed, alice.AddPeer(carol.OwnCard!));
+        Assert.Equal(RequestService.SaveFailed, await alice.AddPeerAsync(carol.OwnCard!));
+        Assert.Equal(RequestService.SaveFailed, await alice.MarkVerifiedAsync(bob.OwnId));
+        Assert.Equal(RequestService.SaveFailed, alice.AddPeer(carol.OwnCard!));
 
         PeerView only = Assert.Single(alice.Peers);
         Assert.Equal(bob.OwnId, only.Id);
@@ -222,7 +222,7 @@ public sealed class PeerLockWaitTests : IDisposable
         Assert.True(gained.Verified);
     }
 
-    // AC-10; job 965: Receive now waits up to VerdictApp.InviteReplyLockWait (outside the state lock) before it
+    // AC-10; job 965: Receive now waits up to RequestService.InviteReplyLockWait (outside the state lock) before it
     // returns false.
     [Fact]
     public async Task InviteReply_LockHeld_ReceiveReturnsFalseAfterTheBoundedWait_NextReceiveAddsThePeer()
@@ -238,7 +238,7 @@ public sealed class PeerLockWaitTests : IDisposable
 
         using (net.HoldLock("Alice"))
         {
-            Task<bool> receiving = Task.Run(() => alice.Receive(waiting));
+            Task<bool> receiving = Task.Run(() => alice.Service.Receive(waiting));
 
             Waits.Until(() => receiving.IsCompleted, "Receive returns while the lock is held");
             Assert.False(await receiving);
@@ -249,7 +249,7 @@ public sealed class PeerLockWaitTests : IDisposable
         RelayMessage kept = Assert.Single(await RelayFor("Alice").FetchAsync(CancellationToken.None));
         Assert.Equal(waiting.Id, kept.Id);
 
-        Assert.True(alice.Receive(waiting));
+        Assert.True(alice.Service.Receive(waiting));
         PeerView peer = Assert.Single(alice.Peers);
         Assert.Equal(bob.OwnId, peer.Id);
         Assert.True(peer.Verified);
@@ -362,7 +362,7 @@ public sealed class PeerLockWaitTests : IDisposable
         }
 
         cut.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.FolderInUse, cut.Find(".add-peer .error").TextContent), Wait.Limit);
+            () => Assert.Equal(RequestService.FolderInUse, cut.Find(".add-peer .error").TextContent), Wait.Limit);
         AssertNotBusy(cut.Find("button.add"));
         Assert.Empty(cut.FindAll("li.peer"));
 
@@ -388,7 +388,7 @@ public sealed class PeerLockWaitTests : IDisposable
         }
 
         cut.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.FolderInUse, cut.Find(".verify-error").TextContent), Wait.Limit);
+            () => Assert.Equal(RequestService.FolderInUse, cut.Find(".verify-error").TextContent), Wait.Limit);
         AssertNotBusy(Row(cut, bob.OwnId).QuerySelector("button.unverify")!);
         Assert.True(Assert.Single(alice.Peers).Verified);
 

@@ -332,10 +332,10 @@ public sealed class PeersSettingsPageTests : IDisposable
             Row(cut, bob.OwnId).QuerySelector("button.unverify")!.Click();
 
             cut.WaitForAssertion(
-                () => Assert.Equal(VerdictApp.FolderInUse, cut.Find(".verify-error").TextContent), Wait.Limit);
+                () => Assert.Equal(RequestService.FolderInUse, cut.Find(".verify-error").TextContent), Wait.Limit);
         }
 
-        Assert.Equal("The change could not be saved.", VerdictApp.SaveFailed);
+        Assert.Equal("The change could not be saved.", RequestService.SaveFailed);
         Assert.True(Assert.Single(alice.Peers).Verified);
         Assert.Equal("Verified", Row(cut, bob.OwnId).QuerySelector(".verification")!.TextContent);
         Assert.Equal(before, File.ReadAllBytes(file));
@@ -355,9 +355,9 @@ public sealed class PeersSettingsPageTests : IDisposable
 
         using (net.HoldLock("Alice"))
         {
-            Assert.Equal(VerdictApp.FolderInUse, alice.AddPeer(carol.OwnCard!));
-            Assert.Equal(VerdictApp.FolderInUse, alice.MarkVerified(bob.OwnId));
-            Assert.Equal(VerdictApp.FolderInUse, alice.RemovePeerVerification(bob.OwnId));
+            Assert.Equal(RequestService.FolderInUse, alice.AddPeer(carol.OwnCard!));
+            Assert.Equal(RequestService.FolderInUse, alice.MarkVerified(bob.OwnId));
+            Assert.Equal(RequestService.FolderInUse, alice.RemovePeerVerification(bob.OwnId));
 
             PeerView only = Assert.Single(alice.Peers);
             Assert.Equal(bob.OwnId, only.Id);
@@ -393,8 +393,8 @@ public sealed class PeersSettingsPageTests : IDisposable
         string? unverified = alice.RemovePeerVerification(bob.OwnId);
 
         Assert.Equal("The change could not be saved.", added);
-        Assert.Equal(VerdictApp.SaveFailed, verified);
-        Assert.Equal(VerdictApp.SaveFailed, unverified);
+        Assert.Equal(RequestService.SaveFailed, verified);
+        Assert.Equal(RequestService.SaveFailed, unverified);
         Assert.Equal(peersBefore, alice.Peers.Select(peer => (peer.Id, peer.Verified)));
         Assert.Equal(2, peersBefore.Length);
         Assert.False(File.Exists(file));
@@ -521,7 +521,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         cut.Find(".compare button.confirm").Click();
 
         cut.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.PeerCardChanged, cut.Find("p.verify-error").TextContent), Wait.Limit);
+            () => Assert.Equal(RequestService.PeerCardChanged, cut.Find("p.verify-error").TextContent), Wait.Limit);
         Assert.NotEqual(bob.OwnFingerprint, Fingerprint.Of(rekeyed));
         Assert.Equal(
             Fingerprint.Of(rekeyed), Row(cut, bob.OwnId).QuerySelectorAll(".compare code.fingerprint")[1].TextContent);
@@ -558,7 +558,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         byte[] changed = WriteBook("Alice", changedCard);
         string? refusal = alice.MarkPeerVerified(captured);
 
-        Assert.Equal(VerdictApp.PeerCardChanged, refusal);
+        Assert.Equal(RequestService.PeerCardChanged, refusal);
         Assert.Equal(changed, File.ReadAllBytes(PeersFile("Alice")));
         Assert.False(Assert.Single(Reopened("Alice")).Verified);
         // The book on disk is taken into memory (nothing written), and Changed fires so the page refreshes.
@@ -604,12 +604,12 @@ public sealed class PeersSettingsPageTests : IDisposable
             Id = alice.OwnId, Name = alice.OwnName, Fingerprint = alice.OwnFingerprint, Verified = false,
         };
 
-        Assert.Equal(VerdictApp.PeerUnknown, alice.MarkPeerVerified(unknown));
-        Assert.Equal(VerdictApp.PeerUnknown, alice.MarkPeerVerified(own));
-        Assert.Equal(VerdictApp.PeerUnknown, await alice.MarkPeerVerifiedAsync(unknown));
-        Assert.Equal(VerdictApp.PeerUnknown, await alice.MarkPeerVerifiedAsync(own));
-        Assert.Equal(VerdictApp.PeerUnknown, alice.RemovePeerVerification("unknown"));
-        Assert.Equal(VerdictApp.PeerUnknown, await alice.RemovePeerVerificationAsync(alice.OwnId));
+        Assert.Equal(RequestService.PeerUnknown, alice.MarkPeerVerified(unknown));
+        Assert.Equal(RequestService.PeerUnknown, alice.MarkPeerVerified(own));
+        Assert.Equal(RequestService.PeerUnknown, await alice.MarkPeerVerifiedAsync(unknown));
+        Assert.Equal(RequestService.PeerUnknown, await alice.MarkPeerVerifiedAsync(own));
+        Assert.Equal(RequestService.PeerUnknown, alice.RemovePeerVerification("unknown"));
+        Assert.Equal(RequestService.PeerUnknown, await alice.RemovePeerVerificationAsync(alice.OwnId));
 
         Assert.Equal(before, File.ReadAllBytes(PeersFile("Alice")));
         Assert.False(Assert.Single(alice.Peers).Verified);
@@ -663,16 +663,16 @@ public sealed class PeersSettingsPageTests : IDisposable
         IRenderedComponent<SettingsPage> cut = pages.Render<SettingsPage>(alice);
 
         cut.WaitForAssertion(() => Assert.Equal("1", cut.Find("p.refused-count").TextContent), Wait.Limit);
-        Assert.Equal(VerdictApp.AskerFull, cut.Find("p.last-refusal").TextContent);
+        Assert.Equal(RequestService.AskerFull, cut.Find("p.last-refusal").TextContent);
         Assert.DoesNotContain("Which", cut.Find("p.last-refusal").TextContent, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("   ", "https://relay.example/", VerdictApp.NameBlank)]
-    [InlineData("Alice", "http://relay.example/", VerdictApp.RelayRefused)]
-    [InlineData("Alice", "ftp://relay.example/", VerdictApp.RelayRefused)]
-    [InlineData("Alice", "relay.example", VerdictApp.RelayRefused)]
-    [InlineData("Alice", "https://user:pw@relay.example/", VerdictApp.RelayRefused)]
+    [InlineData("   ", "https://relay.example/", RequestService.NameBlank)]
+    [InlineData("Alice", "http://relay.example/", RequestService.RelayRefused)]
+    [InlineData("Alice", "ftp://relay.example/", RequestService.RelayRefused)]
+    [InlineData("Alice", "relay.example", RequestService.RelayRefused)]
+    [InlineData("Alice", "https://user:pw@relay.example/", RequestService.RelayRefused)]
     public void Settings_Refused_FixedMessageNothingChanged(string name, string relay, string expected)
     {
         VerdictApp alice = net.Open("Alice", 1);

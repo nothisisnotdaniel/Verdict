@@ -304,7 +304,7 @@ public sealed class InviteReplyTests : IDisposable
         VerdictApp bob = net.Open("Bob", 2);
         VerdictApp carol = net.Open("Carol", 3);
         List<string> codes = [];
-        for (int i = 0; i < VerdictApp.MaxOpenInvites + 1; i++)
+        for (int i = 0; i < RequestService.MaxOpenInvites + 1; i++)
         {
             Assert.Null(await alice.CreateInviteAsync());
             codes.Add(alice.Invite!.Code);
@@ -426,7 +426,7 @@ public sealed class InviteReplyTests : IDisposable
         Assert.False(alice.Peers[1].Verified);
         Assert.Equal(carolVerified, alice.Peers[0].Verified);
         Assert.Equal(name, alice.InviteAcceptedBy);
-        Assert.Equal(VerdictApp.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
+        Assert.Equal(RequestService.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
         Assert.Equal(0, alice.RefusedCount);
         Assert.Null(alice.Invite);
         // The stored flag, too: a new instance on the folder reads the same (the harness finds the folder by the
@@ -461,7 +461,7 @@ public sealed class InviteReplyTests : IDisposable
         Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
         Assert.False(alice.Peers[1].Verified);
         Assert.Equal("Bob", alice.InviteAcceptedBy);
-        Assert.Equal(VerdictApp.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
+        Assert.Equal(RequestService.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
         Assert.Null(alice.Invite);
         Assert.Equal(0, alice.RefusedCount);
     }
@@ -487,7 +487,7 @@ public sealed class InviteReplyTests : IDisposable
         Assert.Equal([carol.OwnId, bob.OwnId], alice.Peers.Select(peer => peer.Id));
         Assert.False(alice.Peers[1].Verified);
         Assert.Equal("Bob\u2800Doe", alice.InviteAcceptedBy);
-        Assert.Equal(VerdictApp.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
+        Assert.Equal(RequestService.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
         Assert.Null(alice.Invite);
         Assert.Equal(0, alice.RefusedCount);
     }
@@ -781,7 +781,7 @@ public sealed class InviteReplyTests : IDisposable
         await Network.PollAsync(bob, alice);
 
         Assert.All(alice.Peers, peer => Assert.False(peer.Verified));
-        Assert.Equal(VerdictApp.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
+        Assert.Equal(RequestService.InviteAcceptedUnverified, alice.InviteAcceptedWarning);
         Assert.Null(await alice.CreateInviteAsync());
         Assert.Null(alice.InviteAcceptedWarning);
         Assert.Null(alice.InviteAcceptedBy);
@@ -803,7 +803,7 @@ public sealed class InviteReplyTests : IDisposable
         bool taken;
         using (net.HoldLock("Alice"))
         {
-            taken = alice.Receive(waiting);
+            taken = alice.Service.Receive(waiting);
             await alice.PollOnceAsync(CancellationToken.None);
         }
 
@@ -850,7 +850,7 @@ public sealed class InviteReplyTests : IDisposable
         VerdictApp alice = net.Open("Alice", 1);
         List<InviteCode> codes = Collect(alice);
         Assert.Null(await alice.CreateInviteAsync());
-        net.Clock.Advance(VerdictApp.InviteLifetime - TimeSpan.FromSeconds(1));
+        net.Clock.Advance(RequestService.InviteLifetime - TimeSpan.FromSeconds(1));
         Assert.Null(await alice.CreateInviteAsync());
         Assert.False(codes[0].IsCleared);
         net.Clock.Advance(TimeSpan.FromSeconds(1));
@@ -869,7 +869,7 @@ public sealed class InviteReplyTests : IDisposable
     {
         VerdictApp alice = net.Open("Alice", 1);
         List<InviteCode> codes = Collect(alice);
-        for (int i = 0; i < VerdictApp.MaxOpenInvites + 1; i++)
+        for (int i = 0; i < RequestService.MaxOpenInvites + 1; i++)
         {
             Assert.Null(await alice.CreateInviteAsync());
         }
@@ -902,9 +902,9 @@ public sealed class InviteReplyTests : IDisposable
 
     // Job 824 AC-5: CreateInviteAsync returns a refusal (Full, NotOffered, an error status): its code is cleared.
     [Theory]
-    [InlineData(429, VerdictApp.InviteRelayFull)]
-    [InlineData(404, VerdictApp.InviteNotOffered)]
-    [InlineData(500, VerdictApp.RelayUnreachable)]
+    [InlineData(429, RequestService.InviteRelayFull)]
+    [InlineData(404, RequestService.InviteNotOffered)]
+    [InlineData(500, RequestService.RelayUnreachable)]
     public async Task Create_Refused_ClearsItsCode(int status, string expected)
     {
         using RelaySwitch relay = new() { Answers = (System.Net.HttpStatusCode)status };
@@ -925,7 +925,7 @@ public sealed class InviteReplyTests : IDisposable
         VerdictApp alice = net.Open("Alice", 1, relaySwitch: relay);
         List<InviteCode> codes = Collect(alice);
 
-        Assert.Equal(VerdictApp.RelayUnreachable, await alice.CreateInviteAsync());
+        Assert.Equal(RequestService.RelayUnreachable, await alice.CreateInviteAsync());
 
         Assert.True(Assert.Single(codes).IsCleared);
     }
@@ -950,7 +950,7 @@ public sealed class InviteReplyTests : IDisposable
     private static List<InviteCode> Collect(VerdictApp app)
     {
         List<InviteCode> codes = [];
-        app.InviteCodeMade = codes.Add;
+        app.Service.InviteCodeMade = codes.Add;
         return codes;
     }
 

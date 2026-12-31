@@ -550,7 +550,8 @@
       "verdict.decisionui": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.AspNetCore.Components.Web": "[9.0.1, )"
+          "Microsoft.AspNetCore.Components.Web": "[9.0.1, )",
+          "Verdict.Core": "[1.0.0, )"
         }
       },
       "verdict.identity": {
@@ -569,6 +570,13 @@
         "dependencies": {
           "Verdict.Core": "[1.0.0, )",
           "Verdict.Native": "[1.0.0, )"
+        }
+      },
+      "verdict.requests": {
+        "type": "Project",
+        "dependencies": {
+          "Verdict.Core": "[1.0.0, )",
+          "Verdict.Identity": "[1.0.0, )"
         }
       }
     }

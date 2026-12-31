@@ -11,6 +11,9 @@ Decided with the user on 2026-12-14. Change a point here only through a backlog 
   peers. Desktop from the start; a CLI only where a story asks for one.
 - **Verdict.DecisionUi** (Razor library): the screen for deciding on a question, used by the desktop app and published
   as a NuGet package for Context, so both show the same screen: [decision-ui.md](decision-ui.md).
+- **Verdict.Requests** (.NET library): receiving and answering requests on a data folder, without a user interface: the
+  inbound rules and limits, all actions, the outbox and the polling. The desktop app uses it, and it is published as a
+  NuGet package for Context, so the security rules exist once: [requests.md](requests.md).
 - **Verdict service** (background part of the app on the user's machine): polls the relay, sends reminders, runs
   output channels.
 - **Relay** (`Verdict.Relay`, small, **self-hosted**): a mailbox that stores sealed messages per recipient key until
@@ -42,7 +45,7 @@ Decided with the user on 2026-12-14. Change a point here only through a backlog 
   which rests on the channel the code travelled over. The invitee's app then sends its own card back sealed, with
   a proof made from the code, and the inviter's app adds the invitee Verified: whoever holds the code within its
   60 minutes can become a Verified peer of the inviter, once per code.
-- Text from peers is untrusted: clean it before showing it (as Context's `SafeText.Clean`) and never execute it.
+- Text from peers is untrusted: clean it before showing it (`SafeText` in Verdict.Core) and never execute it.
 
 ## Decision rules (set per request by the asker)
 
@@ -68,7 +71,8 @@ A channel interface in Core; channels are configured in a JSON file. Details: [o
 
 - An open-question marker in Context next to `!d` (for example `?d`), indexed like decisions.
 - A "send to Verdict" action that pushes a question to the local Verdict instance.
-- Context references Verdict.Core and gains an inbox and answer view, so a Context-only user can decide.
+- Context references Verdict.Core and gains an inbox and answer view on Verdict.Requests, so a Context-only user can
+  decide.
 - Recording the outcome back as `!d`.
 - Showing how a sent question stands, read from Verdict's status files ([context-status.md](context-status.md)).
 

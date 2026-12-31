@@ -1,4 +1,5 @@
 using Bunit;
+using Verdict.Core;
 
 namespace Verdict.Desktop.Tests;
 
@@ -94,7 +95,7 @@ public sealed class SafeTextTests : IDisposable
     [Fact]
     public void Sources_UseNoMarkupString()
     {
-        string[] files = new[] { "Verdict.Desktop", "Verdict.DecisionUi" }
+        string[] files = new[] { "Verdict.Desktop", "Verdict.DecisionUi", "Verdict.Requests", "Verdict.Core" }
             .SelectMany(project => Directory.GetFiles(
                 Path.Combine(RepoRoot(), "src", project), "*.*", SearchOption.AllDirectories))
             .Where(file => file.EndsWith(".razor", StringComparison.Ordinal) || file.EndsWith(".cs", StringComparison.Ordinal))

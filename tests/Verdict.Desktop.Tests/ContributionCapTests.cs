@@ -9,10 +9,11 @@ using Verdict.Identity;
 
 namespace Verdict.Desktop.Tests;
 
-/// <summary>Job 996: the per-participant caps on one request (<see cref="VerdictApp.MaxPendingSuggestions"/> pending
-/// suggestions, <see cref="VerdictApp.MaxComments"/> comments), the proposer's <c>cap-refusal</c> notice and how the
-/// sender keeps it. Alice proposes, Bob and Carol take part; every poll is one <see cref="VerdictApp.PollOnceAsync"/>,
-/// never the background loop, and blobs posted by the test go straight to the relay.</summary>
+/// <summary>Job 996: the per-participant caps on one request (<see cref="RequestService.MaxPendingSuggestions"/>
+/// pending suggestions, <see cref="RequestService.MaxComments"/> comments), the proposer's <c>cap-refusal</c>
+/// notice and how the sender keeps it. Alice proposes, Bob and Carol take part; every poll is one
+/// <see cref="VerdictApp.PollOnceAsync"/>, never the background loop, and blobs posted by the test go straight
+/// to the relay.</summary>
 public sealed class ContributionCapTests : IDisposable
 {
     private readonly Trio trio = new();
@@ -28,16 +29,17 @@ public sealed class ContributionCapTests : IDisposable
     [Fact]
     public void Caps_AndFixedTexts()
     {
-        Assert.Equal(20, VerdictApp.MaxPendingSuggestions);
-        Assert.Equal(200, VerdictApp.MaxComments);
-        Assert.Equal(20, VerdictApp.MaxCapNotices);
-        Assert.Equal("You already have 20 pending suggestions on this request.", VerdictApp.SuggestionCapSender);
-        Assert.Equal("You already have 200 comments on this request.", VerdictApp.CommentCapSender);
+        Assert.Equal(20, RequestService.MaxPendingSuggestions);
+        Assert.Equal(200, RequestService.MaxComments);
+        Assert.Equal(20, RequestService.MaxCapNotices);
+        Assert.Equal("You already have 20 pending suggestions on this request.", RequestService.SuggestionCapSender);
+        Assert.Equal("You already have 200 comments on this request.", RequestService.CommentCapSender);
         Assert.Equal(
-            "The participant already has 20 pending suggestions on this request.", VerdictApp.SuggestionCapReceived);
-        Assert.Equal("The participant already has 200 comments on this request.", VerdictApp.CommentCapReceived);
-        Assert.Equal("The cap refusal is for an unknown request.", VerdictApp.CapRefusalUnknown);
-        Assert.Equal("The cap refusal names an unknown item.", VerdictApp.CapRefusalItemUnknown);
+            "The participant already has 20 pending suggestions on this request.",
+            RequestService.SuggestionCapReceived);
+        Assert.Equal("The participant already has 200 comments on this request.", RequestService.CommentCapReceived);
+        Assert.Equal("The cap refusal is for an unknown request.", RequestService.CapRefusalUnknown);
+        Assert.Equal("The cap refusal names an unknown item.", RequestService.CapRefusalItemUnknown);
     }
 
     // AC-1, AC-3, AC-5, AC-8, AC-13: Bob's 20th pending suggestion is taken; his app refuses a 21st, and a 21st
@@ -48,30 +50,30 @@ public sealed class ContributionCapTests : IDisposable
     {
         string key = await AskBothAsync();
         string requestId = trio.A.Find(key)!.Id;
-        for (int index = 0; index < VerdictApp.MaxPendingSuggestions - 1; index++)
+        for (int index = 0; index < RequestService.MaxPendingSuggestions - 1; index++)
         {
             Assert.Null(trio.B.Suggest(key, AddPro(index)));
         }
 
         await Network.PollAsync(trio.B, trio.A);
-        Assert.Equal(VerdictApp.MaxPendingSuggestions - 1, PendingFrom(trio.A, key, "Bob"));
+        Assert.Equal(RequestService.MaxPendingSuggestions - 1, PendingFrom(trio.A, key, "Bob"));
 
         Assert.Null(trio.B.Suggest(key, AddPro(19)));
         await Network.PollAsync(trio.B, trio.A);
-        Assert.Equal(VerdictApp.MaxPendingSuggestions, PendingFrom(trio.A, key, "Bob"));
+        Assert.Equal(RequestService.MaxPendingSuggestions, PendingFrom(trio.A, key, "Bob"));
         Assert.Equal(0, trio.A.RefusedCount);
 
         byte[] bobFile = RequestsBytes("Bob");
         int bobOutbox = Outbox("Bob").Count;
-        Assert.Equal(VerdictApp.SuggestionCapSender, trio.B.Suggest(key, AddPro(20)));
+        Assert.Equal(RequestService.SuggestionCapSender, trio.B.Suggest(key, AddPro(20)));
         Assert.Equal(bobFile, RequestsBytes("Bob"));
         Assert.Equal(bobOutbox, Outbox("Bob").Count);
-        Assert.Equal(VerdictApp.MaxPendingSuggestions, trio.B.Find(key)!.Suggestions.Count);
+        Assert.Equal(RequestService.MaxPendingSuggestions, trio.B.Find(key)!.Suggestions.Count);
 
         byte[] over = Seal("Bob", "Alice", SuggestionMessages.Kind,
             SuggestionMessages.Payload(requestId, "s21", AddProEdit("over"), null));
-        await ExpectCapDroppedAsync(over, VerdictApp.SuggestionCapReceived, notices: 1);
-        Assert.Equal(VerdictApp.MaxPendingSuggestions, PendingFrom(trio.A, key, "Bob"));
+        await ExpectCapDroppedAsync(over, RequestService.SuggestionCapReceived, notices: 1);
+        Assert.Equal(RequestService.MaxPendingSuggestions, PendingFrom(trio.A, key, "Bob"));
         CapRefusalPayload notice = CapRefusalMessages.Read(await NoticeInMailboxAsync("Bob"));
         Assert.Equal((requestId, "suggestion", "s21"), (notice.RequestId, notice.Item, notice.ItemId));
 
@@ -79,12 +81,12 @@ public sealed class ContributionCapTests : IDisposable
         await Network.PollAsync(trio.C, trio.A);
         Assert.Equal(1, PendingFrom(trio.A, key, "Carol"));
 
-        await ExpectCapDroppedAsync(over, VerdictApp.SuggestionCapReceived, notices: 0);
+        await ExpectCapDroppedAsync(over, RequestService.SuggestionCapReceived, notices: 0);
         Assert.Equal(2, trio.A.RefusedCount);
 
         // Bob holds no suggestion s21, so the notice for the posted one names an unknown item there.
         await trio.B.PollOnceAsync(CancellationToken.None);
-        Assert.Equal((1, VerdictApp.CapRefusalItemUnknown), (trio.B.RefusedCount, trio.B.LastRefusal));
+        Assert.Equal((1, RequestService.CapRefusalItemUnknown), (trio.B.RefusedCount, trio.B.LastRefusal));
     }
 
     // AC-8: notices are limited per (sender, request, item). Bob at both caps posts MaxCapNotices + 30 over-cap
@@ -95,15 +97,15 @@ public sealed class ContributionCapTests : IDisposable
     {
         string key = await AskBobAsync();
         string requestId = trio.A.Find(key)!.Id;
-        for (int index = 0; index < VerdictApp.MaxPendingSuggestions; index++)
+        for (int index = 0; index < RequestService.MaxPendingSuggestions; index++)
         {
             Assert.Null(trio.B.Suggest(key, AddPro(index)));
         }
 
         await Network.PollAsync(trio.B, trio.A);
-        Assert.Equal(VerdictApp.MaxPendingSuggestions, PendingFrom(trio.A, key, "Bob"));
-        await PostCommentsAsync(requestId, 0, VerdictApp.MaxComments);
-        Assert.Equal(VerdictApp.MaxComments, CommentsFrom(trio.A, key, "Bob"));
+        Assert.Equal(RequestService.MaxPendingSuggestions, PendingFrom(trio.A, key, "Bob"));
+        await PostCommentsAsync(requestId, 0, RequestService.MaxComments);
+        Assert.Equal(RequestService.MaxComments, CommentsFrom(trio.A, key, "Bob"));
 
         // Alice's updates go out and Bob takes them, so his mailbox holds only the notices below.
         await trio.A.PollOnceAsync(CancellationToken.None);
@@ -113,7 +115,7 @@ public sealed class ContributionCapTests : IDisposable
 
         byte[] before = RequestsBytes("Alice");
         int outbox = Outbox("Alice").Count;
-        const int Over = VerdictApp.MaxCapNotices + 30;
+        const int Over = RequestService.MaxCapNotices + 30;
         const int Batch = 40;
         for (int start = 0; start < Over; start += Batch)
         {
@@ -133,14 +135,16 @@ public sealed class ContributionCapTests : IDisposable
         Assert.Equal(2 * Over, trio.A.RefusedCount);
         Assert.Equal(before, RequestsBytes("Alice"));
         IReadOnlyList<OutboxItem> items = Outbox("Alice");
-        Assert.Equal(outbox + 2 * VerdictApp.MaxCapNotices, items.Count);
+        Assert.Equal(outbox + 2 * RequestService.MaxCapNotices, items.Count);
         Assert.All(items.Skip(outbox), item => Assert.Equal(Keys("Bob").SigningKey, item.RecipientKey));
 
         await trio.A.PollOnceAsync(CancellationToken.None);
         IReadOnlyList<CapRefusalPayload> notices = await NoticesInMailboxAsync("Bob");
-        Assert.Equal(VerdictApp.MaxCapNotices, notices.Count(notice => notice.Item == CapRefusalMessages.Suggestion));
-        Assert.Equal(VerdictApp.MaxCapNotices, notices.Count(notice => notice.Item == CapRefusalMessages.Comment));
-        Assert.Equal(2 * VerdictApp.MaxCapNotices, notices.Select(notice => notice.ItemId).Distinct().Count());
+        Assert.Equal(
+            RequestService.MaxCapNotices, notices.Count(notice => notice.Item == CapRefusalMessages.Suggestion));
+        Assert.Equal(
+            RequestService.MaxCapNotices, notices.Count(notice => notice.Item == CapRefusalMessages.Comment));
+        Assert.Equal(2 * RequestService.MaxCapNotices, notices.Select(notice => notice.ItemId).Distinct().Count());
         Assert.All(notices, notice => Assert.Equal(requestId, notice.RequestId));
     }
 
@@ -152,24 +156,24 @@ public sealed class ContributionCapTests : IDisposable
     public async Task AnsweredSuggestion_FreesItsSlot(bool accept)
     {
         string key = await AskBothAsync();
-        for (int index = 0; index < VerdictApp.MaxPendingSuggestions; index++)
+        for (int index = 0; index < RequestService.MaxPendingSuggestions; index++)
         {
             Assert.Null(trio.B.Suggest(key, AddPro(index)));
         }
 
         await Network.PollAsync(trio.B, trio.A);
-        Assert.Equal(VerdictApp.SuggestionCapSender, trio.B.Suggest(key, AddPro(20)));
+        Assert.Equal(RequestService.SuggestionCapSender, trio.B.Suggest(key, AddPro(20)));
         string first = trio.A.Find(key)!.Suggestions[0].Id;
 
         Assert.Null(accept ? trio.A.AcceptSuggestion(key, first) : trio.A.RejectSuggestion(key, first, null));
         await Network.PollAsync(trio.A, trio.B);
-        Assert.Equal(VerdictApp.MaxPendingSuggestions - 1, PendingFrom(trio.B, key, "Bob"));
+        Assert.Equal(RequestService.MaxPendingSuggestions - 1, PendingFrom(trio.B, key, "Bob"));
 
         Assert.Null(trio.B.Suggest(key, AddPro(21)));
         await Network.PollAsync(trio.B, trio.A);
 
-        Assert.Equal(VerdictApp.MaxPendingSuggestions, PendingFrom(trio.A, key, "Bob"));
-        Assert.Equal(VerdictApp.MaxPendingSuggestions + 1, trio.A.Find(key)!.Suggestions.Count);
+        Assert.Equal(RequestService.MaxPendingSuggestions, PendingFrom(trio.A, key, "Bob"));
+        Assert.Equal(RequestService.MaxPendingSuggestions + 1, trio.A.Find(key)!.Suggestions.Count);
         Assert.Equal(0, trio.A.RefusedCount + trio.B.RefusedCount);
     }
 
@@ -189,10 +193,10 @@ public sealed class ContributionCapTests : IDisposable
         Assert.Equal(RequestStatus.Decided, trio.A.Find(key)!.Status);
         Assert.Null(trio.A.Reopen(key, null));
         Assert.Equal(2, trio.A.Find(key)!.Round);
-        await PostCommentsAsync(requestId, 100, VerdictApp.MaxComments - 1);
-        Assert.Equal(VerdictApp.MaxComments - 1, CommentsFrom(trio.A, key, "Bob"));
+        await PostCommentsAsync(requestId, 100, RequestService.MaxComments - 1);
+        Assert.Equal(RequestService.MaxComments - 1, CommentsFrom(trio.A, key, "Bob"));
         await DrainAsync(trio.B);
-        Assert.Equal(VerdictApp.MaxComments - 1, CommentsFrom(trio.B, key, "Bob"));
+        Assert.Equal(RequestService.MaxComments - 1, CommentsFrom(trio.B, key, "Bob"));
         Assert.Equal(0, trio.A.RefusedCount + trio.B.RefusedCount);
 
         Assert.Null(trio.B.Comment(key, "the 200th"));
@@ -200,12 +204,12 @@ public sealed class ContributionCapTests : IDisposable
         Assert.Equal(2, Stored("Bob").CommentIds.Count(held => held.Author.Value == trio.B.OwnId));
         await Network.PollAsync(trio.B, trio.A);
 
-        Assert.Equal(VerdictApp.MaxComments, CommentsFrom(trio.A, key, "Bob"));
-        Assert.Equal((1, VerdictApp.CommentCapReceived), (trio.A.RefusedCount, trio.A.LastRefusal));
+        Assert.Equal(RequestService.MaxComments, CommentsFrom(trio.A, key, "Bob"));
+        Assert.Equal((1, RequestService.CommentCapReceived), (trio.A.RefusedCount, trio.A.LastRefusal));
         Assert.Equal("the 200th", trio.A.Find(key)!.Comments[^1].Text);
         DateTimeOffset noticeAt = trio.Net.Clock.GetUtcNow();
         await DrainAsync(trio.B);
-        Assert.Equal(VerdictApp.MaxComments, CommentsFrom(trio.B, key, "Bob"));
+        Assert.Equal(RequestService.MaxComments, CommentsFrom(trio.B, key, "Bob"));
         Assert.Equal([noticeAt], trio.B.Find(key)!.DroppedComments);
         StoredRequest bobStored = Stored("Bob");
         Assert.Single(bobStored.DroppedComments);
@@ -214,20 +218,20 @@ public sealed class ContributionCapTests : IDisposable
 
         byte[] bobFile = RequestsBytes("Bob");
         int bobOutbox = Outbox("Bob").Count;
-        Assert.Equal(VerdictApp.CommentCapSender, trio.B.Comment(key, "one more"));
+        Assert.Equal(RequestService.CommentCapSender, trio.B.Comment(key, "one more"));
         Assert.Equal(bobFile, RequestsBytes("Bob"));
         Assert.Equal(bobOutbox, Outbox("Bob").Count);
 
         byte[] over = Seal("Bob", "Alice", CommentMessages.Kind,
             CommentMessages.Payload(requestId, "posted201", "over"));
-        await ExpectCapDroppedAsync(over, VerdictApp.CommentCapReceived, notices: 1);
+        await ExpectCapDroppedAsync(over, RequestService.CommentCapReceived, notices: 1);
         CapRefusalPayload notice = CapRefusalMessages.Read(await NoticeInMailboxAsync("Bob"));
         Assert.Equal((requestId, "comment", "posted201"), (notice.RequestId, notice.Item, notice.ItemId));
-        await ExpectCapDroppedAsync(over, VerdictApp.CommentCapReceived, notices: 0);
+        await ExpectCapDroppedAsync(over, RequestService.CommentCapReceived, notices: 0);
 
         Assert.Null(trio.A.Comment(key, "the proposer's own"));
-        Assert.Equal(VerdictApp.MaxComments + 1, trio.A.Find(key)!.Comments.Count);
-        Assert.Equal(VerdictApp.MaxComments, CommentsFrom(trio.A, key, "Bob"));
+        Assert.Equal(RequestService.MaxComments + 1, trio.A.Find(key)!.Comments.Count);
+        Assert.Equal(RequestService.MaxComments, CommentsFrom(trio.A, key, "Bob"));
     }
 
     // AC-10, AC-12: Alice's notices drop Bob's pending suggestion and his sent comment; Bob saves both, a dropped
@@ -250,15 +254,17 @@ public sealed class ContributionCapTests : IDisposable
         Assert.Equal(SuggestionStatus.Rejected, trio.B.Find(key)!.Suggestions[1].Status);
         string commentId = Assert.Single(Stored("Bob").CommentIds).CommentId;
 
-        await ExpectNoticeRefusedAsync("Carol", requestId, "suggestion", pending, VerdictApp.CapRefusalUnknown);
+        await ExpectNoticeRefusedAsync("Carol", requestId, "suggestion", pending, RequestService.CapRefusalUnknown);
         // Bob's own key is not in his peer book, so a notice from himself already fails to open.
         await ExpectNoticeRefusedAsync(
             "Bob", requestId, "suggestion", pending, "The message is signed by an unknown key.");
-        await ExpectNoticeRefusedAsync("Alice", "unknown", "suggestion", pending, VerdictApp.CapRefusalUnknown);
-        await ExpectNoticeRefusedAsync("Alice", requestId, "suggestion", "nope", VerdictApp.CapRefusalItemUnknown);
-        await ExpectNoticeRefusedAsync("Alice", requestId, "suggestion", answered, VerdictApp.CapRefusalItemUnknown);
-        await ExpectNoticeRefusedAsync("Alice", requestId, "comment", "nope", VerdictApp.CapRefusalItemUnknown);
-        await ExpectNoticeRefusedAsync("Alice", requestId, "suggestion", commentId, VerdictApp.CapRefusalItemUnknown);
+        await ExpectNoticeRefusedAsync("Alice", "unknown", "suggestion", pending, RequestService.CapRefusalUnknown);
+        await ExpectNoticeRefusedAsync("Alice", requestId, "suggestion", "nope", RequestService.CapRefusalItemUnknown);
+        await ExpectNoticeRefusedAsync(
+            "Alice", requestId, "suggestion", answered, RequestService.CapRefusalItemUnknown);
+        await ExpectNoticeRefusedAsync("Alice", requestId, "comment", "nope", RequestService.CapRefusalItemUnknown);
+        await ExpectNoticeRefusedAsync(
+            "Alice", requestId, "suggestion", commentId, RequestService.CapRefusalItemUnknown);
 
         int changed = 0;
         trio.B.Changed += () => Interlocked.Increment(ref changed);
@@ -279,8 +285,8 @@ public sealed class ContributionCapTests : IDisposable
         Assert.Contains("\"status\":\"Dropped\"", File.ReadAllText(RequestsFile("Bob")), StringComparison.Ordinal);
         Assert.Equal(0, PendingFrom(trio.B, key, "Bob"));
 
-        await ExpectNoticeRefusedAsync("Alice", requestId, "suggestion", pending, VerdictApp.CapRefusalItemUnknown);
-        await ExpectNoticeRefusedAsync("Alice", requestId, "comment", commentId, VerdictApp.CapRefusalItemUnknown);
+        await ExpectNoticeRefusedAsync("Alice", requestId, "suggestion", pending, RequestService.CapRefusalItemUnknown);
+        await ExpectNoticeRefusedAsync("Alice", requestId, "comment", commentId, RequestService.CapRefusalItemUnknown);
         Assert.Equal(refused + 2, trio.B.RefusedCount);
 
         VerdictApp bob = trio.Net.Reopen(trio.B, 2, null);
@@ -323,15 +329,15 @@ public sealed class ContributionCapTests : IDisposable
     {
         string key = await AskBobAsync();
         string requestId = trio.A.Find(key)!.Id;
-        for (int index = 0; index < VerdictApp.MaxPendingSuggestions; index++)
+        for (int index = 0; index < RequestService.MaxPendingSuggestions; index++)
         {
             Assert.Null(trio.B.Suggest(key, AddPro(index)));
         }
 
         await Network.PollAsync(trio.B, trio.A);
-        await PostCommentsAsync(requestId, 0, VerdictApp.MaxComments);
+        await PostCommentsAsync(requestId, 0, RequestService.MaxComments);
         await DrainAsync(trio.B);
-        Assert.Equal(VerdictApp.MaxComments, CommentsFrom(trio.B, key, "Bob"));
+        Assert.Equal(RequestService.MaxComments, CommentsFrom(trio.B, key, "Bob"));
         if (inGerman)
         {
             Assert.Null(trio.B.SetLanguage(VerdictSettings.LanguageGerman));
@@ -358,7 +364,7 @@ public sealed class ContributionCapTests : IDisposable
                     : "You already have 200 comments on this request.",
                 cut.Find("p.comment-error").TextContent),
             Wait.Limit);
-        Assert.Equal(VerdictApp.MaxPendingSuggestions, trio.B.Find(key)!.Suggestions.Count);
+        Assert.Equal(RequestService.MaxPendingSuggestions, trio.B.Find(key)!.Suggestions.Count);
         Assert.Equal(0, trio.B.Undelivered);
     }
 

@@ -187,13 +187,13 @@ public sealed class SuggestionExchangeTests : IDisposable
             Keys("Carol"), Keys("Bob").Identity("x"), SuggestionMessages.Kind,
             SuggestionMessages.Payload(requestId, "s1", edit, null), new FixedRandomSource(41)));
         await trio.B.PollOnceAsync(CancellationToken.None);
-        Assert.Equal((1, VerdictApp.SuggestionNotProposed), (trio.B.RefusedCount, trio.B.LastRefusal));
+        Assert.Equal((1, RequestService.SuggestionNotProposed), (trio.B.RefusedCount, trio.B.LastRefusal));
 
         await PostAsync(Keys("Bob"), Keys("Carol"), Instances.Envelope.Seal(
             Keys("Bob"), Keys("Carol").Identity("x"), SuggestionAnswerMessages.Kind,
             SuggestionAnswerMessages.Payload(requestId, "s1", true, null), new FixedRandomSource(42)));
         await trio.C.PollOnceAsync(CancellationToken.None);
-        Assert.Equal((1, VerdictApp.SuggestionAnswerUnknown), (trio.C.RefusedCount, trio.C.LastRefusal));
+        Assert.Equal((1, RequestService.SuggestionAnswerUnknown), (trio.C.RefusedCount, trio.C.LastRefusal));
 
         await PostAsync(Keys("Alice"), Keys("Carol"), Instances.Envelope.Seal(
             Keys("Alice"), Keys("Carol").Identity("x"), SuggestionAnswerMessages.Kind,
@@ -253,8 +253,8 @@ public sealed class SuggestionExchangeTests : IDisposable
             Change = SuggestionChange.AddPro, OptionId = "o1", Text = "x", Reason = new string('r', 70_000),
         });
 
-        Assert.Equal(VerdictApp.SuggestionTooLarge, error);
-        Assert.Equal("The suggestion is too large to send.", VerdictApp.SuggestionTooLarge);
+        Assert.Equal(RequestService.SuggestionTooLarge, error);
+        Assert.Equal("The suggestion is too large to send.", RequestService.SuggestionTooLarge);
         Assert.Equal(before, File.ReadAllText(Path.Combine(trio.Net.FolderOf("Bob"), RequestStore.FileName)));
         Assert.Equal(outbox, Outbox("Bob"));
         Assert.Empty(trio.B.Find(key)!.Suggestions);

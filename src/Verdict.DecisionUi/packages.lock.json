@@ -91,6 +91,9 @@
         "type": "Transitive",
         "resolved": "9.0.1",
         "contentHash": "/xBwIfb0YoC2Muv6EsHjxpqZw2aKv94+i0g0FWZvqvGv3DeAy+8wipAuECVvKYEs2EIclRD41bjajHLoD6mTtw=="
+      },
+      "verdict.core": {
+        "type": "Project"
       }
     }
   }

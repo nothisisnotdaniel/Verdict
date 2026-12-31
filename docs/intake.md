@@ -41,7 +41,8 @@ Each pushed file becomes a new draft; Verdict never matches it against an existi
 
 ## The scan
 
-`IntakeFolder.Scan()` (`Verdict.Identity`), run by `VerdictApp.TakeIntake()`:
+`IntakeFolder.Scan()` (`Verdict.Identity`), run by `RequestService.TakeIntake()`
+([requests.md](requests.md)):
 
 - A missing folder is created 0700. An existing one is checked with `OwnerOnlyFile.CheckFolder`, which never changes
   its mode: a link, not a folder, owned by another user, or with group or other bits on Unix is refused as a whole
@@ -73,7 +74,7 @@ Each pushed file becomes a new draft; Verdict never matches it against an existi
 `TakeIntake()` stores every taken file as a `Draft` request asked by this instance (id: 16 bytes from
 `IRandomSource`, options `o1`, `o2`, ..., the source) in one save, then deletes the files, and returns the number
 taken. Refusals raise `IntakeRefusedCount` (since start) and set `LastIntakeRefusal` (a fixed text); Settings shows
-both. `Start` runs the intake loop at once and then every `VerdictAppOptions.IntakeInterval` (5 s) on the clock,
+both. `Start` runs the intake loop at once and then every `RequestServiceOptions.IntakeInterval` (5 s) on the clock,
 with or without a relay URL.
 
 One call runs in four steps, so the pages and actions never wait for the folder (job 753):
@@ -85,12 +86,12 @@ One call runs in four steps, so the pages and actions never wait for the folder 
 3. After a successful save the taken files are deleted, outside the app lock.
 4. Only when a delete failed, the app lock is taken once more to count it ("The pushed file could not be deleted.").
 
-Two locks are involved. The **intake lock** (private to `VerdictApp`) is held over steps 1 to 4, so two
+Two locks are involved. The **intake lock** (private to `RequestService`) is held over steps 1 to 4, so two
 `TakeIntake()` calls never overlap and one file never becomes two drafts. The **app lock** is taken only in steps 2
 and 4. The order is always intake lock, then app lock; no code takes the intake lock while it holds the app lock.
 `Changed` is raised once, after both are released, by a call that took a file or counted a refusal.
 
-`VerdictAppOptions.Intake` lets a test pass its own `IntakeFolder` (null: one on the data folder). `IntakeFolder`
+`RequestServiceOptions.Intake` lets a test pass its own `IntakeFolder` (null: one on the data folder). `IntakeFolder`
 has two internal test hooks, `BeforeRead` and `BeforeDelete` (`Action<string>?`, given the file name only, null in
 production): the first is called before a scan reads a file, the second before `Delete` deletes one, also for the
 delete of a file whose content the scan refuses. Tests use them to hold a scan or a delete (`IntakeLockTests`).

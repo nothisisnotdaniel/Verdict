@@ -136,7 +136,7 @@ public sealed class RequestPageTests : IDisposable
         IRenderedComponent<RequestPage> atC = pages.Render<RequestPage>(trio.C, p => p.Add(x => x.Key, key));
         IRenderedComponent<RequestPage> atA = pages.Render<RequestPage>(trio.A, p => p.Add(x => x.Key, key));
         Assert.True(atB.Find("button.give-verdict").HasAttribute("disabled"));
-        Assert.Equal(VerdictApp.ConsultPending, atB.Find("p.blocked span").TextContent);
+        Assert.Equal(RequestService.ConsultPending, atB.Find("p.blocked span").TextContent);
         Assert.Empty(atC.FindAll("section.verdict"));
 
         atC.Find("textarea.comment-text").Change("Postgres, we have ops.");
@@ -154,7 +154,7 @@ public sealed class RequestPageTests : IDisposable
         atB.Find("input.verdict-reason").Change("Agreed.");
         atB.Find("button.give-verdict").Click();
         atB.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.VerdictSent, atB.Find("p.blocked span").TextContent), Wait.Limit);
+            () => Assert.Equal(RequestService.VerdictSent, atB.Find("p.blocked span").TextContent), Wait.Limit);
         Assert.Empty(atB.FindAll(".verdict-error"));
         await Network.PollAsync(trio.B, trio.A, trio.B, trio.C);
 
@@ -181,7 +181,7 @@ public sealed class RequestPageTests : IDisposable
         atB.Find("button.give-verdict").Click();
 
         atB.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.VerdictSent, atB.Find("p.blocked span").TextContent), Wait.Limit);
+            () => Assert.Equal(RequestService.VerdictSent, atB.Find("p.blocked span").TextContent), Wait.Limit);
         Assert.Equal("Send again: Postgres", atB.Find("button.resend-verdict").GetAttribute("aria-label"));
         Assert.True(atB.Find("button.give-verdict").HasAttribute("disabled"));
         atB.Find("button.resend-verdict").Click();

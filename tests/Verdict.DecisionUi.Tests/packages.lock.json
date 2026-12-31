@@ -412,10 +412,14 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "verdict.core": {
+        "type": "Project"
+      },
       "verdict.decisionui": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.AspNetCore.Components.Web": "[9.0.1, )"
+          "Microsoft.AspNetCore.Components.Web": "[9.0.1, )",
+          "Verdict.Core": "[1.0.0, )"
         }
       }
     }

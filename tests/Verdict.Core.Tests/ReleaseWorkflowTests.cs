@@ -17,6 +17,10 @@ public sealed class ReleaseWorkflowTests
         "publish-package", "check-package",
     ];
 
+    /// <summary>The published packages, each after the ones it depends on (job 1155).</summary>
+    private static readonly string[] Packages =
+        ["Verdict.Core", "Verdict.Native", "Verdict.Identity", "Verdict.Requests", "Verdict.DecisionUi"];
+
     private static readonly string[] ReleaseFiles =
     [
         "verdict-$RELEASE_VERSION-osx-arm64.tar.gz",
@@ -224,7 +228,7 @@ public sealed class ReleaseWorkflowTests
             string job = jobs[name];
             int relays = Regex.Matches(job, "dotnet publish src/Verdict.Relay ").Count;
             Assert.Equal(relays, Regex.Matches(job, Regex.Escape(Profile)).Count);
-            // Job 1104: build-linux uploads the decision screen's package as an artifact of its own.
+            // Job 1104: build-linux uploads the NuGet packages as an artifact of their own.
             Assert.Equal(name == "build-linux" ? 2 : 1, Regex.Matches(job, "uses: actions/upload-artifact@").Count);
             Has("          name: " + name + "\n          path: dist/\n", job);
             Has("          if-no-files-found: error\n", job);
@@ -253,14 +257,17 @@ public sealed class ReleaseWorkflowTests
         string[] restores = commands
             .Where(line => line.StartsWith("dotnet restore", StringComparison.Ordinal))
             .ToArray();
-        Assert.Equal(10, restores.Length);
-        Assert.Equal(10, Regex.Matches(string.Join('\n', RunBlocks(text)), "dotnet restore").Count);
-        Assert.Equal(9, restores.Count(line => line.Contains(" --locked-mode", StringComparison.Ordinal)));
-        // Job 1104 (AC-12): the one without a lock file restores the version that was just published.
-        string unlocked = Assert.Single(
-            restores, line => !line.Contains(" --locked-mode", StringComparison.Ordinal));
-        Assert.StartsWith("dotnet restore tests/PackageHost ", unlocked, StringComparison.Ordinal);
-        Has(unlocked, jobs["check-package"]);
+        Assert.Equal(12, restores.Length);
+        Assert.Equal(12, Regex.Matches(string.Join('\n', RunBlocks(text)), "dotnet restore").Count);
+        Assert.Equal(10, restores.Count(line => line.Contains(" --locked-mode", StringComparison.Ordinal)));
+        // Jobs 1104 (AC-12) and 1155: the two without a lock file restore the versions that were just published.
+        string[] unlocked = restores
+            .Where(line => !line.Contains(" --locked-mode", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(2, unlocked.Length);
+        Assert.StartsWith("dotnet restore tests/PackageHost ", unlocked[0], StringComparison.Ordinal);
+        Assert.StartsWith("dotnet restore tests/RequestHost ", unlocked[1], StringComparison.Ordinal);
+        Assert.All(unlocked, line => Has(line, jobs["check-package"]));
         string[] publishes = commands
             .Where(line => line.StartsWith("dotnet publish", StringComparison.Ordinal))
             .ToArray();
@@ -618,29 +625,42 @@ public sealed class ReleaseWorkflowTests
             create);
     }
 
-    // Job 1104 (AC-12): build-linux packs the decision screen after its locked restore, apart from the release files.
+    // Job 1104 (AC-12), job 1155 (AC-4): build-linux packs the five packages after their locked restore, apart from
+    // the release files, and reports the hash of each.
     [Fact]
-    public void BuildLinuxPacksTheDecisionScreenAsAnArtifactOfItsOwn()
+    public void BuildLinuxPacksTheFivePackagesAsAnArtifactOfTheirOwn()
     {
         string linux = Jobs(Text())["build-linux"];
 
         Has(
-            "        run: dotnet restore src/Verdict.DecisionUi --locked-mode --force\n",
-            Step(linux, "Restore the decision screen (locked)"));
-        string pack = Step(linux, "Pack the decision screen");
-        Has(
-            "dotnet pack src/Verdict.DecisionUi --no-restore -c Release -p:Version=\"$RELEASE_VERSION\" -o package\n",
-            pack);
-        Has("echo \"package_sha256=${SUM%% *}\" >> \"$GITHUB_OUTPUT\"", pack);
-        Has("\n      package_sha256: ${{ steps.package.outputs.package_sha256 }}\n", linux);
-        string upload = Step(linux, "Upload the decision screen");
-        Has("          name: decision-ui-package\n          path: package/\n", upload);
+            "          set -eu\n"
+            + "          dotnet restore src/Verdict.Requests --locked-mode --force\n"
+            + "          dotnet restore src/Verdict.DecisionUi --locked-mode --force\n",
+            Step(linux, "Restore the packages (locked)"));
+        string pack = Step(linux, "Pack the packages");
+        Assert.Equal(Packages.Length, Regex.Matches(linux, "dotnet pack ").Count);
+        Has("            SUM=$(sha256sum \"package/$2.$RELEASE_VERSION.nupkg\")\n", pack);
+        Has("            echo \"$1_package_sha256=${SUM%% *}\" >> \"$GITHUB_OUTPUT\"\n", pack);
+        foreach (string id in Packages)
+        {
+            string name = id["Verdict.".Length..].ToLowerInvariant();
+            Has(
+                $"          dotnet pack src/{id} --no-restore -c Release -p:Version=\"$RELEASE_VERSION\" -o package\n",
+                pack);
+            Has($"          report {name} {id}\n", pack);
+            Has(
+                $"\n      {name}_package_sha256: ${{{{ steps.packages.outputs.{name}_package_sha256 }}}}\n", linux);
+        }
+
+        string upload = Step(linux, "Upload the packages");
+        Has("          name: nuget-packages\n          path: package/\n", upload);
         Has("          pattern: build-*\n", Step(Jobs(Text())["release"], "Download the build artifacts"));
     }
 
-    // Job 1104 (AC-12)
+    // Job 1104 (AC-12), job 1155 (AC-4): publish-package runs after the release, builds nothing, and pushes only the
+    // five packages whose hashes build-linux reported, each after the ones it depends on.
     [Fact]
-    public void PublishPackageBuildsNothingAndPushesOnlyTheCheckedPackage()
+    public void PublishPackageBuildsNothingAndPushesOnlyTheCheckedPackages()
     {
         string job = Jobs(Text())["publish-package"];
 
@@ -656,41 +676,72 @@ public sealed class ReleaseWorkflowTests
         }
 
         string check = Step(job, "Check the package");
-        Has("          PACKAGE_SHA256: ${{ needs.build-linux.outputs.package_sha256 }}\n", check);
-        Has("COUNT=$(find package -mindepth 1 | wc -l)", check);
+        Has("COUNT=$(find package -mindepth 1 | wc -l)\n          if [ \"$COUNT\" -ne 5 ]; then", check);
+        Has("            FILE=\"package/$1.$RELEASE_VERSION.nupkg\"\n", check);
+        Has("            if [ ! -f \"$FILE\" ] || [ -L \"$FILE\" ]; then", check);
         Has("'' | *[!0-9a-f]*)", check);
-        Has("if [ \"${#PACKAGE_SHA256}\" -ne 64 ]; then", check);
-        Has("if [ \"${ACTUAL%% *}\" != \"$PACKAGE_SHA256\" ]; then", check);
+        Has("if [ \"${#2}\" -ne 64 ]; then", check);
+        Has("if [ \"${ACTUAL%% *}\" != \"$2\" ]; then", check);
+        Assert.Equal(5, Regex.Matches(check, "exit 1\n").Count);
+        string calls = "";
+        string pushes = "";
+        foreach (string id in Packages)
+        {
+            string name = id["Verdict.".Length..].ToLowerInvariant();
+            string variable = name.ToUpperInvariant() + "_SHA256";
+            Has($"          {variable}: ${{{{ needs.build-linux.outputs.{name}_package_sha256 }}}}\n", check);
+            calls += $"          check {id} \"${variable}\"\n";
+            pushes += $"          dotnet nuget push \"package/{id}.$RELEASE_VERSION.nupkg\" --source github "
+                + "--configfile \"$CONFIG_DIR/nuget.config\" --skip-duplicate\n";
+        }
+
+        Has("          }\n" + calls, check);
         Assert.Equal(
             ["Set up .NET", "Download the package", "Check the package", "Attest build provenance",
                 "Push to GitHub Packages"],
             Steps(job).Select(step => step["      - name: ".Length..step.IndexOf('\n')]));
+        Has("          subject-path: package/*.nupkg\n", Step(job, "Attest build provenance"));
 
         string push = Step(job, "Push to GitHub Packages");
-        Has(
-            "dotnet nuget push \"package/Verdict.DecisionUi.$RELEASE_VERSION.nupkg\" --source github "
-            + "--configfile \"$CONFIG_DIR/nuget.config\" --skip-duplicate\n",
-            push);
+        Has("          EOF\n" + pushes, push);
+        Assert.Equal(Packages.Length, Regex.Matches(job, "dotnet nuget push ").Count);
     }
 
-    // Job 1104 (AC-4, AC-12)
+    // Job 1104 (AC-12), job 1155 (AC-4): the feed may list a new version only after a moment, so the restores are
+    // tried at most ten times together; then both hosts run.
     [Fact]
-    public void CheckPackageRestoresThePublishedVersionWithABoundedRetryAndRunsTheHost()
+    public void CheckPackageRestoresThePublishedVersionWithABoundedRetryAndRunsTheHosts()
     {
         string job = Jobs(Text())["check-package"];
 
         Has("\n    needs: [version, publish-package]\n", job);
         Has(SkipCheck, job);
         string restore = Step(job, "Restore the package from the feed");
+        Assert.Single(Regex.Matches(restore, "TRY=1\n"));
+        foreach ((string host, string property) in new[]
+        {
+            ("tests/PackageHost", "DecisionUiVersion"), ("tests/RequestHost", "RequestsVersion"),
+        })
+        {
+            Has(
+                $"until dotnet restore {host} --no-cache --configfile \"$CONFIG_DIR/nuget.config\" "
+                + $"-p:{property}=\"$RELEASE_VERSION\"; do\n            if [ \"$TRY\" -ge 10 ]; then\n",
+                restore);
+        }
+
         Has(
-            "until dotnet restore tests/PackageHost --no-cache --configfile \"$CONFIG_DIR/nuget.config\" "
-            + "-p:DecisionUiVersion=\"$RELEASE_VERSION\"; do\n            if [ \"$TRY\" -ge 10 ]; then\n",
+            "              <packageSource key=\"github\">\n"
+            + string.Concat(Packages.Select(id => $"                <package pattern=\"{id}\" />\n"))
+            + "              </packageSource>\n",
             restore);
-        Has("                <package pattern=\"Verdict.DecisionUi\" />\n", restore);
         string show = Step(job, "Show the screen");
         Has("dotnet build tests/PackageHost --no-restore ", show);
         Has("dotnet run --project tests/PackageHost --no-build ", show);
         HasNot("PACKAGES_TOKEN", show);
+        string answer = Step(job, "Receive and answer a request");
+        Has("dotnet build tests/RequestHost --no-restore ", answer);
+        Has("dotnet run --project tests/RequestHost --no-build ", answer);
+        HasNot("PACKAGES_TOKEN", answer);
     }
 
     // Job 1104 (AC-12): the token is in the env of the two feed steps only; the config names just the variable.

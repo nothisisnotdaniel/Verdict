@@ -4,8 +4,9 @@
 options as cards with pros and cons, Add option, an optional reason and the decide button. Verdict's request page uses
 it as a project, other apps (Context) as the NuGet package `Verdict.DecisionUi`, so both show the same screen.
 
-The library has no text, no state and no app logic of its own, and no Photino, relay or identity code. Its only
-reference is `Microsoft.AspNetCore.Components.Web` 9.0.1, the version Photino.Blazor 4.0.13 brings.
+The library has no text, no state and no app logic of its own, and no Photino, relay or identity code. It references
+`Microsoft.AspNetCore.Components.Web` 9.0.1, the version Photino.Blazor 4.0.13 brings, and `Verdict.Core`, where
+`SafeText` is; nothing else.
 
 ## Use
 
@@ -84,9 +85,9 @@ the decide button).
 ## Text
 
 The library cleans every text it is given (question, titles, pros, cons, texts, notes and messages) with `SafeText`
-([desktop.md](https://github.com/nothisisnotdaniel/Verdict/blob/develop/docs/desktop.md), "Peer text"), and Razor
-encodes it, so a host passes peer text as it is. Ids go back to the host unchanged. What a host puts into a slot is the
-host's to clean.
+of Verdict.Core ([desktop.md](https://github.com/nothisisnotdaniel/Verdict/blob/develop/docs/desktop.md), "Peer text"),
+and Razor encodes it, so a host passes peer text as it is. Ids go back to the host unchanged. What a host puts into a
+slot is the host's to clean.
 
 ## Colours and stylesheet
 
@@ -122,7 +123,8 @@ and every push to `develop` that builds a prerelease publishes `X.Y.Z-develop.N`
 
 The feed needs a token for every restore. The setup for a consumer:
 
-1. Name the feed in the app's `nuget.config`, without a credential, and map the package to it:
+1. Name the feed in the app's `nuget.config`, without a credential, and map the package and `Verdict.Core`, which it
+   needs, to it:
 
    ```xml
    <packageSources>
@@ -132,7 +134,10 @@ The feed needs a token for every restore. The setup for a consumer:
    </packageSources>
    <packageSourceMapping>
      <packageSource key="nuget.org"><package pattern="*" /></packageSource>
-     <packageSource key="github"><package pattern="Verdict.DecisionUi" /></packageSource>
+     <packageSource key="github">
+       <package pattern="Verdict.Core" />
+       <package pattern="Verdict.DecisionUi" />
+     </packageSource>
    </packageSourceMapping>
    ```
 
@@ -148,8 +153,9 @@ Never commit a token or a `nuget.config` that holds one. Verdict's own `nuget.co
 ## Tests
 
 `tests/Verdict.DecisionUi.Tests/` (bUnit): the screen in a small host (`Host.razor`) with marker texts, the stylesheet,
-the library's sources and references, and the package. `PackageTests` copies the library to a temp folder, packs it,
-and lets `tests/PackageHost` restore, build and show it, with that folder as the only feed and the machine's packages
-folder as fallback, so it needs no network. `PackageHost` is a console app that knows the library only as a package; it
-is not in `Verdict.slnx` and has no lock file, because it restores a new version on every run. The release workflow
-runs it against the real feed.
+the library's sources and references, and the package. `PackageTests` copies the library and the four other published
+ones ([requests.md](https://github.com/nothisisnotdaniel/Verdict/blob/develop/docs/requests.md)) to a temp folder, packs
+them, and lets `tests/PackageHost` restore, build and show the screen, with that folder as the only feed and the
+machine's packages folder as fallback, so it needs no network. `PackageHost` is a console app that knows the library
+only as a package; it is not in `Verdict.slnx` and has no lock file, because it restores a new version on every run. The
+release workflow runs it against the real feed.

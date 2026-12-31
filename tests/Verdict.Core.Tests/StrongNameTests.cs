@@ -5,10 +5,10 @@ using Verdict.Identity;
 
 namespace Verdict.Core.Tests;
 
-/// <summary>Job 745, AC-16 (job 848: and Verdict.Native; job 1104: and Verdict.DecisionUi): Verdict.Core,
-/// Verdict.Identity and Verdict.Outputs are public-signed with the public key in <c>Verdict.snk</c>, so that a
-/// strong-named app (Context) can reference them without <c>CS8002</c>. An architecture test, like
-/// <see cref="CoreDependencyTests"/>.</summary>
+/// <summary>Job 745, AC-16 (job 848: and Verdict.Native; job 1104: and Verdict.DecisionUi; job
+/// 1155: and Verdict.Requests): Verdict.Core, Verdict.Identity and Verdict.Outputs are public-signed with the public
+/// key in <c>Verdict.snk</c>, so that a strong-named app (Context) can reference them without <c>CS8002</c>. An
+/// architecture test, like <see cref="CoreDependencyTests"/>.</summary>
 public sealed class StrongNameTests
 {
     /// <summary>The size of a public key blob of a 2048-bit RSA key: 12 bytes of header, 20 of key header and
@@ -22,13 +22,18 @@ public sealed class StrongNameTests
         typeof(global::Verdict.Outputs.JsonOutputStore).Assembly,
         typeof(global::Verdict.Native.NativePlatform).Assembly,
         typeof(global::Verdict.DecisionUi.DecisionScreen).Assembly,
+        typeof(global::Verdict.Requests.RequestService).Assembly,
     ];
 
     [Fact]
-    public void LibrariesAreTheFiveExpectedAssemblies()
+    public void LibrariesAreTheSixExpectedAssemblies()
     {
         Assert.Equal(
-            new[] { "Verdict.Core", "Verdict.Identity", "Verdict.Outputs", "Verdict.Native", "Verdict.DecisionUi" },
+            new[]
+            {
+                "Verdict.Core", "Verdict.Identity", "Verdict.Outputs", "Verdict.Native", "Verdict.DecisionUi",
+                "Verdict.Requests",
+            },
             Libraries.Select(assembly => assembly.GetName().Name));
     }
 
@@ -74,6 +79,7 @@ public sealed class StrongNameTests
     [InlineData("Verdict.Outputs")]
     [InlineData("Verdict.Native")]
     [InlineData("Verdict.DecisionUi")]
+    [InlineData("Verdict.Requests")]
     public void LibraryProjectsSuppressNoStrongNameWarning(string project)
     {
         string text = RepoFiles.ReadText("src", project, project + ".csproj");

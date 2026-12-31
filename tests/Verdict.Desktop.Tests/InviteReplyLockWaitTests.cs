@@ -7,7 +7,7 @@ using Verdict.Tests.Shared;
 namespace Verdict.Desktop.Tests;
 
 /// <summary>Job 965: an <c>invite-reply</c> that finds the identity lock busy on its one try under the state lock
-/// waits for it up to <see cref="VerdictApp.InviteReplyLockWait"/> with the state lock released, so UI peer changes
+/// waits for it up to <see cref="RequestService.InviteReplyLockWait"/> with the state lock released, so UI peer changes
 /// that hold the lock around every poll no longer delay the reply for ever. The lock is held by the test
 /// (<see cref="Network.HoldLock"/>), as a UI peer change or another program holds it; the inviter's
 /// <see cref="PeerStore.LockBusyCount"/> shows when the poller is in its wait. Tests that release the lock during
@@ -81,7 +81,7 @@ public sealed class InviteReplyLockWaitTests : IDisposable
         Task<bool> receiving;
         using (net.HoldLock("Alice"))
         {
-            receiving = Task.Run(() => alice.Receive(waiting));
+            receiving = Task.Run(() => alice.Service.Receive(waiting));
 
             Waits.Until(() => store.LockBusyCount >= 2, "the poller waits for the identity lock");
             AssertStateLockFree(alice);
@@ -103,7 +103,7 @@ public sealed class InviteReplyLockWaitTests : IDisposable
     [Fact]
     public async Task LockHeldPastTheWait_ReceiveFalse_NothingChanged_LaterPollAppliesOnce()
     {
-        Assert.Equal(TimeSpan.FromSeconds(2), VerdictApp.InviteReplyLockWait);
+        Assert.Equal(TimeSpan.FromSeconds(2), RequestService.InviteReplyLockWait);
         PeerStore store = net.PatientPeers("Alice");
         VerdictApp alice = net.Open("Alice", 1, peerStore: store);
         VerdictApp bob = net.Open("Bob", 2);
@@ -121,7 +121,7 @@ public sealed class InviteReplyLockWaitTests : IDisposable
         bool taken;
         using (net.HoldLock("Alice"))
         {
-            taken = alice.Receive(waiting);
+            taken = alice.Service.Receive(waiting);
             // More than one try: it waited, then gave up while the lock was still held.
             Assert.True(store.LockBusyCount >= 2);
         }
@@ -182,7 +182,7 @@ public sealed class InviteReplyLockWaitTests : IDisposable
         Task<bool> receiving;
         using (net.HoldLock("Alice"))
         {
-            receiving = Task.Run(() => alice.Receive(waiting));
+            receiving = Task.Run(() => alice.Service.Receive(waiting));
             Waits.Until(() => store.LockBusyCount >= 2, "the poller waits for the identity lock");
         }
 
@@ -191,7 +191,7 @@ public sealed class InviteReplyLockWaitTests : IDisposable
         byte[] after = File.ReadAllBytes(PeersFile("Alice"));
         Assert.Equal(0, alice.RefusedCount);
 
-        Assert.True(alice.Receive(waiting));
+        Assert.True(alice.Service.Receive(waiting));
 
         Assert.Equal(bob.OwnId, Assert.Single(alice.Peers).Id);
         Assert.Null(alice.Invite);

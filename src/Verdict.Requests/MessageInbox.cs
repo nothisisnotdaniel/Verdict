@@ -1,20 +1,20 @@
 using Verdict.Core.Relay;
 
-namespace Verdict.Desktop;
+namespace Verdict.Requests;
 
-/// <summary>Hands each fetched blob to <see cref="VerdictApp.Receive"/>.</summary>
+/// <summary>Hands each fetched blob to <see cref="RequestService.Receive"/>.</summary>
 internal sealed class MessageInbox : IRelayInbox
 {
-    private readonly VerdictApp app;
+    private readonly RequestService service;
 
-    public MessageInbox(VerdictApp app)
+    public MessageInbox(RequestService service)
     {
-        this.app = app;
+        this.service = service;
     }
 
     public Task<bool> AcceptAsync(RelayMessage message, CancellationToken cancel)
     {
-        return Task.FromResult(app.Receive(message));
+        return Task.FromResult(service.Receive(message));
     }
 }
 

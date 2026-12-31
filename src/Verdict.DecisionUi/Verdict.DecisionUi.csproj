@@ -18,12 +18,16 @@
     <None Include="..\..\docs\decision-ui.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 
-  <!-- The only reference: the version Photino.Blazor 4.0.13 brings to Verdict and Context. -->
+  <!-- The only package: the version Photino.Blazor 4.0.13 brings to Verdict and Context. -->
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="9.0.1" />
   </ItemGroup>
 
-  <!-- SafeText is internal; the app cleans its other peer texts with it. -->
+  <!-- SafeText, which cleans every text the screen shows. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Verdict.Core\Verdict.Core.csproj" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Verdict.Desktop" Key="$(VerdictPublicKey)" />
     <InternalsVisibleTo Include="Verdict.Desktop.Tests" Key="$(VerdictPublicKey)" />

@@ -143,7 +143,7 @@ public sealed class DeadlineReminderTests : IDisposable
         Assert.True(b.Find(key)!.ReminderDue);
 
         await SealAndPostAsync(Keys("Alice"), Keys("Bob"), ReminderMessages.Payload(id));
-        await ExpectDroppedAsync(b, "Bob", VerdictApp.ReminderTaken, key);
+        await ExpectDroppedAsync(b, "Bob", RequestService.ReminderTaken, key);
     }
 
     public static TheoryData<string> Forged => new() { "unknown request", "other sender", "consulted", "closed" };
@@ -164,10 +164,10 @@ public sealed class DeadlineReminderTests : IDisposable
 
         (string from, string to, string requestId, string reason) = what switch
         {
-            "unknown request" => ("Alice", "Bob", "nope", VerdictApp.ReminderUnknown),
-            "other sender" => ("Carol", "Bob", id, VerdictApp.ReminderUnknown),
-            "consulted" => ("Alice", "Carol", id, VerdictApp.ReminderNotDecider),
-            _ => ("Alice", "Bob", id, VerdictApp.ReminderNotOpen),
+            "unknown request" => ("Alice", "Bob", "nope", RequestService.ReminderUnknown),
+            "other sender" => ("Carol", "Bob", id, RequestService.ReminderUnknown),
+            "consulted" => ("Alice", "Carol", id, RequestService.ReminderNotDecider),
+            _ => ("Alice", "Bob", id, RequestService.ReminderNotOpen),
         };
         await SealAndPostAsync(Keys(from), Keys(to), ReminderMessages.Payload(requestId));
 
@@ -189,7 +189,7 @@ public sealed class DeadlineReminderTests : IDisposable
         net.Clock.Advance(TimeSpan.FromHours(1));
 
         await SealAndPostAsync(Keys("Alice"), Keys("Bob"), ReminderMessages.Payload(id));
-        await ExpectDroppedAsync(b, "Bob", VerdictApp.ReminderAfterVerdict, key);
+        await ExpectDroppedAsync(b, "Bob", RequestService.ReminderAfterVerdict, key);
 
         Assert.Null(StoredAt("Bob").Reminded);
         Assert.False(b.Find(key)!.ReminderDue);
@@ -222,7 +222,7 @@ public sealed class DeadlineReminderTests : IDisposable
 
         net.Clock.Advance(TimeSpan.FromHours(1));
         await SealAndPostAsync(Keys("Alice"), Keys("Bob"), ReminderMessages.Payload(id));
-        await ExpectDroppedAsync(b, "Bob", VerdictApp.ReminderAfterVerdict, key);
+        await ExpectDroppedAsync(b, "Bob", RequestService.ReminderAfterVerdict, key);
         Assert.Equal(Start.AddHours(1), StoredAt("Bob").Reminded);
     }
 

@@ -1,2 +1,4 @@
 # Preset themes are byte for byte Context's files (docs/themes.md): never convert their line endings.
 src/Verdict.Desktop/Themes/*.json -text
+# The data folder written at the base of job 1155 is compared byte for byte (BaseFolderTests).
+tests/Verdict.Desktop.Tests/Fixtures/base-folder/*.json -text

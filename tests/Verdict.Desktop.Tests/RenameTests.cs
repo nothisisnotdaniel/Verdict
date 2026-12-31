@@ -13,7 +13,8 @@ public sealed class RenameTests
     public void DesktopAssembly_NamesThePageProposeNotAsk()
     {
         Assembly desktop = typeof(VerdictApp).Assembly;
-        string[] names = desktop.GetTypes().Select(type => type.Name).ToArray();
+        Assembly requests = typeof(RequestService).Assembly;
+        string[] names = desktop.GetTypes().Concat(requests.GetTypes()).Select(type => type.Name).ToArray();
 
         Assert.DoesNotContain("AskPage", names);
         Assert.DoesNotContain("AskDraft", names);
@@ -23,24 +24,28 @@ public sealed class RenameTests
         Assert.Contains("Propose", Enum.GetNames<NavPage>());
     }
 
-    // AC-6: the VerdictApp texts that name the person who started a request say proposer.
+    // AC-6: the RequestService texts that name the person who started a request say proposer.
     [Fact]
     public void VerdictAppTexts_SayProposer()
     {
-        Assert.Equal("Your verdict is sent; the proposer has not taken it yet.", VerdictApp.VerdictSent);
-        Assert.Equal("Only the proposer can reopen a request.", VerdictApp.ReopenNotAsker);
-        Assert.Equal("The proposer has too many open requests here.", VerdictApp.AskerFull);
+        Assert.Equal("Your verdict is sent; the proposer has not taken it yet.", RequestService.VerdictSent);
+        Assert.Equal("Only the proposer can reopen a request.", RequestService.ReopenNotAsker);
+        Assert.Equal("The proposer has too many open requests here.", RequestService.AskerFull);
     }
 
-    // Job 757, AC-1 and AC-2: the comments of the desktop sources say proposer in prose; the model term asker
-    // shows only in identifiers and in paramref and cref tags.
+    // Job 757, AC-1 and AC-2: the comments of the desktop and service sources say proposer in prose; the model term
+    // asker shows only in identifiers and in paramref and cref tags.
     [Fact]
     public void DesktopComments_SayProposerNotAsker()
     {
-        string folder = RepoFiles.PathOf("src", "Verdict.Desktop");
+        string folder = RepoFiles.PathOf("src");
         List<string> found = [];
         HashSet<string> sayProposer = [];
-        foreach (string path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        string[] paths = new[] { "Verdict.Desktop", "Verdict.Requests" }
+            .SelectMany(project => Directory.EnumerateFiles(
+                Path.Combine(folder, project), "*", SearchOption.AllDirectories))
+            .ToArray();
+        foreach (string path in paths)
         {
             string relative = Path.GetRelativePath(folder, path).Replace('\\', '/');
             bool source = relative.EndsWith(".cs", StringComparison.Ordinal)
@@ -66,9 +71,10 @@ public sealed class RenameTests
         }
 
         Assert.True(found.Count == 0, "Comments that say asker:\n" + string.Join("\n", found));
-        Assert.Contains("VerdictApp.cs", sayProposer);
-        Assert.Contains("Views.cs", sayProposer);
-        Assert.Contains("RequestPage.razor", sayProposer);
+        Assert.Contains("Verdict.Desktop/VerdictApp.cs", sayProposer);
+        Assert.Contains("Verdict.Requests/RequestService.cs", sayProposer);
+        Assert.Contains("Verdict.Requests/Views.cs", sayProposer);
+        Assert.Contains("Verdict.Desktop/RequestPage.razor", sayProposer);
     }
 
     private static readonly Regex AskerWord = new(@"\baskers?\b", RegexOptions.CultureInvariant);

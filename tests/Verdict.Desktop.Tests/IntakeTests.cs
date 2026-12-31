@@ -154,9 +154,9 @@ public sealed class IntakeTests : IDisposable
 
         Assert.Empty(solo.App.Drafts);
         Assert.Empty(new RequestStore(solo.Folder).Load());
-        Assert.Equal(VerdictApp.DraftUnknown, solo.App.DiscardDraft(key));
+        Assert.Equal(RequestService.DraftUnknown, solo.App.DiscardDraft(key));
         ProposeDraft form = new() { DraftKey = key, Question = "Q?" };
-        Assert.Equal(VerdictApp.DraftUnknown, solo.App.Send(form).Error);
+        Assert.Equal(RequestService.DraftUnknown, solo.App.Send(form).Error);
     }
 
     // AC-5: a file with invalid JSON is deleted, makes no draft and counts with the fixed text.
@@ -394,12 +394,12 @@ public sealed class IntakeTests : IDisposable
         solo.App.Stop();
     }
 
-    // AC-9: no socket, HttpListener or Kestrel host in the desktop or the identity sources.
+    // AC-9: no socket, HttpListener or Kestrel host in the desktop, the service or the identity sources.
     [Fact]
     public void Sources_AddNoListener()
     {
         string[] banned = ["Socket", "HttpListener", "Kestrel", "TcpListener", "UdpClient", "WebApplication"];
-        foreach (string project in new[] { "Verdict.Desktop", "Verdict.Identity" })
+        foreach (string project in new[] { "Verdict.Desktop", "Verdict.Requests", "Verdict.Identity" })
         {
             string folder = Path.Combine(RepoRoot(), "src", project);
             string[] files = Directory.GetFiles(folder, "*.*", SearchOption.AllDirectories)

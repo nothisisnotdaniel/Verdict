@@ -14,10 +14,10 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   page tests on bUnit 2.13.3 (docs/desktop.md). `Directory.Build.props` sets for every project: `net10.0`,
   nullable, implicit usings, `EnforceCodeStyleInBuild`, `TreatWarningsAsErrors`, and a committed
   `packages.lock.json` (`RestoreLockedMode` when `CI=true`, so CI fails on a stale lock file; a local restore
-  updates it; only `tests/PackageHost` has no lock file, docs/decision-ui.md). `nuget.config` allows nuget.org
+  updates it; only `tests/PackageHost` and `tests/RequestHost` have none). `nuget.config` allows nuget.org
   only. Every assembly is public-signed with `Verdict.snk` (a public key only), so every `InternalsVisibleTo` needs
   `Key="$(VerdictPublicKey)"`; no `NoWarn` of `CS8002` in `Verdict.Core`, `Verdict.Identity`, `Verdict.Outputs`,
-  `Verdict.Native` or `Verdict.DecisionUi` (docs/identity.md, "Strong name").
+  `Verdict.Native`, `Verdict.DecisionUi` or `Verdict.Requests` (docs/identity.md, "Strong name").
 - **Test command:** `dotnet test -m:1 --blame-hang --blame-hang-timeout 120s` from the repo root (runs `Verdict.slnx`, one test project at a time: all at once they time out on this machine). Agents run it in the foreground, one run at a time; the TestResults/ folder is not committed. Exception for local runs: see the test-run lesson under Lessons (keep this note free of backticks: the first backticked text on this line is the command).
 - **Layout:**
   - `src/Verdict.Core/`: the model, the relay client (`Relay/`: `RelayClient`, `RelayOutbox`, `RelayPoller`),
@@ -40,11 +40,14 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   - `src/Verdict.Relay/`: the self-hosted mailbox relay (ASP.NET minimal API, SQLite, BouncyCastle Ed25519 in
     `Ed25519Verifier` only). `public partial class Program` for `WebApplicationFactory`. See docs/relay.md.
   - `src/Verdict.DecisionUi/`: the decision screen as a Razor library, which the desktop app uses and which is
-    published as a NuGet package for Context: `DecisionScreen`, `DecideBox`, `SafeText` for every peer text, and
-    `decision.css` (the `app.css` rules other hosts need; change both together). One package, no other reference,
-    no text of its own. See docs/decision-ui.md.
-  - `src/Verdict.Desktop/`: the Photino.Blazor desktop app: `VerdictApp` (state, actions, inbound rules), the
-    pages, and the self-update (`StartupUpdate`, `VelopackUpdateSource`, the
+    published as a NuGet package for Context: `DecisionScreen`, `DecideBox` and `decision.css` (the `app.css` rules
+    other hosts need; change both together). One package and `Verdict.Core` (`SafeText`), no other reference, no text
+    of its own. See docs/decision-ui.md.
+  - `src/Verdict.Requests/`: receiving and answering requests without a UI: `RequestService` (state, actions, inbound
+    rules and limits, polling, the only writer of `settings.json`). References Core and Identity only; the desktop app
+    uses it, and it is published with Core, Native and Identity as NuGet packages. See docs/requests.md.
+  - `src/Verdict.Desktop/`: the Photino.Blazor desktop app: `VerdictApp` (themes, language, updates on top of
+    `RequestService`), the pages, and the self-update (`StartupUpdate`, `VelopackUpdateSource`, the
     only code besides `Program.cs` that names Velopack). See docs/desktop.md and docs/update.md.
   - `deploy/relay/`: Dockerfile, compose.yaml, systemd unit, launchd plist, Windows service script and the
     single-file publish profile (`SingleFile.pubxml`); `kit/` is the hosting kit every release carries (relay behind
@@ -54,7 +57,7 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   - `tests/Verdict.Desktop.Tests/`: bUnit and xUnit tests for the desktop app; `Network` runs a real relay and
     instances on temp folders (fakes linked from `Verdict.Core.Tests`).
   - `tests/Verdict.DecisionUi.Tests/`: bUnit and xUnit tests for the decision screen and its package;
-    `tests/PackageHost/` (not in `Verdict.slnx`) is the host app that restores the package.
+    `tests/PackageHost/` and `tests/RequestHost/` (not in `Verdict.slnx`) are the hosts that restore the packages.
   - `tests/Verdict.Relay.Tests/`: xUnit tests for the relay; `RelayHost` starts it on a temp folder with the fake
     clock and a client-IP test middleware.
   - Test clock: `FakeTimeProvider` from `Microsoft.Extensions.TimeProvider.Testing` in every test project (fires
@@ -74,7 +77,7 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   - Time comes from an injected `System.TimeProvider`, never `DateTime.Now`/`UtcNow`; ids are passed in. Tests use
     `FakeTimeProvider` at a fixed instant, never the real clock.
   - Text from peers (questions, options, comments, reasons) is untrusted: Core stores it as given and never
-    interprets it; it is cleaned where it is shown (as Context's `SafeText.Clean`). Exception messages are fixed
+    interprets it; it is cleaned where it is shown (`SafeText` in Core). Exception messages are fixed
     texts and never contain peer text.
   - No new NuGet packages without a reason in the spec; none ever in `Verdict.Core`.
 - **Git:** `develop` is the working branch: factory work branches off it as `factory/<job-id>` and is merged back with `--no-ff`, or through a pull request into `develop` when `factory/projects.json` sets the project's `merge` to `pr`. `main` holds releases only and is pushed to only for a new release. The standard for making, merging and releasing a change is `docs/workflow.md` in the factory root. Once the user applies `job.py protect --project Verdict --apply`, GitHub takes changes to `develop` and `main` only through pull requests (squash into `develop`, merge commits into `main`; no force push or deletion); `develop` keeps one repository admin role bypass for the factory's backlog pushes, and `job.py` refuses any direct push of `develop` that changes more than `backlog.md` and `backlog/`.
@@ -93,6 +96,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   pages, look (colour tokens, themes, CSP styling rules), language (English/German, resx), peer text, tests.
 - [Decision screen](docs/decision-ui.md): the shared `Verdict.DecisionUi` library: parameters, slots, tokens and
   stylesheet, the package feed and a consumer's token setup.
+- [Requests](docs/requests.md): the shared `Verdict.Requests` library: hosting, options, switches, settings, the
+  packages and what they do not promise.
 - [Intake](docs/intake.md): questions pushed from Context: the `intake/` drop folder, the file format, how Context
   writes a file, the scan and its refusals, drafts.
 - [Context status](docs/context-status.md): the status file per question from Context: format, states, how Context

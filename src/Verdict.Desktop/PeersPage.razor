@@ -285,7 +285,7 @@
         }
 
         Refresh();
-        compared = verifyMessage == VerdictApp.PeerCardChanged
+        compared = verifyMessage == RequestService.PeerCardChanged
             ? peers.FirstOrDefault(peer => peer.Id == shown.Id)
             : null;
     }

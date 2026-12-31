@@ -1,0 +1,520 @@
+{
+  "OwnName": "Alice",
+  "OwnId": "DzxSNiAEqAnZxr2SeKrtSqLxY1yh4ZfSVJrHsNEQ9W4",
+  "OwnCard": "verdict-peer-v1.QWxpY2U.DzxSNiAEqAnZxr2SeKrtSqLxY1yh4ZfSVJrHsNEQ9W4.NnkWeWehMnN-fAGRVnDw_4HfdczQXUYdO_A0itZ9-Ww.TsWNdQ",
+  "RelayUrl": "http://localhost/",
+  "StoredTheme": "cream",
+  "Language": "en",
+  "Updates": {
+    "Enabled": false,
+    "Channel": "develop",
+    "IntervalHours": 12
+  },
+  "Undelivered": 4,
+  "Peers": [
+    {
+      "Id": "bgcQVtW9ZM_R7GgdIEPo0gSNeBce_GU4sC-pzLOxyHE",
+      "Name": "Bob",
+      "Fingerprint": "Sbr7\u00B7t8oB\u00B7EwsY",
+      "Verified": true
+    },
+    {
+      "Id": "6gj2g6gw8hdwu00DfTYHJWb7E2GChxBIED-AJIGz870",
+      "Name": "Carol",
+      "Fingerprint": "qUZp\u00B7kpbH\u00B7rwp_",
+      "Verified": false
+    }
+  ],
+  "Inbox": [
+    {
+      "Key": "bgcQVtW9ZM_R7GgdIEPo0gSNeBce_GU4sC-pzLOxyHE/VolmcEs37FZSXprnQz79JQ",
+      "Id": "VolmcEs37FZSXprnQz79JQ",
+      "IsMine": false,
+      "AskerName": "Bob",
+      "AskerVerified": true,
+      "Status": "Open",
+      "Question": "Which cloud?",
+      "Context": "We outgrow files.\nPick one.",
+      "Rule": "SingleOwner",
+      "Deadline": null,
+      "At": "2026-03-02T09:10:00+00:00",
+      "Revision": 0,
+      "Options": [
+        {
+          "Id": "o1",
+          "Title": "SQLite",
+          "Pros": [
+            "small",
+            "no server"
+          ],
+          "Cons": [
+            "one writer"
+          ],
+          "Recommended": false
+        },
+        {
+          "Id": "o2",
+          "Title": "Postgres",
+          "Pros": [
+            "many writers"
+          ],
+          "Cons": [
+            "a server to run"
+          ],
+          "Recommended": true
+        }
+      ],
+      "Comments": [],
+      "Participants": [
+        {
+          "Id": "DzxSNiAEqAnZxr2SeKrtSqLxY1yh4ZfSVJrHsNEQ9W4",
+          "Name": "Alice",
+          "Role": "Decider",
+          "IsMe": true,
+          "Verified": false,
+          "Delivery": "None",
+          "CommentCount": 0,
+          "Answer": "Waiting",
+          "HasAnswered": false
+        },
+        {
+          "Id": "6gj2g6gw8hdwu00DfTYHJWb7E2GChxBIED-AJIGz870",
+          "Name": "Carol",
+          "Role": "Consulted",
+          "IsMe": false,
+          "Verified": false,
+          "Delivery": "None",
+          "CommentCount": 0,
+          "Answer": null,
+          "HasAnswered": false
+        }
+      ],
+      "DecidedTitle": null,
+      "DecidedId": null,
+      "IsDecider": true,
+      "CanComment": true,
+      "VerdictBlocked": "Your verdict is sent; the proposer has not taken it yet.",
+      "OwnVerdictTitle": "SQLite",
+      "OwnVerdictId": "o1",
+      "CanResend": true,
+      "Escalated": false,
+      "ReminderDue": false,
+      "CanDecideAsAsker": false,
+      "ContextNote": null,
+      "ContextKey": null,
+      "Round": 1,
+      "PastRounds": [],
+      "CanReopen": false,
+      "CanWithdraw": false,
+      "DecidedAt": null,
+      "DecidedByAsker": false,
+      "DecidedBy": [],
+      "Suggestions": [],
+      "CanSuggest": true,
+      "CanAnswerSuggestions": false,
+      "ArgumentsChangedAt": null,
+      "DroppedComments": []
+    }
+  ],
+  "Sent": [
+    {
+      "Key": "DzxSNiAEqAnZxr2SeKrtSqLxY1yh4ZfSVJrHsNEQ9W4/lOb7LpkAzBGvIgy4RvANzQ",
+      "Id": "lOb7LpkAzBGvIgy4RvANzQ",
+      "IsMine": true,
+      "AskerName": "Alice",
+      "AskerVerified": false,
+      "Status": "Decided",
+      "Question": "Which language: Gr\u00F6\u00DFe, \u65E5\u672C?",
+      "Context": "We outgrow files.\nPick one.",
+      "Rule": "SingleOwner",
+      "Deadline": null,
+      "At": "2026-03-02T09:10:00+00:00",
+      "Revision": 1,
+      "Options": [
+        {
+          "Id": "o1",
+          "Title": "SQLite",
+          "Pros": [
+            "small",
+            "no server"
+          ],
+          "Cons": [
+            "one writer"
+          ],
+          "Recommended": false
+        },
+        {
+          "Id": "o2",
+          "Title": "Postgres",
+          "Pros": [
+            "many writers"
+          ],
+          "Cons": [
+            "a server to run"
+          ],
+          "Recommended": true
+        }
+      ],
+      "Comments": [],
+      "Participants": [
+        {
+          "Id": "bgcQVtW9ZM_R7GgdIEPo0gSNeBce_GU4sC-pzLOxyHE",
+          "Name": "Bob",
+          "Role": "Decider",
+          "IsMe": false,
+          "Verified": true,
+          "Delivery": "Delivered",
+          "CommentCount": 0,
+          "Answer": "SQLite",
+          "HasAnswered": true
+        },
+        {
+          "Id": "6gj2g6gw8hdwu00DfTYHJWb7E2GChxBIED-AJIGz870",
+          "Name": "Carol",
+          "Role": "Consulted",
+          "IsMe": false,
+          "Verified": false,
+          "Delivery": "Delivered",
+          "CommentCount": 0,
+          "Answer": null,
+          "HasAnswered": false
+        }
+      ],
+      "DecidedTitle": "SQLite",
+      "DecidedId": "o1",
+      "IsDecider": false,
+      "CanComment": false,
+      "VerdictBlocked": "The request is not open.",
+      "OwnVerdictTitle": null,
+      "OwnVerdictId": null,
+      "CanResend": false,
+      "Escalated": false,
+      "ReminderDue": false,
+      "CanDecideAsAsker": false,
+      "ContextNote": null,
+      "ContextKey": null,
+      "Round": 1,
+      "PastRounds": [],
+      "CanReopen": true,
+      "CanWithdraw": false,
+      "DecidedAt": "2026-03-02T09:10:00+00:00",
+      "DecidedByAsker": false,
+      "DecidedBy": [
+        {
+          "Name": "Bob",
+          "Verified": true,
+          "Reason": "Small \u0026 simple."
+        }
+      ],
+      "Suggestions": [],
+      "CanSuggest": false,
+      "CanAnswerSuggestions": false,
+      "ArgumentsChangedAt": null,
+      "DroppedComments": []
+    },
+    {
+      "Key": "DzxSNiAEqAnZxr2SeKrtSqLxY1yh4ZfSVJrHsNEQ9W4/zu1xvxc3RvyP400yIzEJ7g",
+      "Id": "zu1xvxc3RvyP400yIzEJ7g",
+      "IsMine": true,
+      "AskerName": "Alice",
+      "AskerVerified": false,
+      "Status": "Open",
+      "Question": "Which editor?",
+      "Context": "We outgrow files.\nPick one.",
+      "Rule": "ConsultThenOwner",
+      "Deadline": null,
+      "At": "2026-03-02T09:10:00+00:00",
+      "Revision": 0,
+      "Options": [
+        {
+          "Id": "o1",
+          "Title": "SQLite",
+          "Pros": [
+            "small",
+            "no server"
+          ],
+          "Cons": [
+            "one writer"
+          ],
+          "Recommended": false
+        },
+        {
+          "Id": "o2",
+          "Title": "Postgres",
+          "Pros": [
+            "many writers"
+          ],
+          "Cons": [
+            "a server to run"
+          ],
+          "Recommended": true
+        }
+      ],
+      "Comments": [],
+      "Participants": [
+        {
+          "Id": "bgcQVtW9ZM_R7GgdIEPo0gSNeBce_GU4sC-pzLOxyHE",
+          "Name": "Bob",
+          "Role": "Decider",
+          "IsMe": false,
+          "Verified": true,
+          "Delivery": "NotYetDelivered",
+          "CommentCount": 0,
+          "Answer": "Waiting",
+          "HasAnswered": false
+        },
+        {
+          "Id": "6gj2g6gw8hdwu00DfTYHJWb7E2GChxBIED-AJIGz870",
+          "Name": "Carol",
+          "Role": "Consulted",
+          "IsMe": false,
+          "Verified": false,
+          "Delivery": "NotYetDelivered",
+          "CommentCount": 0,
+          "Answer": null,
+          "HasAnswered": false
+        }
+      ],
+      "DecidedTitle": null,
+      "DecidedId": null,
+      "IsDecider": false,
+      "CanComment": true,
+      "VerdictBlocked": "The owner can decide only after every consulted person has commented or the deadline has passed.",
+      "OwnVerdictTitle": null,
+      "OwnVerdictId": null,
+      "CanResend": false,
+      "Escalated": false,
+      "ReminderDue": false,
+      "CanDecideAsAsker": false,
+      "ContextNote": null,
+      "ContextKey": null,
+      "Round": 1,
+      "PastRounds": [],
+      "CanReopen": false,
+      "CanWithdraw": true,
+      "DecidedAt": null,
+      "DecidedByAsker": false,
+      "DecidedBy": [],
+      "Suggestions": [],
+      "CanSuggest": false,
+      "CanAnswerSuggestions": true,
+      "ArgumentsChangedAt": null,
+      "DroppedComments": []
+    },
+    {
+      "Key": "DzxSNiAEqAnZxr2SeKrtSqLxY1yh4ZfSVJrHsNEQ9W4/vca1BWmexz-vKqPyB4rdsg",
+      "Id": "vca1BWmexz-vKqPyB4rdsg",
+      "IsMine": true,
+      "AskerName": "Alice",
+      "AskerVerified": false,
+      "Status": "Open",
+      "Question": "Which database?",
+      "Context": "We outgrow files.\nPick one.",
+      "Rule": "ConsultThenOwner",
+      "Deadline": "2026-03-05T09:00:00+00:00",
+      "At": "2026-03-02T09:00:00+00:00",
+      "Revision": 5,
+      "Options": [
+        {
+          "Id": "o1",
+          "Title": "SQLite",
+          "Pros": [
+            "small",
+            "no server"
+          ],
+          "Cons": [
+            "one writer"
+          ],
+          "Recommended": false
+        },
+        {
+          "Id": "o2",
+          "Title": "Postgres",
+          "Pros": [
+            "many writers"
+          ],
+          "Cons": [
+            "a server to run"
+          ],
+          "Recommended": true
+        },
+        {
+          "Id": "o3",
+          "Title": "MySQL",
+          "Pros": [
+            "known"
+          ],
+          "Cons": [],
+          "Recommended": false
+        }
+      ],
+      "Comments": [
+        {
+          "AuthorName": "Alice",
+          "AuthorVerified": false,
+          "At": "2026-03-02T09:00:00+00:00",
+          "Text": "Noted."
+        },
+        {
+          "AuthorName": "Carol",
+          "AuthorVerified": false,
+          "At": "2026-03-02T09:00:00+00:00",
+          "Text": "Postgres scales.\nSQLite does not."
+        }
+      ],
+      "Participants": [
+        {
+          "Id": "bgcQVtW9ZM_R7GgdIEPo0gSNeBce_GU4sC-pzLOxyHE",
+          "Name": "Bob",
+          "Role": "Decider",
+          "IsMe": false,
+          "Verified": true,
+          "Delivery": "Delivered",
+          "CommentCount": 0,
+          "Answer": "Waiting",
+          "HasAnswered": false
+        },
+        {
+          "Id": "6gj2g6gw8hdwu00DfTYHJWb7E2GChxBIED-AJIGz870",
+          "Name": "Carol",
+          "Role": "Consulted",
+          "IsMe": false,
+          "Verified": false,
+          "Delivery": "Delivered",
+          "CommentCount": 1,
+          "Answer": null,
+          "HasAnswered": false
+        }
+      ],
+      "DecidedTitle": null,
+      "DecidedId": null,
+      "IsDecider": false,
+      "CanComment": true,
+      "VerdictBlocked": null,
+      "OwnVerdictTitle": null,
+      "OwnVerdictId": null,
+      "CanResend": false,
+      "Escalated": false,
+      "ReminderDue": false,
+      "CanDecideAsAsker": false,
+      "ContextNote": null,
+      "ContextKey": null,
+      "Round": 3,
+      "PastRounds": [
+        {
+          "Round": 2,
+          "Title": "Postgres",
+          "DecidedAt": "2026-03-02T09:05:00+00:00"
+        }
+      ],
+      "CanReopen": false,
+      "CanWithdraw": true,
+      "DecidedAt": null,
+      "DecidedByAsker": false,
+      "DecidedBy": [],
+      "Suggestions": [
+        {
+          "Id": "1vjpc8p4U5VSZVeE8bAzjw",
+          "AuthorName": "Carol",
+          "AuthorVerified": false,
+          "At": "2026-03-02T09:00:00+00:00",
+          "Change": "AddOption",
+          "OptionTitle": null,
+          "Old": null,
+          "Text": "MySQL",
+          "Pros": [
+            "known"
+          ],
+          "Cons": [],
+          "Reason": "We run it.",
+          "Status": "Accepted",
+          "Note": null,
+          "Refusal": null
+        },
+        {
+          "Id": "twNzVDgQ2jt_BdIgGL-rJQ",
+          "AuthorName": "Carol",
+          "AuthorVerified": false,
+          "At": "2026-03-02T09:00:00+00:00",
+          "Change": "AddCon",
+          "OptionTitle": "Postgres",
+          "Old": null,
+          "Text": "costly",
+          "Pros": [],
+          "Cons": [],
+          "Reason": null,
+          "Status": "Rejected",
+          "Note": "Not true.",
+          "Refusal": null
+        }
+      ],
+      "CanSuggest": false,
+      "CanAnswerSuggestions": true,
+      "ArgumentsChangedAt": null,
+      "DroppedComments": []
+    }
+  ],
+  "Drafts": [
+    {
+      "Key": "DzxSNiAEqAnZxr2SeKrtSqLxY1yh4ZfSVJrHsNEQ9W4/QiNQpMYerASw35VKiATNEw",
+      "Id": "QiNQpMYerASw35VKiATNEw",
+      "IsMine": true,
+      "AskerName": "Alice",
+      "AskerVerified": false,
+      "Status": "Draft",
+      "Question": "Which queue?",
+      "Context": "",
+      "Rule": "SingleOwner",
+      "Deadline": null,
+      "At": "2026-03-02T09:10:00+00:00",
+      "Revision": 0,
+      "Options": [
+        {
+          "Id": "o1",
+          "Title": "Kafka",
+          "Pros": [
+            "fast"
+          ],
+          "Cons": [
+            "new"
+          ],
+          "Recommended": false
+        },
+        {
+          "Id": "o2",
+          "Title": "RabbitMQ",
+          "Pros": [],
+          "Cons": [],
+          "Recommended": false
+        }
+      ],
+      "Comments": [],
+      "Participants": [],
+      "DecidedTitle": null,
+      "DecidedId": null,
+      "IsDecider": false,
+      "CanComment": false,
+      "VerdictBlocked": "The request is not open.",
+      "OwnVerdictTitle": null,
+      "OwnVerdictId": null,
+      "CanResend": false,
+      "Escalated": false,
+      "ReminderDue": false,
+      "CanDecideAsAsker": false,
+      "ContextNote": "Projects/Queue.md",
+      "ContextKey": "q-12",
+      "Round": 1,
+      "PastRounds": [],
+      "CanReopen": false,
+      "CanWithdraw": false,
+      "DecidedAt": null,
+      "DecidedByAsker": false,
+      "DecidedBy": [],
+      "Suggestions": [],
+      "CanSuggest": false,
+      "CanAnswerSuggestions": false,
+      "ArgumentsChangedAt": null,
+      "DroppedComments": []
+    }
+  ]
+}

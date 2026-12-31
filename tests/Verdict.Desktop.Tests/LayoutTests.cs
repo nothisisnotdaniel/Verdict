@@ -210,7 +210,7 @@ public sealed class LayoutTests : IDisposable
         Assert.Equal("Your verdict: Postgres", cut.Find("p.chosen").TextContent);
         cut.Find("button.give-verdict").Click();
         cut.WaitForAssertion(
-            () => Assert.Equal(VerdictApp.VerdictSent, cut.Find("p.blocked span").TextContent), Wait.Limit);
+            () => Assert.Equal(RequestService.VerdictSent, cut.Find("p.blocked span").TextContent), Wait.Limit);
         Assert.Equal("o2", trio.B.Find(key)!.OwnVerdictId);
     }
 
@@ -227,7 +227,7 @@ public sealed class LayoutTests : IDisposable
         Assert.True(cut.Find("input.verdict-reason").HasAttribute("disabled"));
         Assert.True(cut.Find("button.give-verdict").HasAttribute("disabled"));
         IElement reason = cut.Find("p.blocked");
-        Assert.Equal(VerdictApp.ConsultPending, reason.QuerySelector("span")!.TextContent);
+        Assert.Equal(RequestService.ConsultPending, reason.QuerySelector("span")!.TextContent);
         Assert.Equal("status", reason.GetAttribute("role"));
     }
 
@@ -512,7 +512,7 @@ public sealed class LayoutTests : IDisposable
 
         cut.Find("button.send").Click();
 
-        cut.WaitForAssertion(() => Assert.Equal(VerdictApp.TooLarge, cut.Find("p.error").TextContent), Wait.Limit);
+        cut.WaitForAssertion(() => Assert.Equal(RequestService.TooLarge, cut.Find("p.error").TextContent), Wait.Limit);
         IElement error = cut.Find("p.error");
         Assert.Equal("alert", error.GetAttribute("role"));
         Assert.Equal("Which database?", cut.Find("input.question").GetAttribute("value"));
