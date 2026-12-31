@@ -23,13 +23,15 @@ public sealed partial class RequestService
     private PeerStore.PeerLock? held;
     private bool requestFileUnreadable;
     private bool outboxFileUnreadable;
+    private bool commitFileUnreadable;
     private bool settingsFileUnreadable;
+    private int startChecks;
     private string? runningUrl;
     private Task? pollLoop;
     private Task? syncLoop;
 
-    /// <summary>True while requests.json, outbox.json or an unfinished commit.json cannot be read or a file is gone
-    /// since this app read or wrote it: nothing is saved over it and received messages stay on the relay.</summary>
+    /// <summary>True while requests.json cannot be read or is gone since this app read or wrote it: nothing is saved
+    /// over it and received messages stay on the relay.</summary>
     public bool RequestFileUnreadable
     {
         get
@@ -53,6 +55,23 @@ public sealed partial class RequestService
         }
     }
 
+    /// <summary>True while a commit.json that another program left cannot be read or finished: nothing is saved and
+    /// received messages stay on the relay.</summary>
+    public bool CommitFileUnreadable
+    {
+        get
+        {
+            lock (gate)
+            {
+                return commitFileUnreadable;
+            }
+        }
+    }
+
+    /// <summary>How many loops with a check at <see cref="Start"/> (deadlines, intake) have finished that check, for
+    /// tests: from then on only the clock and the relay start anything.</summary>
+    internal int StartChecks => Volatile.Read(ref startChecks);
+
     /// <summary>The store of the request file, for tests that let a write fail.</summary>
     internal RequestStore Store => requestStore;
 
@@ -72,6 +91,7 @@ public sealed partial class RequestService
         {
             changed = requestFileUnreadable
                 || outboxFileUnreadable
+                || commitFileUnreadable
                 || settingsFileUnreadable
                 || peerFileUnreadable
                 || requestStore.LooksChanged
@@ -144,8 +164,10 @@ public sealed partial class RequestService
         bool requestsRead = Reads(() => requestsChanged = ReloadRequests());
         bool outboxRead = Reads(() => outboxChanged = outbox.LoadIfChanged());
         changed = requestsChanged | outboxChanged;
-        changed |= Flag(ref requestFileUnreadable, !requestsRead || (!committed && outboxRead));
+        changed |= Flag(ref requestFileUnreadable, !requestsRead);
         changed |= Flag(ref outboxFileUnreadable, !outboxRead);
+        // Finishing a commit reads the other two files too, so only without a fault there is it commit.json's.
+        changed |= Flag(ref commitFileUnreadable, !committed && requestsRead && outboxRead);
         changed |= Flag(ref settingsFileUnreadable, !Reads(() => settingsChanged = ReloadSettings()));
         changed |= settingsChanged;
         PeerBook before = book;
@@ -206,6 +228,11 @@ public sealed partial class RequestService
         if (settingsStore.LoadIfChanged() is not { } loaded)
         {
             return false;
+        }
+
+        if (loaded.RelayUrl is { } url && !TryRelayUrl(url, out _))
+        {
+            throw settingsStore.Refuse();
         }
 
         TakeSettings(loaded);

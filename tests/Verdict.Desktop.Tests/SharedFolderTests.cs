@@ -17,6 +17,8 @@ public sealed class SharedFolderTests : IDisposable
 {
     private static readonly TimeSpan SyncInterval = TimeSpan.FromSeconds(2);
 
+    private static readonly DateTimeOffset FarAhead = new(2099, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
     private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(60);
 
     private readonly Network net = new();
@@ -54,7 +56,7 @@ public sealed class SharedFolderTests : IDisposable
         string key = Ask();
         await alice.PollOnceAsync(CancellationToken.None);
         ConcurrentQueue<string> seen = Seen(other, () => other.Inbox.Count == 1);
-        other.Start();
+        StartAndSettle(other);
         PollUntil(fetcher, () => fetcher.Inbox.Count == 1);
         Assert.Empty(other.Inbox);
 
@@ -77,7 +79,7 @@ public sealed class SharedFolderTests : IDisposable
     {
         string key = await AskAndTakeAsync();
         switchTwo.Down = true;
-        two.Start();
+        StartAndSettle(two);
         Waits.Until(() => two.RelayState == RelayState.Offline, "the other app's first poll failed");
         (Action change, Func<bool> shown) = Change(kind, key);
         two.Service.SyncFolder();
@@ -97,7 +99,7 @@ public sealed class SharedFolderTests : IDisposable
     {
         HostSwitch hosts = new();
         VerdictApp third = net.Open("Bob", 22, relaySwitch: hosts);
-        third.Start();
+        StartAndSettle(third);
         Waits.Until(() => hosts.Seen(net.RelayUrl.Host), "the first poll reached the first relay");
         Assert.Null(one.SaveSettings("Bob", "https://second.example/"));
         Assert.False(hosts.Seen("second.example"));
@@ -117,8 +119,9 @@ public sealed class SharedFolderTests : IDisposable
         Assert.Null(two.RelayUrl);
         int calls = switchTwo.Calls;
         ConcurrentQueue<string> seen = Seen(two, () => two.OwnName == "Robert");
-        two.Start();
+        StartAndSettle(two);
         Assert.Null(one.SaveSettings("Robert", ""));
+        Assert.Equal("Bob", two.OwnName);
         net.Clock.Advance(SyncInterval);
         Waits.Until(() => !seen.IsEmpty, "Changed with the new name");
 
@@ -630,6 +633,73 @@ public sealed class SharedFolderTests : IDisposable
         Assert.Single(two.Peers);
     }
 
+    // AC-14: a list of invites that cannot be read, or an entry that claims to be open for years, holds a reply back
+    // for the lifetime of an invite at most; then it is deleted and later mail comes in.
+    [Theory]
+    [InlineData("unreadable")]
+    [InlineData("far ahead")]
+    public async Task ABrokenInviteListHoldsAReplyBackForAnHourAtMost(string kind)
+    {
+        VerdictApp carol = net.Open("Carol", 3);
+        Assert.Null(await one.CreateInviteAsync());
+        Assert.Null(await carol.AcceptInviteAsync(one.Invite!.Code));
+        await carol.PollOnceAsync(CancellationToken.None);
+        string path = Path.Combine(net.FolderOf("Bob"), InviteMarkers.FileName);
+        if (kind == "unreadable")
+        {
+            File.WriteAllText(path, "{");
+            await two.PollOnceAsync(CancellationToken.None);
+            Assert.Single(await WaitingAsync("Bob"));
+            net.Clock.Advance(RequestService.InviteLifetime - TimeSpan.FromSeconds(1));
+            await two.PollOnceAsync(CancellationToken.None);
+            Assert.Single(await WaitingAsync("Bob"));
+            Assert.Equal(0, two.RefusedCount);
+            net.Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+        else
+        {
+            JsonNode list = JsonNode.Parse(File.ReadAllText(path))!;
+            list["invites"]![0]!["expiresAt"] = "2099-01-01T00:00:00.0000000+00:00";
+            File.WriteAllText(path, list.ToJsonString());
+            Assert.True(new InviteMarkers(net.FolderOf("Bob")).AnyOther([], FarAhead.AddMinutes(-1)));
+        }
+
+        await two.PollOnceAsync(CancellationToken.None);
+
+        Assert.Empty(await WaitingAsync("Bob"));
+        Assert.Equal(1, two.RefusedCount);
+        string key = Ask();
+        await Network.PollAsync(alice, two);
+        Assert.NotNull(two.Find(key));
+    }
+
+    // Security: a relay URL that Settings would refuse is not taken from the file either; nothing is sent to it.
+    [Theory]
+    [InlineData("http://plain.example/")]
+    [InlineData("no address")]
+    public void ARelayUrlSettingsWouldRefuseIsNotTakenOver(string url)
+    {
+        HostSwitch hosts = new();
+        VerdictApp third = net.Open("Bob", 22, relaySwitch: hosts);
+        StartAndSettle(third);
+        Waits.Until(() => hosts.Seen(net.RelayUrl.Host), "the first poll reached the first relay");
+        string? before = third.RelayUrl;
+        new SettingsStore(net.FolderOf("Bob")).Save(new VerdictSettings("Robert", url));
+
+        third.Service.SyncFolder();
+        third.Service.SyncFolder();
+
+        Assert.Equal((before, "Bob"), (third.RelayUrl, third.OwnName));
+        Assert.Equal(RequestService.SaveFailed, third.SaveUpdateSettings(false, null, 48));
+        Assert.False(hosts.Seen("plain.example"));
+        new SettingsStore(net.FolderOf("Bob")).Save(new VerdictSettings("Robert", "https://second.example/"));
+
+        third.Service.SyncFolder();
+
+        Assert.Equal(("https://second.example/", "Robert"), (third.RelayUrl, third.OwnName));
+        Waits.Until(() => hosts.Seen("second.example"), "the poll reached the second relay");
+    }
+
     // AC-15: files of the oldest versions open in two programs with all their content, and a change of one reaches
     // the other.
     [Fact]
@@ -706,6 +776,28 @@ public sealed class SharedFolderTests : IDisposable
         Assert.Null(one.GiveVerdict(key, "o1", null));
     }
 
+    // AC-17: a commit file that cannot be read is named itself, not requests.json.
+    [Fact]
+    public async Task ABrokenCommitFileIsNamedItself()
+    {
+        string key = await AskAndTakeAsync();
+        string path = Path.Combine(net.FolderOf("Bob"), RequestCommit.FileName);
+        KeyStore.CreateOwnerOnly(path, "{"u8.ToArray());
+
+        one.Service.SyncFolder();
+
+        Assert.True(one.CommitFileUnreadable);
+        Assert.False(one.RequestFileUnreadable || one.OutboxFileUnreadable);
+        Assert.Equal(RequestService.SaveFailed, one.GiveVerdict(key, "o1", null));
+        Assert.Equal("{", File.ReadAllText(path));
+
+        File.Delete(path);
+        one.Service.SyncFolder();
+
+        Assert.False(one.CommitFileUnreadable);
+        Assert.Null(one.GiveVerdict(key, "o1", null));
+    }
+
     private static void Break(string path, bool gone)
     {
         if (gone)
@@ -779,6 +871,14 @@ public sealed class SharedFolderTests : IDisposable
                 Assert.Null(one.Comment(key, "Fine."));
                 return (() => PollUntil(one, () => one.Undelivered == 0), () => two.Undelivered == 0);
         }
+    }
+
+    /// <summary>Starts the app and waits for its checks at the start (deadlines and intake), the first of which also
+    /// reads the folder: from then on only the clock makes it sync.</summary>
+    private static void StartAndSettle(VerdictApp app)
+    {
+        app.Start();
+        Waits.Until(() => app.Service.StartChecks == 2, "the deadline and intake checks of the start ended");
     }
 
     /// <summary>Notes each <see cref="VerdictApp.Changed"/> that finds <paramref name="shown"/> true.</summary>

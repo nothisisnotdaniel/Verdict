@@ -193,12 +193,23 @@ public sealed class SettingsStore
     public VerdictSettings? LoadIfChanged()
     {
         VerdictSettings? loaded = null;
-        if (file.ReadOrNull() is not null)
+        if (file.ReadOrNull() is null)
         {
-            file.LoadIfChanged(bytes => loaded = Parse(bytes!).Settings);
+            file.NoteMissing();
+            return null;
         }
 
+        file.LoadIfChanged(bytes => loaded = Parse(bytes!).Settings);
+
         return loaded;
+    }
+
+    /// <summary>Makes the next <see cref="LoadIfChanged"/> read the file as new, because the caller refuses its
+    /// content; returns the exception to throw, the one of a file that is not valid.</summary>
+    public IdentityException Refuse()
+    {
+        file.Forget();
+        return new IdentityException(file.Invalid);
     }
 
     /// <summary>The cheap check for a change by another program (size and write time).</summary>

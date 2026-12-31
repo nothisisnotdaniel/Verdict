@@ -114,6 +114,78 @@ public sealed class SharedFolderFilesTests : IDisposable
         Assert.DoesNotContain(own, File.ReadAllText(PathOf(InviteMarkers.FileName)), StringComparison.Ordinal);
     }
 
+    // AC-14: an entry open longer than an invite can be is ignored and dropped by the next write; an id that is none
+    // makes the file invalid.
+    [Fact]
+    public void AnInviteOpenTooLongOrWithABadIdDoesNotCount()
+    {
+        Folder folder = new(temp.Path);
+        InviteMarkers markers = new(temp.Path);
+        using PeerStore.PeerLock held = folder.Take();
+        string id = markers.Add(held, Now.AddYears(50), Now);
+        Assert.False(markers.AnyOther([], Now));
+        Assert.True(markers.AnyOther([], Now.AddYears(50) - InviteMarkers.MaxLifetime));
+
+        markers.Add(held, Now + InviteMarkers.MaxLifetime, Now);
+
+        Assert.True(markers.AnyOther([], Now));
+        string text = File.ReadAllText(PathOf(InviteMarkers.FileName));
+        Assert.DoesNotContain(id, text, StringComparison.Ordinal);
+        foreach (string bad in new[] { "short", new string('A', 32), new string('g', 32) })
+        {
+            Put(
+                InviteMarkers.FileName,
+                Encoding.UTF8.GetBytes(
+                    "{\"version\":1,\"invites\":[{\"id\":\"" + bad
+                    + "\",\"expiresAt\":\"2099-01-01T00:00:00.0000000+00:00\"}]}"));
+            Assert.Equal(
+                "The invite file is not valid.",
+                Assert.Throws<IdentityException>(() => markers.AnyOther([], Now)).Message);
+        }
+    }
+
+    // AC-12: a send that failed here and could not be saved does not undo what the other program reached meanwhile.
+    [Theory]
+    [InlineData(OutboxState.Delivered, OutboxState.NotYetDelivered, OutboxState.Delivered)]
+    [InlineData(OutboxState.Failed, OutboxState.NotYetDelivered, OutboxState.Failed)]
+    [InlineData(OutboxState.Failed, OutboxState.Delivered, OutboxState.Delivered)]
+    [InlineData(OutboxState.NotYetDelivered, OutboxState.Delivered, OutboxState.Delivered)]
+    public void AFinishedItemStaysFinished(OutboxState saved, OutboxState remembered, OutboxState expected)
+    {
+        Folder first = new(temp.Path);
+        first.Outbox.Add(Item("item-0"));
+        Folder second = new(temp.Path);
+        first.Outbox.Remember(InState("item-0", remembered));
+        second.Outbox.Update(InState("item-0", saved));
+
+        using (PeerStore.PeerLock held = first.Take())
+        {
+            first.Outbox.SaveRemembered(held);
+        }
+
+        Assert.Equal(expected, Assert.Single(first.Outbox.Items).State);
+        Assert.Equal(expected, Assert.Single(new FileOutboxStore(temp.Path).Items).State);
+    }
+
+    // Settings that are gone are not looked at again until a file is there.
+    [Fact]
+    public void MissingSettingsLookUnchanged()
+    {
+        SettingsStore settings = new(temp.Path);
+        settings.Save(new VerdictSettings("Bob", null));
+        byte[] good = File.ReadAllBytes(PathOf(SettingsStore.FileName));
+        File.Delete(PathOf(SettingsStore.FileName));
+        Assert.True(settings.LooksChanged);
+
+        Assert.Null(settings.LoadIfChanged());
+
+        Assert.False(settings.LooksChanged);
+        Put(SettingsStore.FileName, good);
+        Assert.True(settings.LooksChanged);
+        Assert.Null(settings.LoadIfChanged());
+        Assert.False(settings.LooksChanged);
+    }
+
     // AC-12, AC-13: one holder at a time; a lock file that is left over blocks nothing.
     [Theory]
     [MemberData(nameof(Locks))]
@@ -284,6 +356,12 @@ public sealed class SharedFolderFilesTests : IDisposable
     private static OutboxItem Item(string id)
     {
         return new OutboxItem(id, Instances.Bytes(1), [1, 2, 3], Now);
+    }
+
+    private static OutboxItem InState(string id, OutboxState state)
+    {
+        byte[] blob = state == OutboxState.NotYetDelivered ? [1, 2, 3] : [];
+        return OutboxItem.Restore(id, Instances.Bytes(1), blob, Now, state, 1, Now, null, null);
     }
 
     private static StoredRequest Stored(string comment)

@@ -377,7 +377,11 @@ waits for `identity.lock` while it holds the state lock, and no HTTP call is mad
 lists each open invite with a random id and its expiry only, never the code or anything made from it. A program that
 gets an `invite-reply` it cannot match leaves it on the relay while another listed invite is open, so the program that
 made the invite can take it. Once the listed invites have expired, such a reply is refused and deleted as before. An
-invite whose program crashed stays listed until it expires.
+invite whose program crashed stays listed until it expires. The wait has a limit in every case: an entry open for longer
+than 60 minutes from now is ignored, and while `invites.json` cannot be read a reply is left for 60 minutes at most,
+counted from when the program first found it unreadable. Replies left on the relay count towards the 100 messages of one
+fetch, so 100 made-up ones, sent while the program with the listed invite is gone, hold later mail back until the
+invite expires. None is refused earlier: the real reply could be among them.
 
 **Two builds, one folder.** The fingerprint covers both keys since job 748 ("Fingerprint"). A program on the folder
 that is still an older build reads the flags this build writes as a mismatch and shows those peers Unverified, and

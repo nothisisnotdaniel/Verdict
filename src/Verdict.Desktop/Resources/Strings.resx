@@ -855,6 +855,9 @@
   <data name="OutboxFileUnreadable" xml:space="preserve">
     <value>Your unsent messages can't be read, so nothing is saved and new mail isn't received. Check the data folder or restore outbox.json.</value>
   </data>
+  <data name="CommitFileUnreadable" xml:space="preserve">
+    <value>An interrupted save can't be read, so nothing is saved and new mail isn't received. Check the file commit.json in the data folder.</value>
+  </data>
   <data name="UnsentReason" xml:space="preserve">
     <value>Your reason, not sent:</value>
   </data>

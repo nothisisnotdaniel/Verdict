@@ -205,9 +205,19 @@ public sealed class FileOutboxStore : IOutboxStore
         }
     }
 
+    /// <summary><paramref name="read"/> with the remembered states, except where another program has finished the
+    /// item: a delivered one stays delivered, and a refused one is not tried again.</summary>
     private List<OutboxItem> WithUnsaved(List<OutboxItem> read)
     {
-        return read.Select(item => unsaved.GetValueOrDefault(item.Id, item)).ToList();
+        return read
+            .Select(item => unsaved.TryGetValue(item.Id, out OutboxItem? mine) && !IsFinal(item, mine) ? mine : item)
+            .ToList();
+    }
+
+    private static bool IsFinal(OutboxItem saved, OutboxItem mine)
+    {
+        return saved.State == OutboxState.Delivered
+            || (saved.State == OutboxState.Failed && mine.State == OutboxState.NotYetDelivered);
     }
 
     /// <summary>Writes <paramref name="next"/>; the items in memory change only when that worked.</summary>

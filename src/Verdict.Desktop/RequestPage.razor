@@ -16,7 +16,7 @@ else
     bool deciding = view.IsDecider && view.Status == RequestStatus.Open;
     <DecisionScreen Question="@view.Question" Options="@CardsOf(view)" Texts="@ScreenTexts()"
                     Selectable="@Selectable" CanChoose="@CanChoose" ChosenId="@choice"
-                    ChosenIdChanged="id => choice = id"
+                    ChosenIdChanged="Choose"
                     ShowAddOption="@view.CanSuggest" AddOptionOpen="@(draft?.Change == SuggestionChange.AddOption)"
                     AddOptionOpenChanged="ToggleAddOption" AddOptionDraft="@AddedOption"
                     AddOptionDraftChanged="KeepAddedOption" OnSendOption="SendSuggestion"
@@ -301,6 +301,11 @@ else
                            DecideText="@Texts.Get("DecideAsProposer")" OnDecide="DecideAsAsker"
                            Message="@Texts.Fixed(askerMessage)" MessageClass="error asker-error" />
             }
+            @* Next to the box the answer was given in: the proposer's is here, a decider's below this slot. *@
+            @if (view.IsMine)
+            {
+                @AnsweredNotice
+            }
             <ParticipantChips Key="@Key" />
             <section class="comments section-block" aria-labelledby="comments-heading">
                 <h2 id="comments-heading" class="section-title">@Texts.Get("ColComments")</h2>
@@ -341,25 +346,9 @@ else
                     <p class="error comment-error" role="alert">@Texts.Fixed(commentMessage)</p>
                 }
             </section>
-            @if (answeredElsewhere)
+            @if (!view.IsMine)
             {
-                <section class="answered-elsewhere notice">
-                    <p class="answered-elsewhere-text" role="status">@Texts.Fixed(VerdictApp.AnsweredElsewhere)</p>
-                    @if (view.Status != RequestStatus.Open && OwnVerdictLine is not null)
-                    {
-                        <p class="answered-elsewhere-answer">@OwnVerdictLine</p>
-                    }
-                    @if (!string.IsNullOrWhiteSpace(typedReason))
-                    {
-                        <p class="unsent-label">@Texts.Get("UnsentReason")</p>
-                        <p class="unsent-reason wrap-text">@SafeText.Clean(typedReason)</p>
-                    }
-                    @if (!string.IsNullOrWhiteSpace(typedComment))
-                    {
-                        <p class="unsent-label">@Texts.Get("UnsentComment")</p>
-                        <p class="unsent-comment wrap-text">@SafeText.Clean(typedComment)</p>
-                    }
-                </section>
+                @AnsweredNotice
             }
         </BeforeDecide>
         <DecideActions>
@@ -373,6 +362,34 @@ else
 }
 
 @code {
+    // The answer another app was first with. Its status paragraph is always in the DOM and only its text changes, so a
+    // screen reader announces it; without a notice nothing of it is drawn.
+    private RenderFragment AnsweredNotice => __builder =>
+    {
+        <section class="@(answeredElsewhere ? "answered-elsewhere notice" : "visually-hidden")">
+            <p class="answered-elsewhere-text" role="status">@(answeredElsewhere
+                ? Texts.Fixed(VerdictApp.AnsweredElsewhere)
+                : null)</p>
+            @if (answeredElsewhere)
+            {
+                @if (view?.Status != RequestStatus.Open && OwnVerdictLine is not null)
+                {
+                    <p class="answered-elsewhere-answer">@OwnVerdictLine</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(typedReason))
+                {
+                    <p class="unsent-label">@Texts.Get("UnsentReason")</p>
+                    <p class="unsent-reason wrap-text">@SafeText.Clean(typedReason)</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(typedComment))
+                {
+                    <p class="unsent-label">@Texts.Get("UnsentComment")</p>
+                    <p class="unsent-comment wrap-text">@SafeText.Clean(typedComment)</p>
+                }
+            }
+        </section>
+    };
+
     // The suggest controls under one option card: the option's own changes, then Change and Drop per pro and con.
     private RenderFragment SuggestToolsOf(ScreenOption option) => __builder =>
     {
@@ -455,6 +472,8 @@ else
     // One choice serves both the decider's verdict and the proposer's decision after escalation: a page shows at
     // most one of the two (the proposer decides only on an escalated request, where no decider verdict is open).
     private string choice = "";
+    // True from choosing a card until an answer is given here.
+    private bool choiceUnsent;
     private string reason = "";
     private string? verdictMessage;
     private string? askerMessage;
@@ -534,9 +553,10 @@ else
         {
             answeredElsewhere = false;
         }
-        else if (!wasAnswered && !answering)
+        else if (!wasAnswered && !answering && HasUnsent)
         {
             answeredElsewhere = true;
+            choiceUnsent = false;
         }
 
         if (couldWithdraw != (view?.CanWithdraw ?? false))
@@ -551,6 +571,18 @@ else
     private static bool Answered(RequestView? shown)
     {
         return shown is not null && (shown.OwnVerdictId is not null || (shown.IsMine && shown.DecidedByAsker));
+    }
+
+    /// <summary>True when this page holds an answer or a text of the user that was not sent; without one, an answer
+    /// from another app needs no notice.</summary>
+    private bool HasUnsent => choiceUnsent
+        || !string.IsNullOrWhiteSpace(typedReason)
+        || !string.IsNullOrWhiteSpace(typedComment);
+
+    private void Choose(string id)
+    {
+        choice = id;
+        choiceUnsent = true;
     }
 
     private void KeepReason(string value)
@@ -575,6 +607,7 @@ else
             message = give();
             if (message is null)
             {
+                choiceUnsent = false;
                 Refresh();
             }
         }
@@ -584,7 +617,12 @@ else
         }
 
         Refresh();
-        answeredElsewhere |= string.Equals(message, VerdictApp.AnsweredElsewhere, StringComparison.Ordinal);
+        if (string.Equals(message, VerdictApp.AnsweredElsewhere, StringComparison.Ordinal))
+        {
+            answeredElsewhere = true;
+            choiceUnsent = false;
+        }
+
         return answeredElsewhere ? null : message;
     }
 

@@ -385,7 +385,7 @@
     <value>Die Kontaktdatei ist ungültig.</value>
   </data>
   <data name="The peer file is gone." xml:space="preserve">
-    <value>Die Kontaktdatei ist weg.</value>
+    <value>Die Kontaktdatei ist nicht mehr vorhanden.</value>
   </data>
   <data name="The request is not known." xml:space="preserve">
     <value>Die Anfrage ist nicht bekannt.</value>

@@ -253,7 +253,8 @@ book as on a first start ([identity.md](identity.md), "Two apps, one folder"). S
 "Pages"); while it is set, every finished poll reads `peers.json` again the same way (`LoadIfChanged`, under the
 state lock), and the first read that succeeds, there or in `Receive`, clears it, also when no mail is waiting.
 `Changed` is raised each time it flips. `requests.json` and `outbox.json` are treated the same way (job 1159,
-`RequestFileUnreadable` and `OutboxFileUnreadable`): while one of them cannot be read or is gone, no action saves
+`RequestFileUnreadable` and `OutboxFileUnreadable`), and so is a left `commit.json` that cannot be read
+(`CommitFileUnreadable`): while one of them cannot be read or is gone, no action saves
 anything, nothing creates the file again and all mail stays on the relay. Nothing else about `Receive` changes. A blob
 is taken only when:
 
@@ -459,12 +460,14 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   sent, or while the rule does not allow one yet (consult then owner, before every consulted person commented and
   before the deadline), the radios and the controls are disabled and the panel shows why (`role="status"`). A sent
   verdict that the asker has not taken yet has "Send again". When the answer was given in another program on the data
-  folder (job 1159; found at a click, or by the sync while the user types), the page shows that answer and a notice
-  (`section.answered-elsewhere`) with "This request was already answered in another app on this computer. Your answer
-  was not sent." (`role="status"`; German: "Diese Anfrage wurde bereits in einer anderen App auf diesem Computer
+  folder (job 1159; found at a click, or by the sync while a card is chosen or a reason or comment typed but not sent),
+  the page shows that answer and a notice (`section.answered-elsewhere`, for the asker where "Decide as proposer" was,
+  for a decider above the verdict panel) with "This request was already answered in another app on this computer. Your
+  answer was not sent." (`role="status"`; German: "Diese Anfrage wurde bereits in einer anderen App auf diesem Computer
   beantwortet. Ihre Antwort wurde nicht gesendet.") and, as text to select, the typed reason (`.unsent-reason`) and
   comment (`.unsent-comment`). It also shows when that answer closed the request, and never for an answer given on
-  this page. A decider without a verdict on an open request sees
+  this page or on a page with nothing unsent. Its `role="status"` paragraph is always in the DOM, empty and visually
+  hidden without a notice, so a screen reader announces the text. A decider without a verdict on an open request sees
   "Reminder: your verdict is due by <deadline>." once it took a reminder (the asker as decider: from the reminder
   time). An escalated request says "The deadline passed; you decide." to the asker, with "Decide as proposer" for the
   chosen card, and "The deadline passed; the proposer decides." to everyone else. Participants show as chips (initial,
@@ -591,7 +594,8 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   or for `settings.json`. While `RequestFileUnreadable` or `OutboxFileUnreadable` is set, a second line of the same look
   (`.request-file-banner`, `.outbox-file-banner`) names `requests.json` or `outbox.json`: "Your requests can't be read,
   so nothing is saved and new mail isn't received. Check the data folder or restore requests.json." and "Your unsent
-  messages can't be read, ..." (job 1159).
+  messages can't be read, ..." (job 1159). `CommitFileUnreadable` shows `.commit-file-banner`: "An interrupted save
+  can't be read, so nothing is saved and new mail isn't received. Check the file commit.json in the data folder."
 - **Settings**: groups in the mockup's order (job 741). Profile (`section.profile`, `aria-label` "Profile"): name
   and relay URL with the one-line relay state below it (`.relay-inline-status`, see "Relay state"), saved by one
   Save; three metric cards side by side (`.metrics-grid`, three columns): Refused messages (count and last reason),

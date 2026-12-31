@@ -855,6 +855,9 @@
   <data name="OutboxFileUnreadable" xml:space="preserve">
     <value>Ihre nicht gesendeten Nachrichten können nicht gelesen werden, daher wird nichts gespeichert und keine neue Post empfangen. Prüfen Sie den Datenordner oder stellen Sie outbox.json wieder her.</value>
   </data>
+  <data name="CommitFileUnreadable" xml:space="preserve">
+    <value>Ein unterbrochener Speichervorgang kann nicht gelesen werden, daher wird nichts gespeichert und keine neue Post empfangen. Prüfen Sie die Datei commit.json im Datenordner.</value>
+  </data>
   <data name="UnsentReason" xml:space="preserve">
     <value>Ihre Begründung, nicht gesendet:</value>
   </data>
@@ -1045,7 +1048,7 @@
     <value>{0} fehlt.</value>
   </data>
   <data name="IdentityEndingGone" xml:space="preserve">
-    <value>{0} ist weg.</value>
+    <value>{0} ist nicht mehr vorhanden.</value>
   </data>
   <data name="IdentityEndingNotRegular" xml:space="preserve">
     <value>{0} ist keine reguläre Datei.</value>

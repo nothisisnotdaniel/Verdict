@@ -355,6 +355,10 @@
         </div>
         <div aria-live="polite" class="suggestion-live visually-hidden">
         </div>
+        <section class="visually-hidden">
+          <p class="answered-elsewhere-text" role="status">
+          </p>
+        </section>
         <section aria-label="Participants" class="participants-section">
           <div class="progress-header">
             <span class="progress-label">

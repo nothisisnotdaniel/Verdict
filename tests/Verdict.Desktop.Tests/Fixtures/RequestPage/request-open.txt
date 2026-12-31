@@ -518,6 +518,10 @@
             </button>
           </div>
         </section>
+        <section class="visually-hidden">
+          <p class="answered-elsewhere-text" role="status">
+          </p>
+        </section>
         <section aria-labelledby="verdict-heading" class="verdict verdict-box">
           <div class="verdict-header-row">
             <h2 class="verdict-selected-label" id="verdict-heading">

@@ -42,10 +42,13 @@ public sealed partial class RequestService
     public const int MaxOpenInvites = 16;
 
     /// <summary>How long an invite works; the relay keeps the card as long (docs/relay.md, "Invites").</summary>
-    public static readonly TimeSpan InviteLifetime = TimeSpan.FromMinutes(60);
+    public static readonly TimeSpan InviteLifetime = InviteMarkers.MaxLifetime;
 
     // Memory only: the codes are never written to the data folder, so a restart closes every invite. Oldest first.
     private readonly List<OpenInvite> openInvites = [];
+
+    /// <summary>When invites.json was first found unreadable, or null while it can be read.</summary>
+    private DateTimeOffset? invitesUnreadableSince;
 
     /// <summary>What the programs on this folder know of each other's open invites (<c>invites.json</c>).</summary>
     private readonly InviteMarkers inviteMarkers;
@@ -191,7 +194,10 @@ public sealed partial class RequestService
             if (!opened)
             {
                 code.Clear();
-                closed.Add(marker);
+                if (marker.Length > 0)
+                {
+                    closed.Add(marker);
+                }
             }
 
             UnlistInvites(closed);
@@ -763,17 +769,22 @@ public sealed partial class RequestService
         }
     }
 
-    /// <summary>True while an unexpired invite of another program is listed, or when the list cannot be read. Called
-    /// under the state lock.</summary>
+    /// <summary>True while an unexpired invite of another program is listed, and for at most
+    /// <see cref="InviteLifetime"/> while the list cannot be read: every invite open when that was first seen has
+    /// expired by then. Called under the state lock.</summary>
     private bool OtherInviteListed()
     {
+        DateTimeOffset now = time.GetUtcNow();
         try
         {
-            return inviteMarkers.AnyOther(openInvites.Select(open => open.Id).ToList(), time.GetUtcNow());
+            bool listed = inviteMarkers.AnyOther(openInvites.Select(open => open.Id).ToList(), now);
+            invitesUnreadableSince = null;
+            return listed;
         }
         catch (Exception error) when (IsStoreError(error))
         {
-            return true;
+            invitesUnreadableSince ??= now;
+            return now < invitesUnreadableSince + InviteLifetime;
         }
     }
 

@@ -81,12 +81,45 @@ public sealed class SharedRequestPageTests : IDisposable
         StaleClick.Act(cut, () => cut.Find("input.verdict-reason"), field => field.Input("We kn"));
         StaleClick.Act(cut, () => cut.Find("textarea.comment-text"), field => field.Input("Half"));
         Assert.Null(other.GiveVerdict(key, "o1", null));
-        Assert.Empty(cut.FindAll(".answered-elsewhere"));
+        AssertNoNotice(cut);
 
         shown.Service.SyncFolder();
 
         AssertNotice(cut, English, "We kn", "Half");
         Assert.True(cut.Find("button.give-verdict").HasAttribute("disabled"));
+    }
+
+    // AC-11: with nothing typed or chosen no answer was lost, so the page shows the other program's answer only.
+    [Fact]
+    public async Task AnAnswerArrivingOnAnUntouchedPageBringsNoNotice()
+    {
+        string key = await AskAsync();
+        IRenderedComponent<RequestPage> cut = Render(shown, key);
+        Assert.Null(other.GiveVerdict(key, "o1", null));
+
+        shown.Service.SyncFolder();
+
+        cut.WaitForAssertion(
+            () => Assert.Contains("SQLite", cut.Find("section.verdict").TextContent, StringComparison.Ordinal),
+            Wait.Limit);
+        Assert.True(cut.Find("button.give-verdict").HasAttribute("disabled"));
+        AssertNoNotice(cut);
+    }
+
+    // AC-11: a chosen card alone is an answer not sent.
+    [Fact]
+    public async Task AnAnswerArrivingAfterChoosingACardShowsTheNotice()
+    {
+        string key = await AskAsync();
+        IRenderedComponent<RequestPage> cut = Render(shown, key);
+        Choose(cut, "o2");
+        Assert.Null(other.GiveVerdict(key, "o1", null));
+
+        shown.Service.SyncFolder();
+
+        cut.WaitForAssertion(
+            () => Assert.Equal(English, cut.Find(".answered-elsewhere-text").TextContent), Wait.Limit);
+        Assert.Empty(cut.FindAll(".unsent-label"));
     }
 
     // AC-11: also when that answer closed the request, so the decide box and the comment field are gone.
@@ -122,13 +155,13 @@ public sealed class SharedRequestPageTests : IDisposable
 
         cut.WaitForAssertion(
             () => Assert.Equal(RequestService.VerdictSent, cut.Find("p.blocked span").TextContent), Wait.Limit);
-        Assert.Empty(cut.FindAll(".answered-elsewhere"));
+        AssertNoNotice(cut);
         await Network.PollAsync(shown, alice, other);
         shown.Service.SyncFolder();
         cut.WaitForAssertion(
             () => Assert.Equal("Decided: Postgres", cut.Find("span.status").TextContent), Wait.Limit);
-        Assert.Empty(cut.FindAll(".answered-elsewhere"));
-        Assert.Empty(Render(other, key).FindAll(".answered-elsewhere"));
+        AssertNoNotice(cut);
+        AssertNoNotice(Render(other, key));
     }
 
     // AC-11: the proposer's own decision after a deadline, made in the other program first.
@@ -154,6 +187,9 @@ public sealed class SharedRequestPageTests : IDisposable
             () => Assert.Equal(English, cut.Find(".answered-elsewhere-text").TextContent), Wait.Limit);
         Assert.Equal("Decided: SQLite", cut.Find("span.status").TextContent);
         Assert.Empty(cut.FindAll(".unsent-reason, .unsent-comment"));
+        // Where the box with the button was: above the participants.
+        Assert.Equal(
+            "participants-section", cut.Find(".answered-elsewhere").NextElementSibling!.ClassName);
     }
 
     // AC-7: while the folder is in use the click names that and the typed text stays; afterwards it goes through.
@@ -212,6 +248,8 @@ public sealed class SharedRequestPageTests : IDisposable
     [InlineData("requests.json", ".request-file-banner", true)]
     [InlineData("outbox.json", ".outbox-file-banner", false)]
     [InlineData("outbox.json", ".outbox-file-banner", true)]
+    [InlineData("commit.json", ".commit-file-banner", false)]
+    [InlineData("commit.json", ".commit-file-banner", true)]
     public async Task TheBannerNamesTheUnreadableFile(string name, string selector, bool german)
     {
         if (german)
@@ -226,8 +264,13 @@ public sealed class SharedRequestPageTests : IDisposable
         IRenderedComponent<App> cut = context.Render<App>();
         Assert.Empty(cut.FindAll(".peer-file-banner"));
         string path = Path.Combine(net.FolderOf("Bob"), name);
-        byte[] good = File.ReadAllBytes(path);
+        bool commit = name == "commit.json";
+        byte[] good = commit ? [] : File.ReadAllBytes(path);
         File.Delete(path);
+        if (commit)
+        {
+            KeyStore.CreateOwnerOnly(path, "{"u8.ToArray());
+        }
 
         await shown.PollOnceAsync(CancellationToken.None);
 
@@ -235,9 +278,14 @@ public sealed class SharedRequestPageTests : IDisposable
         IElement banner = cut.Find(selector);
         Assert.Equal(BannerText(name, german), banner.TextContent);
         Assert.Equal("alert", banner.GetAttribute("role"));
-        Assert.False(File.Exists(path));
+        Assert.Equal(commit, File.Exists(path));
 
-        KeyStore.CreateOwnerOnly(path, good);
+        File.Delete(path);
+        if (!commit)
+        {
+            KeyStore.CreateOwnerOnly(path, good);
+        }
+
         await shown.PollOnceAsync(CancellationToken.None);
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".peer-file-banner")), Wait.Limit);
@@ -245,6 +293,15 @@ public sealed class SharedRequestPageTests : IDisposable
 
     private static string BannerText(string name, bool german)
     {
+        if (name == "commit.json")
+        {
+            return german
+                ? "Ein unterbrochener Speichervorgang kann nicht gelesen werden, daher wird nichts gespeichert und "
+                    + "keine neue Post empfangen. Prüfen Sie die Datei commit.json im Datenordner."
+                : "An interrupted save can't be read, so nothing is saved and new mail isn't received. Check the file "
+                    + "commit.json in the data folder.";
+        }
+
         if (german)
         {
             string start = name == "requests.json"
@@ -257,6 +314,14 @@ public sealed class SharedRequestPageTests : IDisposable
         return (name == "requests.json" ? "Your requests" : "Your unsent messages")
             + " can't be read, so nothing is saved and new mail isn't received. Check the data folder or restore "
             + name + ".";
+    }
+
+    /// <summary>Nothing drawn, but the empty status paragraph is there for the screen reader.</summary>
+    private static void AssertNoNotice(IRenderedComponent<RequestPage> cut)
+    {
+        Assert.Empty(cut.FindAll(".answered-elsewhere"));
+        IElement status = Assert.Single(cut.FindAll(".visually-hidden > .answered-elsewhere-text[role=status]"));
+        Assert.Equal("", status.TextContent);
     }
 
     private static void AssertNotice(IRenderedComponent<RequestPage> cut, string text, string reason, string comment)

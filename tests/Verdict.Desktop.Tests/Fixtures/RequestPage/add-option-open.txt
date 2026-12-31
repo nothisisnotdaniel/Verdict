@@ -302,4 +302,8 @@
       </button>
     </div>
   </section>
+  <section class="visually-hidden">
+    <p class="answered-elsewhere-text" role="status">
+    </p>
+  </section>
 </article>

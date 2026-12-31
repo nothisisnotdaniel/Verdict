@@ -100,6 +100,13 @@ internal sealed class JsonFile
         return true;
     }
 
+    /// <summary>Notes that there is no file now, so <see cref="LooksChanged"/> is false until one is there; what was
+    /// last read or written stays known.</summary>
+    public void NoteMissing()
+    {
+        seenStamp = default;
+    }
+
     /// <summary>Makes the next <see cref="LoadIfChanged"/> read the file as new; it still knows that a file was
     /// there.</summary>
     public void Forget()

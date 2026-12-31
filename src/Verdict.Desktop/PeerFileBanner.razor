@@ -1,5 +1,5 @@
-@* The warnings at the top of every page while peers.json, requests.json or outbox.json cannot be read or is gone, so
-   Receive takes no mail (docs/desktop.md, "Peer file banner"). A fixed, translated text only: no path, no exception
+@* The warnings at the top of every page while peers.json, requests.json or outbox.json cannot be read or is gone, or
+   a left commit.json cannot be read, so Receive takes no mail (docs/desktop.md, "Peer file banner"). A fixed, translated text only: no path, no exception
    text, no peer text. *@
 @inherits LiveComponent
 
@@ -15,16 +15,22 @@
 {
     <p class="notice peer-file-banner outbox-file-banner" role="alert">@Texts.Get("OutboxFileUnreadable")</p>
 }
+@if (commitUnreadable)
+{
+    <p class="notice peer-file-banner commit-file-banner" role="alert">@Texts.Get("CommitFileUnreadable")</p>
+}
 
 @code {
     private bool unreadable;
     private bool requestsUnreadable;
     private bool outboxUnreadable;
+    private bool commitUnreadable;
 
     protected override void Refresh()
     {
         unreadable = App.PeerFileUnreadable;
         requestsUnreadable = App.RequestFileUnreadable;
         outboxUnreadable = App.OutboxFileUnreadable;
+        commitUnreadable = App.CommitFileUnreadable;
     }
 }

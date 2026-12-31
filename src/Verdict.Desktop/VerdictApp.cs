@@ -194,6 +194,9 @@ internal sealed partial class VerdictApp : IDisposable
     /// <summary>True while outbox.json cannot be read or is gone (<see cref="RequestService"/>).</summary>
     public bool OutboxFileUnreadable => service.OutboxFileUnreadable;
 
+    /// <summary>True while a commit.json another program left cannot be read (<see cref="RequestService"/>).</summary>
+    public bool CommitFileUnreadable => service.CommitFileUnreadable;
+
     public int RefusedCount => service.RefusedCount;
 
     public string? LastRefusal => service.LastRefusal;

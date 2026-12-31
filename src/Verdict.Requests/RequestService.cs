@@ -203,7 +203,7 @@ public sealed partial class RequestService : IDisposable
         deadlinesOn = options.DeadlinesOn;
         contextStatusFolder = options.ContextStatusOn ? new ContextStatusFolder(options.Folder) : null;
 
-        // Nothing is waited for while the folder is in use: the sync loop catches up.
+        // While another program holds the folder this waits at most the lock wait; the deadline loop catches up.
         using FolderChange change = BeginChange();
         if (change.Refusal is null)
         {
@@ -1407,6 +1407,9 @@ public sealed partial class RequestService : IDisposable
         {
             if (contextStatuses is not null && !requests.Any(IsDeadlineWork))
             {
+                // Without the identity lock: this only tries again what could not be written before. Should another
+                // program have saved something newer meanwhile, the next sync reads the status files again and the
+                // next call puts them right.
                 UpdateContextStatus();
                 return;
             }
@@ -1590,11 +1593,11 @@ public sealed partial class RequestService : IDisposable
     }
 
     /// <summary>Starts the sync loop, which takes over what another program saved in the folder
-    /// (<see cref="SyncFolder"/> every sync interval), the deadline loop (<see cref="CheckDeadlines"/> now and every
-    /// deadline interval) and the intake loop (<see cref="TakeIntake"/> now and every intake interval), the last two
-    /// unless the options switched them off, all with or without a relay; and <see cref="RelayPoller.RunAsync"/> in
-    /// the background once the settings name a relay URL. A relay URL changed later, here or by another program,
-    /// restarts the poller.</summary>
+    /// (<see cref="SyncFolder"/> every sync interval, first after one), the deadline loop (<see cref="CheckDeadlines"/>
+    /// now and every deadline interval) and the intake loop (<see cref="TakeIntake"/> now and every intake interval),
+    /// the last two unless the options switched them off, all with or without a relay; and
+    /// <see cref="RelayPoller.RunAsync"/> in the background once the settings name a relay URL. A relay URL changed
+    /// later, here or by another program, restarts the poller.</summary>
     public void Start()
     {
         lock (gate)
@@ -1623,7 +1626,7 @@ public sealed partial class RequestService : IDisposable
 
                 Task firstSync = Task.Delay(syncInterval, time, stop);
                 syncLoop = Task.Run(
-                    () => RunLoopAsync(firstSync, syncInterval, SyncFolder, stop), CancellationToken.None);
+                    () => RepeatAsync(firstSync, syncInterval, SyncFolder, stop), CancellationToken.None);
             }
         }
 
@@ -1768,9 +1771,16 @@ public sealed partial class RequestService : IDisposable
     /// <paramref name="interval"/> on the clock until <paramref name="stop"/>.</summary>
     private async Task RunLoopAsync(Task first, TimeSpan interval, Action check, CancellationToken stop)
     {
+        CheckOnce(check);
+        Interlocked.Increment(ref startChecks);
+        await RepeatAsync(first, interval, check, stop);
+    }
+
+    /// <summary>As <see cref="RunLoopAsync"/> without the check now.</summary>
+    private async Task RepeatAsync(Task first, TimeSpan interval, Action check, CancellationToken stop)
+    {
         try
         {
-            CheckOnce(check);
             await first;
             while (true)
             {

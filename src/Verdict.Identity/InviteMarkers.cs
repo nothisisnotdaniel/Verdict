@@ -14,6 +14,9 @@ public sealed class InviteMarkers
 {
     public const string FileName = "invites.json";
 
+    /// <summary>How long an invite is open at most; an entry that claims to be open longer is ignored.</summary>
+    public static readonly TimeSpan MaxLifetime = TimeSpan.FromMinutes(60);
+
     private const int IdHexDigits = 32;
 
     private const long MaxFileBytes = 64 * 1024;
@@ -31,11 +34,11 @@ public sealed class InviteMarkers
     }
 
     /// <summary>Lists an invite that is open until <paramref name="expiresAt"/> and returns its id; drops those
-    /// expired at <paramref name="now"/>.</summary>
+    /// not open at <paramref name="now"/>.</summary>
     public string Add(PeerStore.PeerLock held, DateTimeOffset expiresAt, DateTimeOffset now)
     {
         string id = RandomNumberGenerator.GetHexString(IdHexDigits, lowercase: true);
-        List<Marker> open = Read().Where(marker => marker.ExpiresAt > now).ToList();
+        List<Marker> open = Read().Where(marker => IsOpen(marker, now)).ToList();
         open.Add(new Marker(id, expiresAt));
         Save(held, open);
         return id;
@@ -56,7 +59,12 @@ public sealed class InviteMarkers
     /// </summary>
     public bool AnyOther(IReadOnlyCollection<string> own, DateTimeOffset now)
     {
-        return Read().Any(marker => marker.ExpiresAt > now && !own.Contains(marker.Id));
+        return Read().Any(marker => IsOpen(marker, now) && !own.Contains(marker.Id));
+    }
+
+    private static bool IsOpen(Marker marker, DateTimeOffset now)
+    {
+        return marker.ExpiresAt > now && marker.ExpiresAt <= now + MaxLifetime;
     }
 
     private void Save(PeerStore.PeerLock held, List<Marker> markers)
@@ -103,7 +111,13 @@ public sealed class InviteMarkers
             foreach (JsonElement element in json.Array("invites"))
             {
                 StrictJson marker = StrictJson.Object(element, error, "id", "expiresAt");
-                markers.Add(new Marker(marker.String("id"), marker.Time("expiresAt")));
+                string id = marker.String("id");
+                if (id.Length != IdHexDigits || !id.All(char.IsAsciiHexDigitLower))
+                {
+                    throw new IdentityException(error);
+                }
+
+                markers.Add(new Marker(id, marker.Time("expiresAt")));
             }
 
             return markers;

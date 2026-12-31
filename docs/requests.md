@@ -96,7 +96,8 @@ contacts and settings. Nothing has to be switched on. How the files are kept who
   it on the relay until the invite expires (60 minutes at most).
 - `RefusedCount`, the other counters and `LastContact` belong to one service and are not shared.
 - `RequestFileUnreadable`, `OutboxFileUnreadable` and `PeerFileUnreadable` are true while that file cannot be read or is
-  gone. Nothing is saved over it and messages stay on the relay until it is back; tell the user.
+  gone, `CommitFileUnreadable` while a `commit.json` left by a crash cannot be read. Nothing is saved over it
+  and messages stay on the relay until it is back; tell the user.
 - The folder must be on a local disk: the locks are not made for network drives.
 
 ## Options
