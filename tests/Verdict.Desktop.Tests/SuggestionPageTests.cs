@@ -223,8 +223,7 @@ public sealed class SuggestionPageTests : IDisposable
         await Network.PollAsync(trio.C, trio.A);
         IRenderedComponent<RequestPage> cut = Render(trio.A, key);
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("article.suggestion")), Wait.Limit);
-        string blocker = Path.Combine(trio.Net.FolderOf("Alice"), RequestStore.FileName + ".new");
-        Directory.CreateDirectory(blocker);
+        BlockedWrites.Block(trio.A);
 
         StaleClick.Click(cut, () => cut.Find("button.accept-suggestion"));
 
@@ -236,7 +235,7 @@ public sealed class SuggestionPageTests : IDisposable
                 Assert.Equal(RequestService.SaveFailed, cut.Find("p.suggestion-error").TextContent);
             },
             Wait.Limit);
-        Directory.Delete(blocker);
+        BlockedWrites.Allow(trio.A);
         Assert.Equal(SuggestionStatus.Pending, Assert.Single(trio.A.Find(key)!.Suggestions).Status);
     }
 
@@ -422,8 +421,7 @@ public sealed class SuggestionPageTests : IDisposable
         await Network.PollAsync(trio.C, trio.A);
         IRenderedComponent<RequestPage> cut = Render(trio.A, key);
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("article.suggestion")), Wait.Limit);
-        string blocker = Path.Combine(trio.Net.FolderOf("Alice"), RequestStore.FileName + ".new");
-        Directory.CreateDirectory(blocker);
+        BlockedWrites.Block(trio.A);
 
         StaleClick.Click(cut, () => cut.Find("button.accept-suggestion"));
         cut.WaitForAssertion(
@@ -435,7 +433,7 @@ public sealed class SuggestionPageTests : IDisposable
         cut.WaitForAssertion(
             () => Assert.Equal(RequestService.SaveFailed, cut.Find("p.suggestion-error").TextContent), Wait.Limit);
         Assert.Equal("", cut.Find("div.suggestion-live").TextContent);
-        Directory.Delete(blocker);
+        BlockedWrites.Allow(trio.A);
     }
 
     // Job 968 AC-8: peer text in the announcement is cleaned with SafeText and shown as text, never as markup.

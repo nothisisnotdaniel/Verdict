@@ -50,6 +50,7 @@
     {
         <DecideBox Heading="@Texts.DecideHeading" Choice="@ChosenTitle" Hint="@DecideHint"
                    ShowReason="@ShowReason" ReasonLabel="@Texts.Reason" Reason="@Reason" ReasonChanged="@ReasonChanged"
+                   ReasonTyped="@ReasonTyped"
                    DecideText="@Texts.Decide" OnDecide="@DecideAsync" Actions="@DecideActions"
                    Blocked="@DecideBlocked" BlockedNote="@BlockedNote" Message="@DecideMessage" />
     }
@@ -209,6 +210,10 @@
 
     [Parameter]
     public EventCallback<string> ReasonChanged { get; set; }
+
+    /// <summary>The text in the reason field at every key (<see cref="DecideBox.ReasonTyped"/>).</summary>
+    [Parameter]
+    public EventCallback<string> ReasonTyped { get; set; }
 
     /// <summary>The decide button, also when no option is chosen: the host answers with
     /// <see cref="DecideMessage"/>.</summary>

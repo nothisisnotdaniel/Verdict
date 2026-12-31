@@ -294,7 +294,7 @@
       "Comments"
     </h2>
     <div class="comment-composer">
-      <textarea aria-label="Comment" blazor:onchange="" class="comment-text textarea" placeholder="Add a comment" rows="3" value="">
+      <textarea aria-label="Comment" blazor:onchange="" blazor:oninput="" class="comment-text textarea" placeholder="Add a comment" rows="3" value="">
       </textarea>
       " "
       <button blazor:onclick="" class="send-comment btn">

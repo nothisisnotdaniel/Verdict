@@ -255,6 +255,12 @@
   <data name="Your verdict is already given." xml:space="preserve">
     <value>Ihr Votum ist bereits abgegeben.</value>
   </data>
+  <data name="This request was already answered in another app on this computer. Your answer was not sent." xml:space="preserve">
+    <value>Diese Anfrage wurde bereits in einer anderen App auf diesem Computer beantwortet. Ihre Antwort wurde nicht gesendet.</value>
+  </data>
+  <data name="You have not given a verdict." xml:space="preserve">
+    <value>Sie haben noch kein Votum abgegeben.</value>
+  </data>
   <data name="Your verdict is sent; the proposer has not taken it yet." xml:space="preserve">
     <value>Ihr Votum ist gesendet; die vorschlagende Person hat es noch nicht übernommen.</value>
   </data>

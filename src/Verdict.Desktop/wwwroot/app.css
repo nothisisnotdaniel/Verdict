@@ -2068,6 +2068,24 @@ body {
   color: var(--status-escalated-fg);
 }
 
+.answered-elsewhere {
+  margin-top: var(--space-4);
+}
+
+.answered-elsewhere p {
+  margin: 0;
+}
+
+.answered-elsewhere .unsent-label {
+  margin-top: var(--space-2);
+}
+
+.unsent-reason,
+.unsent-comment {
+  color: var(--text-primary);
+  user-select: text;
+}
+
 .action-row {
   display: flex;
   align-items: center;

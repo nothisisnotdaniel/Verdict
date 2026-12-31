@@ -12,6 +12,7 @@ public sealed class RelayPoller
     private readonly RelayOutbox outbox;
     private readonly TimeProvider time;
     private readonly TimeSpan interval;
+    private readonly Func<CancellationToken, Task<IDisposable?>>? takeTurn;
     private int completedPolls;
     private int failedPolls;
 
@@ -21,6 +22,21 @@ public sealed class RelayPoller
     }
 
     public RelayPoller(RelayClient client, IRelayInbox inbox, RelayOutbox outbox, TimeProvider time, TimeSpan interval)
+        : this(client, inbox, outbox, time, interval, null)
+    {
+    }
+
+    /// <param name="takeTurn">Called before each poll, so that only one of several programs with the same identity
+    /// polls at a time: it returns what the poll disposes at its end, or null when another program polls now. That
+    /// poll is skipped: it reaches no relay, counts neither as finished nor as failed and raises nothing. When it
+    /// throws, the poll failed. Null: every poll runs.</param>
+    public RelayPoller(
+        RelayClient client,
+        IRelayInbox inbox,
+        RelayOutbox outbox,
+        TimeProvider time,
+        TimeSpan interval,
+        Func<CancellationToken, Task<IDisposable?>>? takeTurn)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(inbox);
@@ -36,6 +52,7 @@ public sealed class RelayPoller
         this.outbox = outbox;
         this.time = time;
         this.interval = interval;
+        this.takeTurn = takeTurn;
     }
 
     public TimeSpan Interval => interval;
@@ -72,6 +89,36 @@ public sealed class RelayPoller
 
     /// <summary>One poll: fetch and hand over, delete what was accepted, then send due outbox items.</summary>
     public async Task PollOnceAsync(CancellationToken cancel)
+    {
+        if (takeTurn is null)
+        {
+            await PollAsync(cancel);
+            return;
+        }
+
+        IDisposable? turn;
+        try
+        {
+            turn = await takeTurn(cancel);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !cancel.IsCancellationRequested)
+        {
+            Finish(true, false, cancel);
+            return;
+        }
+
+        if (turn is null)
+        {
+            return;
+        }
+
+        using (turn)
+        {
+            await PollAsync(cancel);
+        }
+    }
+
+    private async Task PollAsync(CancellationToken cancel)
     {
         bool failed = false;
         bool reached = false;
@@ -110,6 +157,11 @@ public sealed class RelayPoller
             failed = true;
         }
 
+        Finish(failed, reached, cancel);
+    }
+
+    private void Finish(bool failed, bool reached, CancellationToken cancel)
+    {
         if (failed)
         {
             Interlocked.Increment(ref failedPolls);

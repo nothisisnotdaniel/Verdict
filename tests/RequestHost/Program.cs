@@ -10,13 +10,19 @@ namespace RequestHost;
 /// <summary>Runs a proposer, a decider and a stranger on three data folders with the public types of
 /// <c>Verdict.Requests</c>. Every step is checked; the first one that fails ends the host with exit code 1.
 /// <c>--break byte</c> and <c>--break stranger</c> leave out what the refusal is about (the changed byte, the missing
-/// contact), so that step must fail: they show that a failing step reaches the exit code.</summary>
+/// contact), so that step must fail: they show that a failing step reaches the exit code. <c>--crash</c> and
+/// <c>--resume</c> with a folder are the two halves of a crash (<see cref="Crash"/>).</summary>
 internal static class Program
 {
     private static readonly DateTimeOffset Deadline = FixedTime.Now.AddDays(3);
 
     private static async Task<int> Main(string[] arguments)
     {
+        if (arguments is ["--crash" or "--resume", string folder])
+        {
+            return await CrashAsync(folder, resume: arguments[0] == "--resume");
+        }
+
         string broken = arguments is ["--break", string name] ? name : "";
         string root = Directory.CreateTempSubdirectory("verdict-request-host-").FullName;
         try
@@ -36,6 +42,29 @@ internal static class Program
         }
     }
 
+    private static async Task<int> CrashAsync(string folder, bool resume)
+    {
+        try
+        {
+            if (resume)
+            {
+                await Crash.ResumeAsync(folder);
+                Console.WriteLine("The saved answer was sent once and decided the request.");
+            }
+            else
+            {
+                await Crash.StopAsync(folder);
+            }
+
+            return 0;
+        }
+        catch (StepFailedException error)
+        {
+            Console.Error.WriteLine("Failed: " + error.Message);
+            return 1;
+        }
+    }
+
     private static async Task RunAsync(string root, string broken)
     {
         using MemoryRelay relay = new();
@@ -47,8 +76,10 @@ internal static class Program
         Introduce(proposer, decider);
         Introduce(decider, proposer);
 
+        // A second program on the decider's folder, opened before the request arrives.
+        using RequestService second = Open(root, "Bob", http);
         string key = await ReceiveAsync(proposer, decider);
-        await AnswerAsync(proposer, decider, key);
+        await AnswerAsync(proposer, decider, second, key);
         await RefuseASecondVerdictAsync(root, relay, decider, key);
 
         // A request from a sender who is no contact of the decider.
@@ -104,14 +135,19 @@ internal static class Program
         return request.Key;
     }
 
-    // The decider comments and decides; the proposer then holds both.
-    private static async Task AnswerAsync(RequestService proposer, RequestService decider, string key)
+    // The decider comments in the second program and decides in the first; the proposer then holds both, and the
+    // second program knows the answer.
+    private static async Task AnswerAsync(
+        RequestService proposer, RequestService decider, RequestService second, string key)
     {
-        Check(decider.Comment(key, "I know both.") is null, "the decider comments");
+        Check(second.Comment(key, "I know both.") is null, "the decider comments in the second program");
         await PollAsync(decider, proposer);
         Check(
             decider.GiveVerdict(key, decider.Inbox[0].Options[1].Id, "It scales.") is null,
             "the decider gives a verdict");
+        Check(
+            second.GiveVerdict(key, decider.Inbox[0].Options[0].Id, null) == RequestService.AnsweredElsewhere,
+            "another verdict in the second program is refused");
         await PollAsync(decider, proposer);
 
         RequestView answered = proposer.Sent[0];
@@ -160,7 +196,7 @@ internal static class Program
         Check(relay.Waiting(decider.OwnId) == 0, what + " is removed from the relay");
     }
 
-    private static RequestService Open(string root, string name, HttpClient http)
+    internal static RequestService Open(string root, string name, HttpClient http)
     {
         RequestService service = new(new RequestServiceOptions
         {
@@ -179,12 +215,12 @@ internal static class Program
         return service;
     }
 
-    private static void Introduce(RequestService service, RequestService contact)
+    internal static void Introduce(RequestService service, RequestService contact)
     {
         Check(service.AddPeer(contact.OwnCard!) is null, "a contact is added");
     }
 
-    private static string Send(RequestService from, RequestService to, string question)
+    internal static string Send(RequestService from, RequestService to, string question)
     {
         ProposeDraft draft = new()
         {
@@ -204,7 +240,7 @@ internal static class Program
         return key!;
     }
 
-    private static async Task PollAsync(params RequestService[] services)
+    internal static async Task PollAsync(params RequestService[] services)
     {
         foreach (RequestService service in services)
         {
@@ -212,7 +248,7 @@ internal static class Program
         }
     }
 
-    private static void Check(bool holds, string step)
+    internal static void Check(bool holds, string step)
     {
         if (!holds)
         {

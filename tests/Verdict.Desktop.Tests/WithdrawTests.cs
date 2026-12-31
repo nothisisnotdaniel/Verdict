@@ -299,12 +299,11 @@ public sealed class WithdrawTests : IDisposable
     public async Task SaveFails_StepStaysWithTheReason()
     {
         string key = await trio.AskAsync();
-        string block = Path.Combine(trio.Net.FolderOf("Alice"), RequestStore.FileName + ".new");
-        Directory.CreateDirectory(block);
+        BlockedWrites.Block(trio.A);
 
         IRenderedComponent<RequestPage> cut = ExpectFailure(key, Reason, RequestService.SaveFailed);
 
-        Directory.Delete(block);
+        BlockedWrites.Allow(trio.A);
         StaleClick.Click(cut, () => cut.Find(".withdraw-confirm"));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".withdrawn-banner")), Wait.Limit);
         Assert.Empty(cut.FindAll(".withdraw-error"));

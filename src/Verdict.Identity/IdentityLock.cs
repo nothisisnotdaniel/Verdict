@@ -7,13 +7,14 @@ using Verdict.Native;
 namespace Verdict.Identity;
 
 /// <summary>The lock on the identity files of one data folder (docs/identity.md, "Two apps, one folder"): whoever
-/// holds <c>identity.lock</c> exclusively may create a key file or write <c>peers.json</c>; every other holder,
-/// in this process or another one, waits. The lock is on the open file (<c>flock</c> on macOS and Linux, no sharing
-/// on Windows), so it ends when its holder disposes it or its process ends; the file itself is created owner-only,
-/// stays empty and is never deleted. It is opened without following a link, and a link, anything but a regular file
-/// and a file of another user are refused on the open handle with a fixed <see cref="IdentityException"/>. Reading
-/// needs no lock: every write goes to a temp file with a random name and is moved over the file in one
-/// step.</summary>
+/// holds <c>identity.lock</c> exclusively may create a key file or write <c>peers.json</c>, <c>requests.json</c>,
+/// <c>outbox.json</c>, <c>settings.json</c>, their one-time copies, <c>commit.json</c> and <c>invites.json</c>; every
+/// other holder, in this process or another one, waits. The lock is on the open file (<c>flock</c> on macOS and
+/// Linux, no sharing on Windows), so it ends when its holder disposes it or its process ends; the file itself is
+/// created owner-only, stays empty and is never deleted. It is opened without following a link, and a link, anything
+/// but a regular file and a file of another user are refused on the open handle with a fixed
+/// <see cref="IdentityException"/>. Reading needs no lock: every write goes to a temp file with a random name and is
+/// moved over the file in one step.</summary>
 internal sealed class IdentityLock : IDisposable
 {
     public const string FileName = "identity.lock";
@@ -41,7 +42,22 @@ internal sealed class IdentityLock : IDisposable
 
     /// <summary>The files written under the lock; a leftover temp file of any of them is removed by the next
     /// write.</summary>
-    private static readonly string[] LockedFiles = [KeyStore.SigningFile, KeyStore.SealingFile, PeerStore.FileName];
+    private static readonly string[] LockedFiles =
+    [
+        KeyStore.SigningFile,
+        KeyStore.SealingFile,
+        PeerStore.FileName,
+        PeerStore.Version1FileName,
+        RequestStore.FileName,
+        .. Enumerable.Range(1, RequestStore.Version - 1).Select(RequestStore.CopyFileName),
+        FileOutboxStore.FileName,
+        SettingsStore.FileName,
+        SettingsStore.Version1FileName,
+        SettingsStore.Version2FileName,
+        SettingsStore.Version3FileName,
+        RequestCommit.FileName,
+        InviteMarkers.FileName,
+    ];
 
     private readonly string folder;
     private readonly SafeFileHandle handle;
@@ -63,7 +79,7 @@ internal sealed class IdentityLock : IDisposable
         Stopwatch watch = Stopwatch.StartNew();
         while (true)
         {
-            SafeFileHandle? taken = TryTake(path, owner, platform);
+            SafeFileHandle? taken = TryTake(path, owner, platform, ownerOnly: false);
             if (taken is not null)
             {
                 return new IdentityLock(folder, taken);
@@ -77,6 +93,14 @@ internal sealed class IdentityLock : IDisposable
 
             Thread.Sleep(RetryPause);
         }
+    }
+
+    /// <summary>One try for the lock file <paramref name="fileName"/> of a <see cref="FolderLock"/>; null when it is
+    /// held. Unlike <c>identity.lock</c>, a lock file that others may open is refused.</summary>
+    public static IdentityLock? TryOnce(string folder, string fileName, uint? owner, NativePlatform platform)
+    {
+        SafeFileHandle? taken = TryTake(Path.Combine(folder, fileName), owner, platform, ownerOnly: true);
+        return taken is null ? null : new IdentityLock(folder, taken);
     }
 
     /// <summary>True when <paramref name="name"/> is a temp file name of <paramref name="fileName"/>:
@@ -186,7 +210,7 @@ internal sealed class IdentityLock : IDisposable
     }
 
     /// <summary>The locked handle, or null when another holder has the lock.</summary>
-    private static SafeFileHandle? TryTake(string path, uint? owner, NativePlatform platform)
+    private static SafeFileHandle? TryTake(string path, uint? owner, NativePlatform platform, bool ownerOnly)
     {
         SafeFileHandle? opened = Open(path, platform, out bool held);
         if (held)
@@ -225,6 +249,13 @@ internal sealed class IdentityLock : IDisposable
             if (owner is not null && facts.Owner != owner)
             {
                 throw new IdentityException(What + " is owned by another user.");
+            }
+
+            if (ownerOnly
+                && !OperatingSystem.IsWindows()
+                && (File.GetUnixFileMode(opened) & OwnerOnlyFile.GroupOrOther) != 0)
+            {
+                throw new IdentityException(What + " grants access to group or others.");
             }
 
             if (!OperatingSystem.IsWindows() && !NativeFile.TryLock(opened, platform))

@@ -40,6 +40,10 @@ public sealed partial class RequestService : IDisposable
     public const string ConsultPending =
         "The owner can decide only after every consulted person has commented or the deadline has passed.";
     public const string VerdictGiven = "Your verdict is already given.";
+    /// <summary>The other app on this data folder already answered for this identity.</summary>
+    public const string AnsweredElsewhere =
+        "This request was already answered in another app on this computer. Your answer was not sent.";
+    public const string VerdictNotGiven = "You have not given a verdict.";
     public const string VerdictSent = "Your verdict is sent; the proposer has not taken it yet.";
     public const string VerdictKnown = "The decider has already given a verdict.";
 
@@ -88,6 +92,9 @@ public sealed partial class RequestService : IDisposable
     /// first try under the state lock found it busy (job 965): the wait runs with the state lock released, and when
     /// it runs out the blob stays on the relay for the next poll (docs/desktop.md, "Inbound rules").</summary>
     internal static readonly TimeSpan InviteReplyLockWait = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long the relay poll waits for the identity lock to save a delivery state.</summary>
+    private static readonly TimeSpan OutboxLockWait = TimeSpan.FromSeconds(10);
 
     /// <summary>How long <see cref="Stop"/> waits for a deadline check in progress.</summary>
     private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(10);
@@ -175,6 +182,8 @@ public sealed partial class RequestService : IDisposable
         inboundOpenTotal = options.InboundOpenTotal;
         inboundStoreBytes = options.InboundStoreBytes;
         inboundBytesPerAsker = options.InboundBytesPerAsker;
+        syncInterval = options.SyncInterval;
+        folder = options.Folder;
         envelope = new Envelope(options.Curve);
         keys = new KeyStore(options.Curve, options.Random).LoadOrCreate(options.Folder);
         own = ParticipantId.FromSigningKey(keys.SigningKey);
@@ -185,24 +194,21 @@ public sealed partial class RequestService : IDisposable
         words = options.Words;
         nameNormalizer = options.NameNormalizer;
         book = peerStore.Load(OwnIdentity(settings.Name));
-        requests = requestStore.Load().ToList();
-        foreach (StoredRequest stored in requests)
-        {
-            try
-            {
-                DecisionRequest.FromRecord(stored.Record, time);
-            }
-            catch (DecisionException)
-            {
-                throw new IdentityException("The request file is not valid.");
-            }
-        }
-
         outbox = new FileOutboxStore(options.Folder);
+        commits = new RequestCommit(options.Folder, requestStore, outbox);
+        inviteMarkers = new InviteMarkers(options.Folder);
+        requests = requestStore.Load().ToList();
+        CheckRecords(requests);
         intake = options.IntakeOn ? options.Intake ?? new IntakeFolder(options.Folder) : null;
         deadlinesOn = options.DeadlinesOn;
         contextStatusFolder = options.ContextStatusOn ? new ContextStatusFolder(options.Folder) : null;
-        UpdateContextStatus();
+
+        // Nothing is waited for while the folder is in use: the sync loop catches up.
+        using FolderChange change = BeginChange();
+        if (change.Refusal is null)
+        {
+            UpdateContextStatus();
+        }
     }
 
     /// <summary>Raised after any change of state (on any thread).</summary>
@@ -462,36 +468,27 @@ public sealed partial class RequestService : IDisposable
             url = uri.AbsoluteUri;
         }
 
-        bool restart;
-        lock (gate)
+        using (FolderChange change = BeginChange())
         {
+            if (change.Refusal is not null || settingsFileUnreadable)
+            {
+                return change.Refusal ?? SaveFailed;
+            }
+
             VerdictSettings next = new(name, url, settings.Updates, settings.Theme, settings.Language);
             try
             {
-                settingsStore.Save(next);
+                settingsStore.Save(held!, next);
             }
             catch (Exception error) when (IsStoreError(error))
             {
                 return SaveFailed;
             }
 
-            bool urlChanged = !string.Equals(settings.RelayUrl, url, StringComparison.Ordinal);
-            restart = started && urlChanged;
-            if (urlChanged)
-            {
-                relayState = RelayState.Checking;
-                lastContact = null;
-            }
-
-            settings = next;
+            TakeSettings(next);
         }
 
-        if (restart)
-        {
-            StopLoop();
-            Start();
-        }
-
+        RestartPolling();
         RaiseChanged();
         return null;
     }
@@ -515,8 +512,13 @@ public sealed partial class RequestService : IDisposable
     public string? SaveHostSettings(Func<HostSettings, HostSettings> change)
     {
         ArgumentNullException.ThrowIfNull(change);
-        lock (gate)
+        using (FolderChange folderChange = BeginChange())
         {
+            if (folderChange.Refusal is not null || settingsFileUnreadable)
+            {
+                return folderChange.Refusal ?? SaveFailed;
+            }
+
             HostSettings current = new(settings.Updates, settings.Theme, settings.Language);
             HostSettings host = change(current);
             if (ReferenceEquals(host, current))
@@ -527,7 +529,7 @@ public sealed partial class RequestService : IDisposable
             VerdictSettings next = new(settings.Name, settings.RelayUrl, host.Updates, host.Theme, host.Language);
             try
             {
-                settingsStore.Save(next);
+                settingsStore.Save(held!, next);
             }
             catch (Exception error) when (IsStoreError(error))
             {
@@ -745,20 +747,20 @@ public sealed partial class RequestService : IDisposable
         }
     }
 
-    /// <summary>With the identity lock <paramref name="held"/>, applies <paramref name="change"/> to the peer book on
-    /// disk and takes the saved book, under the state lock (every call of the peer store but the wait for the lock
-    /// runs under it, so it never sees two at once, and the book in memory is never replaced by an older one). An
-    /// <see cref="IdentityException"/> thrown by <paramref name="change"/> itself is the refusal returned (its fixed
-    /// text; nothing written); any other failure is <see cref="SaveFailed"/>. Neither changes the book in
+    /// <summary>With the identity lock <paramref name="lockHeld"/>, applies <paramref name="change"/> to the peer
+    /// book on disk and takes the saved book, under the state lock (every call of the peer store but the wait for
+    /// the lock runs under it, so it never sees two at once, and the book in memory is never replaced by an older one).
+    /// An <see cref="IdentityException"/> thrown by <paramref name="change"/> itself is the refusal returned (its
+    /// fixed text; nothing written); any other failure is <see cref="SaveFailed"/>. Neither changes the book in
     /// memory.</summary>
-    private string? ChangeHeld(PeerStore.PeerLock held, Action<PeerBook> change)
+    private string? ChangeHeld(PeerStore.PeerLock lockHeld, Action<PeerBook> change)
     {
         lock (gate)
         {
             string? refusal = null;
             try
             {
-                book = peerStore.Change(held, OwnIdentity(settings.Name), current =>
+                book = peerStore.Change(lockHeld, OwnIdentity(settings.Name), current =>
                 {
                     try
                     {
@@ -805,8 +807,13 @@ public sealed partial class RequestService : IDisposable
     public (string? Key, string? Error) Send(ProposeDraft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
-        lock (gate)
+        using (FolderChange change = BeginChange())
         {
+            if (change.Refusal is not null)
+            {
+                return (null, change.Refusal);
+            }
+
             DateTimeOffset now = time.GetUtcNow();
             StoredRequest? stored = null;
             if (draft.DraftKey is not null)
@@ -891,8 +898,13 @@ public sealed partial class RequestService : IDisposable
     public string? DiscardDraft(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        lock (gate)
+        using (FolderChange change = BeginChange())
         {
+            if (change.Refusal is not null)
+            {
+                return change.Refusal;
+            }
+
             StoredRequest? stored = FindStoredDraft(key);
             if (stored is null)
             {
@@ -929,6 +941,12 @@ public sealed partial class RequestService : IDisposable
         bool changed;
         lock (intakeGate)
         {
+            using FolderLock? turn = TakeIntakeTurn();
+            if (turn is null)
+            {
+                return 0;
+            }
+
             // 1. List, read and check the files: no app lock.
             IntakeScan scan = intake.Scan();
             changed = scan.Refusals.Count > 0;
@@ -937,15 +955,14 @@ public sealed partial class RequestService : IDisposable
             // 2. Count the refusals, then add and save the drafts.
             if (scan.Refusals.Count > 0 || scan.Taken.Count > 0)
             {
-                lock (gate)
+                if (scan.Refusals.Count > 0)
                 {
-                    if (scan.Refusals.Count > 0)
-                    {
-                        intakeRefusedCount += scan.Refusals.Count;
-                        lastIntakeRefusal = scan.Refusals[^1];
-                    }
+                    CountIntakeRefusals(scan.Refusals.Count, scan.Refusals[^1]);
+                }
 
-                    if (scan.Taken.Count > 0)
+                using (FolderChange change = BeginChange())
+                {
+                    if (change.Refusal is null && scan.Taken.Count > 0)
                     {
                         DateTimeOffset now = time.GetUtcNow();
                         List<StoredRequest> next = [.. requests];
@@ -975,11 +992,7 @@ public sealed partial class RequestService : IDisposable
                 // 4. Count the files that could not be deleted.
                 if (kept > 0)
                 {
-                    lock (gate)
-                    {
-                        intakeRefusedCount += kept;
-                        lastIntakeRefusal = IntakeFolder.NotDeleted;
-                    }
+                    CountIntakeRefusals(kept, IntakeFolder.NotDeleted);
                 }
 
                 made = scan.Taken.Count;
@@ -995,6 +1008,29 @@ public sealed partial class RequestService : IDisposable
         return made;
     }
 
+    private void CountIntakeRefusals(int count, string last)
+    {
+        lock (gate)
+        {
+            intakeRefusedCount += count;
+            lastIntakeRefusal = last;
+        }
+    }
+
+    /// <summary>One try for <c>intake.lock</c>: null when another program takes the files now, or when the lock file
+    /// is refused.</summary>
+    private FolderLock? TakeIntakeTurn()
+    {
+        try
+        {
+            return FolderLock.TryTake(folder, FolderLock.Intake);
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            return null;
+        }
+    }
+
     /// <summary>Comments on a request: the proposer adds it at once and sends an update; a participant sends it to the
     /// proposer (it shows once the proposer's update arrives) and keeps its id in the copy. A participant whose copy
     /// already holds <see cref="MaxComments"/> of its own comments gets <see cref="CommentCapSender"/> (job
@@ -1002,8 +1038,13 @@ public sealed partial class RequestService : IDisposable
     public string? Comment(string key, string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        lock (gate)
+        using (FolderChange change = BeginChange())
         {
+            if (change.Refusal is not null)
+            {
+                return change.Refusal;
+            }
+
             StoredRequest? stored = FindByKey(key);
             if (stored is null)
             {
@@ -1067,12 +1108,24 @@ public sealed partial class RequestService : IDisposable
     {
         ArgumentNullException.ThrowIfNull(optionId);
         string? why = string.IsNullOrWhiteSpace(reason) ? null : reason;
-        lock (gate)
+        bool answered = false;
+        using (FolderChange change = BeginChange(() => answered = HasAnswered(key)))
         {
+            if (change.Refusal is not null)
+            {
+                return change.Refusal;
+            }
+
             StoredRequest? stored = FindByKey(key);
             if (stored is null)
             {
                 return "The request is not known.";
+            }
+
+            if (HasAnswered(key))
+            {
+                // A verdict is final: nothing is saved or queued for a second one, also with the same option.
+                return answered ? VerdictGiven : AnsweredElsewhere;
             }
 
             string? due = ApplyDueDeadline(stored, out StoredRequest current);
@@ -1084,14 +1137,6 @@ public sealed partial class RequestService : IDisposable
             stored = current;
 
             DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
-            string? ownChoice = OwnChoice(stored, request);
-            if (ownChoice is not null
-                && (Taken(stored, request) || !string.Equals(ownChoice, optionId, StringComparison.Ordinal)))
-            {
-                // A verdict is final; a decider may only send the same one again while the proposer has not taken it.
-                return VerdictGiven;
-            }
-
             try
             {
                 request.GiveVerdict(own, optionId, why);
@@ -1108,15 +1153,7 @@ public sealed partial class RequestService : IDisposable
             }
             else
             {
-                byte[] payload = SignedVerdicts.Payload(request.Id, request.Round, optionId, why);
-                OutboxItem? item = Seal(request.Asker, SignedVerdicts.Kind, payload, time.GetUtcNow());
-                if (item is null)
-                {
-                    return "The verdict is too large to send.";
-                }
-
-                StoredRequest next = With(stored, stored.Record, stored.Revision, stored.Answered, optionId);
-                failed = Commit(Replace(stored, next), [item]);
+                failed = SendVerdict(stored, request, optionId, why);
             }
 
             if (failed is null)
@@ -1128,18 +1165,106 @@ public sealed partial class RequestService : IDisposable
         }
     }
 
+    /// <summary>Sends this instance's stored verdict again, without a reason, while the proposer has not taken it: the
+    /// first message may be lost. <see cref="VerdictGiven"/> when the proposer has it (or is this instance),
+    /// <see cref="VerdictNotGiven"/> when there is none.</summary>
+    public string? ResendVerdict(string key)
+    {
+        using (FolderChange change = BeginChange())
+        {
+            if (change.Refusal is not null)
+            {
+                return change.Refusal;
+            }
+
+            StoredRequest? stored = FindByKey(key);
+            if (stored is null)
+            {
+                return "The request is not known.";
+            }
+
+            DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
+            if (OwnChoice(stored, request) is not { } optionId)
+            {
+                return VerdictNotGiven;
+            }
+
+            if (Taken(stored, request))
+            {
+                return VerdictGiven;
+            }
+
+            try
+            {
+                request.GiveVerdict(own, optionId, null);
+            }
+            catch (DecisionException error)
+            {
+                return error.Message;
+            }
+
+            string? failed = SendVerdict(stored, request, optionId, null);
+            if (failed is null)
+            {
+                RaiseChangedLater();
+            }
+
+            return failed;
+        }
+    }
+
+    /// <summary>Seals this decider's verdict to the proposer and stores the option.</summary>
+    private string? SendVerdict(StoredRequest stored, DecisionRequest request, string optionId, string? reason)
+    {
+        byte[] payload = SignedVerdicts.Payload(request.Id, request.Round, optionId, reason);
+        OutboxItem? item = Seal(request.Asker, SignedVerdicts.Kind, payload, time.GetUtcNow());
+        if (item is null)
+        {
+            return "The verdict is too large to send.";
+        }
+
+        StoredRequest next = With(stored, stored.Record, stored.Revision, stored.Answered, optionId);
+        return Commit(Replace(stored, next), [item]);
+    }
+
+    /// <summary>True when the state in memory has this instance's verdict for the current round.</summary>
+    private bool HasAnswered(string key)
+    {
+        return FindByKey(key) is { } stored
+            && OwnChoice(stored, DecisionRequest.FromRecord(stored.Record, time)) is not null;
+    }
+
+    /// <summary>True when the state in memory has this instance's own decision as the proposer.</summary>
+    private bool HasDecided(string key)
+    {
+        return FindByKey(key) is { } stored
+            && stored.Record.Asker == own
+            && stored.Record is { Status: RequestStatus.Decided, DecidedByAsker: true };
+    }
+
     /// <summary>The proposer decides its escalated request (<see cref="DecisionRequest.DecideAsAsker"/>) and sends the
     /// update; a deadline that is due but not yet applied is applied first. The model's refusals come back as their
     /// text.</summary>
     public string? DecideAsAsker(string key, string optionId)
     {
         ArgumentNullException.ThrowIfNull(optionId);
-        lock (gate)
+        bool decided = false;
+        using (FolderChange change = BeginChange(() => decided = HasDecided(key)))
         {
+            if (change.Refusal is not null)
+            {
+                return change.Refusal;
+            }
+
             StoredRequest? stored = FindByKey(key);
             if (stored is null)
             {
                 return "The request is not known.";
+            }
+
+            if (HasDecided(key))
+            {
+                return decided ? VerdictGiven : AnsweredElsewhere;
             }
 
             string? due = ApplyDueDeadline(stored, out StoredRequest current);
@@ -1176,8 +1301,13 @@ public sealed partial class RequestService : IDisposable
     /// refused too: it has <see cref="DiscardDraft"/>.</summary>
     public string? Withdraw(string key, string? reason)
     {
-        lock (gate)
+        using (FolderChange change = BeginChange())
         {
+            if (change.Refusal is not null)
+            {
+                return change.Refusal;
+            }
+
             StoredRequest? stored = FindByKey(key);
             if (stored is null)
             {
@@ -1223,8 +1353,13 @@ public sealed partial class RequestService : IDisposable
     /// more. The model's refusals come back as their text.</summary>
     public string? Reopen(string key, DateTimeOffset? deadline)
     {
-        lock (gate)
+        using (FolderChange change = BeginChange())
         {
+            if (change.Refusal is not null)
+            {
+                return change.Refusal;
+            }
+
             StoredRequest? stored = FindByKey(key);
             if (stored is null)
             {
@@ -1267,9 +1402,24 @@ public sealed partial class RequestService : IDisposable
     /// written (docs/context-status.md).</summary>
     public void CheckDeadlines()
     {
-        bool changed = false;
+        SyncFolder();
         lock (gate)
         {
+            if (contextStatuses is not null && !requests.Any(IsDeadlineWork))
+            {
+                UpdateContextStatus();
+                return;
+            }
+        }
+
+        bool changed = false;
+        using (FolderChange change = BeginChange())
+        {
+            if (change.Refusal is not null)
+            {
+                return;
+            }
+
             DateTimeOffset now = time.GetUtcNow();
             foreach (StoredRequest stored in requests.ToList())
             {
@@ -1300,6 +1450,17 @@ public sealed partial class RequestService : IDisposable
         }
     }
 
+    /// <summary>True for an open request of this instance whose reminder or deadline is due.</summary>
+    private bool IsDeadlineWork(StoredRequest stored)
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        return stored.Record.Asker == own
+            && stored.Record.Status == RequestStatus.Open
+            && stored.Record.Deadline is { } deadline
+            && (deadline <= now
+                || (stored.Reminded is null && now >= DeadlineSchedule.ReminderAt(RoundStart(stored), deadline)));
+    }
+
     /// <summary>Takes one fetched blob (<see cref="MessageInbox"/>). Every blob that does not open, is refused or
     /// replays a known one is dropped: it changes nothing, is never answered, counts in <see cref="RefusedCount"/>
     /// and returns true, so the poller deletes it. So is a new request over the open caps (<see cref="AskerFull"/>,
@@ -1312,66 +1473,18 @@ public sealed partial class RequestService : IDisposable
     /// False only when a change could not be saved or peers.json, which is read again when its bytes changed
     /// (<see cref="PeerStore.LoadIfChanged"/>), could not be read or is gone since this app read or wrote it (the
     /// blob stays on the relay, and the book in memory stays as it is but opens nothing); that also sets
-    /// <see cref="PeerFileUnreadable"/>, which a later successful read clears. False too when an
-    /// <c>invite-reply</c> finds the identity lock held by another program and it stays held past
-    /// <see cref="InviteReplyLockWait"/>, waited for with the state lock released (nothing changed; the blob stays
-    /// on the relay, the invite stays open and the next poll tries again).</summary>
+    /// <see cref="PeerFileUnreadable"/>, which a later successful read clears. False too when
+    /// another program holds the identity lock past <see cref="RequestServiceOptions.InviteReplyLockWait"/>, when the
+    /// request file or the outbox cannot be read, and for an <c>invite-reply</c> that may answer an invite of another
+    /// program on the folder: nothing changed, the blob stays on the relay and a later poll tries again.</summary>
     internal bool Receive(RelayMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        bool? taken = ReceiveLocked(message.Blob, null);
-        if (taken is null)
+        using (FolderChange change = BeginChange())
         {
-            // An invite-reply found the identity lock busy on its one try under the state lock. The wait for it
-            // runs with the state lock released (job 965), so the UI and the peer change that holds the lock go
-            // on; then the same blob is taken again holding both locks, identity lock first, as every peer change
-            // takes them. The state is read again under the state lock, so nothing is applied twice.
-            taken = ReceiveAfterLockWait(message.Blob);
-        }
-
-        if (taken != true)
-        {
-            return false;
-        }
-
-        RaiseChanged();
-        return true;
-    }
-
-    /// <summary>Waits up to <see cref="InviteReplyLockWait"/> for the identity lock, without the state lock, then
-    /// takes <paramref name="blob"/> holding it. False when the lock stays held past the wait or cannot be taken
-    /// (the blob stays on the relay and the next poll tries again), or as <see cref="ReceiveLocked"/>.</summary>
-    private bool ReceiveAfterLockWait(byte[] blob)
-    {
-        PeerStore.PeerLock held;
-        try
-        {
-            held = peerStore.LockForChange(inviteReplyLockWait);
-        }
-        catch (Exception error) when (IsStoreError(error))
-        {
-            return false;
-        }
-
-        using (held)
-        {
-            return ReceiveLocked(blob, held) == true;
-        }
-    }
-
-    /// <summary>The body of <see cref="Receive"/> under the state lock, without raising <see cref="Changed"/>:
-    /// true when the blob was taken or dropped, false when it stays on the relay, null when an <c>invite-reply</c>
-    /// found the identity lock busy on its one try (only without <paramref name="held"/>; nothing changed). With
-    /// <paramref name="held"/>, the identity lock already taken, an invite-reply changes the peer book under
-    /// it.</summary>
-    private bool? ReceiveLocked(byte[] blob, PeerStore.PeerLock? held)
-    {
-        lock (gate)
-        {
-            // Another program on this data folder (Context) may have added or removed a peer: the blob is opened
-            // against the peers.json of now. A file that cannot be read, or is gone, never falls back to the old
-            // book and is never taken as an empty one.
-            if (!ReloadPeers())
+            // The blob is opened against the files of now. A file that cannot be read, or is gone, never falls back to
+            // the old state and is never taken as an empty one.
+            if (change.Refusal is not null || peerFileUnreadable)
             {
                 return false;
             }
@@ -1380,11 +1493,11 @@ public sealed partial class RequestService : IDisposable
             quietRepeatSender = null;
             try
             {
-                refusal = Take(blob, held);
+                refusal = Take(message.Blob);
             }
-            catch (InviteReplyLockBusyException)
+            catch (InviteOfAnotherProgramException)
             {
-                return null;
+                return false;
             }
             catch (IdentityException error)
             {
@@ -1416,15 +1529,15 @@ public sealed partial class RequestService : IDisposable
             }
         }
 
+        RaiseChanged();
         return true;
     }
 
     /// <summary>Opens one blob against the peer book and applies it; the refusal, or null. A blob the book refuses
     /// is looked at once more only while an invite is open: an <c>invite-reply</c> from a sender that is not a peer
     /// yet goes to <see cref="ReceiveInviteReply"/> (docs/desktop.md, "Inbound rules"); everything else keeps the
-    /// refusal of <see cref="Envelope.Open"/>. <paramref name="held"/> is the identity lock when the caller took it
-    /// (<see cref="ReceiveInviteReply"/>). Called under the state lock.</summary>
-    private string? Take(byte[] blob, PeerStore.PeerLock? held)
+    /// refusal of <see cref="Envelope.Open"/>. Called under both locks.</summary>
+    private string? Take(byte[] blob)
     {
         OpenedMessage opened;
         try
@@ -1437,7 +1550,7 @@ public sealed partial class RequestService : IDisposable
             // that is harmless, because UnknownInviteReply gives nothing for a sender that is in the book.
             if (UnknownInviteReply(blob) is { } reply)
             {
-                return ReceiveInviteReply(reply.SenderKey, reply.Payload, held);
+                return ReceiveInviteReply(reply.SenderKey, reply.Payload);
             }
 
             throw;
@@ -1451,7 +1564,7 @@ public sealed partial class RequestService : IDisposable
             CommentMessages.Kind => ReceiveComment(sender, opened.Payload),
             SignedVerdicts.Kind => ReceiveVerdict(sender, opened),
             ReminderMessages.Kind => ReceiveReminder(sender, opened.Payload),
-            InviteReplyMessages.Kind => ReceiveInviteReply(opened.Sender.SigningKey, opened.Payload, held),
+            InviteReplyMessages.Kind => ReceiveInviteReply(opened.Sender.SigningKey, opened.Payload),
             SuggestionMessages.Kind => ReceiveSuggestion(sender, opened.Payload),
             SuggestionAnswerMessages.Kind => ReceiveSuggestionAnswer(sender, opened.Payload),
             CapRefusalMessages.Kind => ReceiveCapRefusal(sender, opened.Payload),
@@ -1476,11 +1589,12 @@ public sealed partial class RequestService : IDisposable
         }
     }
 
-    /// <summary>Starts the deadline loop (<see cref="CheckDeadlines"/> now and every deadline interval) and the
-    /// intake loop (<see cref="TakeIntake"/> now and every intake interval), each unless the options switched it
-    /// off, with or without a relay, and
-    /// <see cref="RelayPoller.RunAsync"/> in the background once settings name a relay URL (now, or when
-    /// <see cref="SaveSettings"/> sets one later); a later relay URL change restarts the poller.</summary>
+    /// <summary>Starts the sync loop, which takes over what another program saved in the folder
+    /// (<see cref="SyncFolder"/> every sync interval), the deadline loop (<see cref="CheckDeadlines"/> now and every
+    /// deadline interval) and the intake loop (<see cref="TakeIntake"/> now and every intake interval), the last two
+    /// unless the options switched them off, all with or without a relay; and <see cref="RelayPoller.RunAsync"/> in
+    /// the background once the settings name a relay URL. A relay URL changed later, here or by another program,
+    /// restarts the poller.</summary>
     public void Start()
     {
         lock (gate)
@@ -1506,26 +1620,17 @@ public sealed partial class RequestService : IDisposable
                         () => RunLoopAsync(firstIntake, intakeInterval, () => TakeIntake(), stop),
                         CancellationToken.None);
                 }
-            }
 
-            if (running is not null)
-            {
-                return;
+                Task firstSync = Task.Delay(syncInterval, time, stop);
+                syncLoop = Task.Run(
+                    () => RunLoopAsync(firstSync, syncInterval, SyncFolder, stop), CancellationToken.None);
             }
-
-            RelayPoller? current = CurrentPoller();
-            if (current is null)
-            {
-                return;
-            }
-
-            running = new CancellationTokenSource();
-            CancellationToken token = running.Token;
-            _ = Task.Run(() => current.RunAsync(token), CancellationToken.None);
         }
+
+        RestartPolling();
     }
 
-    /// <summary>Stops polling and the deadline and intake loops until the next <see cref="Start"/>.</summary>
+    /// <summary>Stops polling and the sync, deadline and intake loops until the next <see cref="Start"/>.</summary>
     public void Stop()
     {
         CancellationTokenSource? stopping;
@@ -1534,10 +1639,12 @@ public sealed partial class RequestService : IDisposable
         {
             started = false;
             stopping = loops;
-            stopped = new[] { deadlineLoop, intakeLoop }.OfType<Task>().ToArray();
+            stopped = new[] { deadlineLoop, intakeLoop, syncLoop, pollLoop }.OfType<Task>().ToArray();
             loops = null;
             deadlineLoop = null;
             intakeLoop = null;
+            syncLoop = null;
+            pollLoop = null;
         }
 
         StopLoop();
@@ -1555,6 +1662,7 @@ public sealed partial class RequestService : IDisposable
         {
             stopping = running;
             running = null;
+            runningUrl = null;
         }
 
         stopping?.Cancel();
@@ -1567,8 +1675,9 @@ public sealed partial class RequestService : IDisposable
         lock (gate)
         {
             disposed = true;
-            ClearOpenInvites();
         }
+
+        ClearOpenInvites();
     }
 
     /// <summary>The request <paramref name="draft"/> opens (id <paramref name="id"/>, the Context source of
@@ -1929,7 +2038,7 @@ public sealed partial class RequestService : IDisposable
 
         try
         {
-            outbox.AddRange([sealedNotice]);
+            outbox.AddRange(held!, [sealedNotice]);
         }
         catch (Exception error) when (IsStoreError(error))
         {
@@ -2213,14 +2322,7 @@ public sealed partial class RequestService : IDisposable
     {
         try
         {
-            if (maxBytes is long limit)
-            {
-                requestStore.Save(next, limit);
-            }
-            else
-            {
-                requestStore.Save(next);
-            }
+            commits.Save(held!, next, items, maxBytes);
         }
         catch (RequestCopyException)
         {
@@ -2228,28 +2330,9 @@ public sealed partial class RequestService : IDisposable
         }
         catch (Exception error) when (IsStoreError(error))
         {
+            // Taking back a commit that failed half-way may have failed too: the next change reads the file again.
+            requestStore.Forget();
             return SaveFailed;
-        }
-
-        if (items.Count > 0)
-        {
-            try
-            {
-                outbox.AddRange(items);
-            }
-            catch (Exception error) when (IsStoreError(error))
-            {
-                try
-                {
-                    requestStore.Save(requests);
-                }
-                catch (Exception again) when (IsStoreError(again))
-                {
-                    // The in-memory list stays the authority; the next save writes it.
-                }
-
-                return SaveFailed;
-            }
         }
 
         NoteDiscardedDrafts(next);
@@ -2383,8 +2466,8 @@ public sealed partial class RequestService : IDisposable
         if (poller is null || !string.Equals(pollerUrl, settings.RelayUrl, StringComparison.Ordinal))
         {
             RelayClient client = new(http, new Uri(settings.RelayUrl), keys, time, nonces);
-            RelayOutbox relayOutbox = new(client, new NotifyingOutbox(outbox, RaiseChanged), time);
-            RelayPoller created = new(client, new MessageInbox(this), relayOutbox, time, pollInterval);
+            RelayOutbox relayOutbox = new(client, new ServiceOutbox(this, outbox), time);
+            RelayPoller created = new(client, new MessageInbox(this), relayOutbox, time, pollInterval, TakePollTurn);
             created.PollFinished += reached => OnPollFinished(created, reached);
             poller = created;
             pollerUrl = settings.RelayUrl;
@@ -2412,15 +2495,11 @@ public sealed partial class RequestService : IDisposable
             {
                 lastContact = time.GetUtcNow();
             }
-
-            // While the banner shows, every finished poll reads peers.json again, so the banner also goes once the
-            // file is back when no mail is waiting.
-            if (peerFileUnreadable)
-            {
-                ReloadPeers();
-            }
         }
 
+        // Every finished poll looks at the files again, so a banner shows and also goes once the file is back when no
+        // mail is waiting.
+        SyncFolder();
         RaiseChanged();
     }
 

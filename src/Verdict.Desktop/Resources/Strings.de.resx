@@ -849,6 +849,18 @@
   <data name="PeerFileUnreadable" xml:space="preserve">
     <value>Ihre Kontaktliste kann nicht gelesen werden, daher wird keine neue Post empfangen. Prüfen Sie den Datenordner oder stellen Sie peers.json wieder her.</value>
   </data>
+  <data name="RequestFileUnreadable" xml:space="preserve">
+    <value>Ihre Anfragen können nicht gelesen werden, daher wird nichts gespeichert und keine neue Post empfangen. Prüfen Sie den Datenordner oder stellen Sie requests.json wieder her.</value>
+  </data>
+  <data name="OutboxFileUnreadable" xml:space="preserve">
+    <value>Ihre nicht gesendeten Nachrichten können nicht gelesen werden, daher wird nichts gespeichert und keine neue Post empfangen. Prüfen Sie den Datenordner oder stellen Sie outbox.json wieder her.</value>
+  </data>
+  <data name="UnsentReason" xml:space="preserve">
+    <value>Ihre Begründung, nicht gesendet:</value>
+  </data>
+  <data name="UnsentComment" xml:space="preserve">
+    <value>Ihr Kommentar, nicht gesendet:</value>
+  </data>
   <data name="SuggestChange" xml:space="preserve">
     <value>Änderung vorschlagen</value>
   </data>
@@ -996,6 +1008,12 @@
   <data name="IdentityFileOutbox" xml:space="preserve">
     <value>Die Postausgangsdatei</value>
   </data>
+  <data name="IdentityFileCommit" xml:space="preserve">
+    <value>Die Übergabedatei</value>
+  </data>
+  <data name="IdentityFileInvite" xml:space="preserve">
+    <value>Die Einladungsdatei</value>
+  </data>
   <data name="IdentityFileTheme" xml:space="preserve">
     <value>Die Designdatei</value>
   </data>
@@ -1025,6 +1043,9 @@
   </data>
   <data name="IdentityEndingMissing" xml:space="preserve">
     <value>{0} fehlt.</value>
+  </data>
+  <data name="IdentityEndingGone" xml:space="preserve">
+    <value>{0} ist weg.</value>
   </data>
   <data name="IdentityEndingNotRegular" xml:space="preserve">
     <value>{0} ist keine reguläre Datei.</value>

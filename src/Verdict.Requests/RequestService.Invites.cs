@@ -46,6 +46,9 @@ public sealed partial class RequestService
 
     // Memory only: the codes are never written to the data folder, so a restart closes every invite. Oldest first.
     private readonly List<OpenInvite> openInvites = [];
+
+    /// <summary>What the programs on this folder know of each other's open invites (<c>invites.json</c>).</summary>
+    private readonly InviteMarkers inviteMarkers;
     private InviteView? invite;
     private OpenInvite? shownInvite;
     private string? inviteAcceptedBy;
@@ -134,8 +137,16 @@ public sealed partial class RequestService
 
         InviteCodeMade?.Invoke(code);
         bool opened = false;
+        string marker = "";
+        List<string> closed = [];
         try
         {
+            string? refusal = ListInvite(expiresAt, out marker);
+            if (refusal is not null)
+            {
+                return refusal;
+            }
+
             RelayInviteOutcome outcome = await client.PutInviteAsync(code.Id, card, CancellationToken.None);
             if (outcome != RelayInviteOutcome.Stored)
             {
@@ -162,10 +173,11 @@ public sealed partial class RequestService
                     // The oldest takes no more replies: its reply key goes with it.
                     OpenInvite evicted = openInvites[0];
                     openInvites.RemoveAt(0);
+                    closed.Add(evicted.Id);
                     evicted.Code.Clear();
                 }
 
-                shownInvite = new OpenInvite(code, expiresAt);
+                shownInvite = new OpenInvite(marker, code, expiresAt);
                 openInvites.Add(shownInvite);
                 opened = true;
                 invite = new InviteView { Code = code.Text, ExpiresAt = expiresAt };
@@ -179,7 +191,10 @@ public sealed partial class RequestService
             if (!opened)
             {
                 code.Clear();
+                closed.Add(marker);
             }
+
+            UnlistInvites(closed);
         }
 
         RaiseChanged();
@@ -289,9 +304,9 @@ public sealed partial class RequestService
         }
 
         bool queued;
-        lock (gate)
+        using (FolderChange change = BeginChange())
         {
-            queued = QueueInviteReply(parsed, peer);
+            queued = change.Refusal is null && QueueInviteReply(parsed, peer);
         }
 
         RaiseChanged();
@@ -318,7 +333,7 @@ public sealed partial class RequestService
 
         try
         {
-            outbox.AddRange([item]);
+            outbox.AddRange(held!, [item]);
             return true;
         }
         catch (Exception error) when (IsStoreError(error))
@@ -534,14 +549,20 @@ public sealed partial class RequestService
         });
     }
 
-    /// <summary>Clears the reply key of every open invite (the app is closing). Called under the state
-    /// lock.</summary>
+    /// <summary>Clears the reply key of every open invite and takes them off the list (the app is closing).</summary>
     private void ClearOpenInvites()
     {
-        foreach (OpenInvite open in openInvites)
+        List<string> ids;
+        lock (gate)
         {
-            open.Code.Clear();
+            ids = openInvites.Select(open => open.Id).ToList();
+            foreach (OpenInvite open in openInvites)
+            {
+                open.Code.Clear();
+            }
         }
+
+        UnlistInvites(ids);
     }
 
     /// <summary>The <c>invite-reply</c> in a blob that <see cref="Envelope.Open"/> refused, when an invite is open
@@ -550,7 +571,7 @@ public sealed partial class RequestService
     /// from an unknown sender is never acted on.</summary>
     private UnknownSenderMessage? UnknownInviteReply(byte[] blob)
     {
-        if (!HasOpenInvite())
+        if (!HasOpenInvite() && !OtherInviteListed())
         {
             return null;
         }
@@ -578,13 +599,10 @@ public sealed partial class RequestService
     /// it has (the lookalike rule of <see cref="PeerBook.Add"/>, here on <see cref="NameKey"/>, so a name that
     /// differs only in what the pages show alike is no way to a Verified lookalike). The
     /// invite is used up only when the peer was saved: a refused reply (also a <see cref="PeerBook.Add"/> refusal)
-    /// leaves it open. Throws <see cref="StoreException"/> when <c>peers.json</c> could not be saved. Without
-    /// <paramref name="held"/> the identity lock is tried once, with no wait, because this runs under the state lock,
-    /// which is never held while waiting for it: when another program holds it, this throws
-    /// <see cref="InviteReplyLockBusyException"/> with nothing changed, and <see cref="Receive"/> waits for the lock
-    /// with the state lock released (<see cref="InviteReplyLockWait"/>) and calls this again with the lock
-    /// <paramref name="held"/>. Called under the state lock.</summary>
-    private string? ReceiveInviteReply(byte[] senderKey, byte[] payload, PeerStore.PeerLock? held)
+    /// leaves it open. Throws <see cref="StoreException"/> when <c>peers.json</c> could not be saved. A proof that
+    /// matches no invite of this program throws <see cref="InviteOfAnotherProgramException"/> while another program on
+    /// the folder has one open. Called under both locks.</summary>
+    private string? ReceiveInviteReply(byte[] senderKey, byte[] payload)
     {
         InviteReplyPayload reply = InviteReplyMessages.Read(payload);
         PublicIdentity peer;
@@ -608,13 +626,11 @@ public sealed partial class RequestService
         OpenInvite? used = openInvites.FirstOrDefault(open => open.Code.ProvesReply(card, proof));
         if (used is null)
         {
-            return InviteReplyNoMatch;
+            return OtherInviteListed() ? throw new InviteOfAnotherProgramException() : InviteReplyNoMatch;
         }
 
         string name = peer.Name;
         string? warning = null;
-        // When the identity lock is not already held: one try, no wait, as this runs under the state lock, which is never held
-        // while waiting for it. When another program holds it, Receive waits for it outside the state lock.
         Action<PeerBook> change = current =>
         {
             warning = null;
@@ -653,14 +669,8 @@ public sealed partial class RequestService
 
             warning = clears ? InviteAcceptedClearedPeer : InviteAcceptedUnverified;
         };
-        string? refusal = held is null ? ChangePeers(change, TimeSpan.Zero) : ChangeHeld(held, change);
-        if (held is null && string.Equals(refusal, FolderInUse, StringComparison.Ordinal))
-        {
-            throw new InviteReplyLockBusyException();
-        }
-
-        if (string.Equals(refusal, SaveFailed, StringComparison.Ordinal)
-            || string.Equals(refusal, FolderInUse, StringComparison.Ordinal))
+        string? refusal = ChangeHeld(held!, change);
+        if (string.Equals(refusal, SaveFailed, StringComparison.Ordinal))
         {
             throw new StoreException();
         }
@@ -671,6 +681,15 @@ public sealed partial class RequestService
         }
 
         openInvites.Remove(used);
+        try
+        {
+            inviteMarkers.Remove(held!, [used.Id]);
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            // The peer is saved; the entry ends by its expiry.
+        }
+
         // Used up: its reply key goes with it.
         used.Code.Clear();
         if (ReferenceEquals(used, shownInvite))
@@ -699,13 +718,71 @@ public sealed partial class RequestService
         });
     }
 
-    /// <summary>Thrown by <see cref="ReceiveInviteReply"/> when its one try for the identity lock found it held by
-    /// another program (nothing changed); <see cref="Receive"/> then waits for the lock outside the state
-    /// lock.</summary>
-    private sealed class InviteReplyLockBusyException : Exception
+    /// <summary>Lists an invite this program is about to open in <c>invites.json</c>, so another program on the
+    /// folder leaves its reply on the relay; the refusal, or null with its <paramref name="id"/>.</summary>
+    private string? ListInvite(DateTimeOffset expiresAt, out string id)
     {
-        public InviteReplyLockBusyException()
-            : base("The identity lock is busy.")
+        id = "";
+        using FolderChange change = BeginChange();
+        if (change.Refusal is not null)
+        {
+            return change.Refusal;
+        }
+
+        try
+        {
+            id = inviteMarkers.Add(held!, expiresAt, time.GetUtcNow());
+            return null;
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            return SaveFailed;
+        }
+    }
+
+    /// <summary>Takes invites of this program off the list when the identity lock is free now; one that stays listed
+    /// ends by its expiry.</summary>
+    private void UnlistInvites(IReadOnlyCollection<string> ids)
+    {
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            using PeerStore.PeerLock taken = peerStore.LockForChange(TimeSpan.Zero);
+            lock (gate)
+            {
+                inviteMarkers.Remove(taken, ids);
+            }
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            // Only delays the refusal of a reply nobody waits for.
+        }
+    }
+
+    /// <summary>True while an unexpired invite of another program is listed, or when the list cannot be read. Called
+    /// under the state lock.</summary>
+    private bool OtherInviteListed()
+    {
+        try
+        {
+            return inviteMarkers.AnyOther(openInvites.Select(open => open.Id).ToList(), time.GetUtcNow());
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Thrown by <see cref="ReceiveInviteReply"/> for a reply that proves no invite of this program while
+    /// another program has one open: the blob stays on the relay for it.</summary>
+    private sealed class InviteOfAnotherProgramException : Exception
+    {
+        public InviteOfAnotherProgramException()
+            : base("The invite may be of another program.")
         {
         }
     }
@@ -713,11 +790,15 @@ public sealed partial class RequestService
     /// <summary>An invite that waits for its reply: the code (memory only) and when it stops working.</summary>
     private sealed class OpenInvite
     {
-        public OpenInvite(InviteCode code, DateTimeOffset expiresAt)
+        public OpenInvite(string id, InviteCode code, DateTimeOffset expiresAt)
         {
+            Id = id;
             Code = code;
             ExpiresAt = expiresAt;
         }
+
+        /// <summary>Its random id in <c>invites.json</c>.</summary>
+        public string Id { get; }
 
         public InviteCode Code { get; }
 

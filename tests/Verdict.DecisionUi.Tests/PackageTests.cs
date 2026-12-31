@@ -112,11 +112,9 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
     [Fact]
     public void AHostWithoutAUserInterfaceReceivesAndAnswersARequest()
     {
-        string host = library.CopyHost("RequestHost");
+        string host = library.RequestHost;
         string version = "-p:RequestsVersion=" + Version;
 
-        library.Dotnet("restore", host, "--configfile", library.Config, version);
-        library.Dotnet("build", host, "--no-restore", version);
         string output = library.Dotnet("run", "--project", host, "--no-build", version);
 
         Assert.Contains("The request was received, answered and guarded.", output, StringComparison.Ordinal);
@@ -128,6 +126,29 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
         // AC-6: a step that does not hold ends the host with a failure.
         ExpectFailure(host, version, "byte", "Failed: a request with a changed byte is not in the inbox");
         ExpectFailure(host, version, "stranger", "Failed: a request from an unknown sender is not in the inbox");
+    }
+
+    // Job 1159, AC-4, AC-13: a program killed while it holds relay.lock and identity.lock leaves both free, and the
+    // answer it had saved but not sent is sent once by the next one.
+    [Fact]
+    public void AProgramKilledWhilePollingLeavesItsAnswerToTheNextOne()
+    {
+        string dll = library.BuiltRequestHost();
+        string folder = Path.Combine(Path.GetTempPath(), "verdict-crash-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            library.RunUntilLineThenKill("Ready to be killed.", dll, "--crash", folder);
+
+            string output = library.Dotnet(dll, "--resume", folder);
+
+            Assert.Contains(
+                "The saved answer was sent once and decided the request.", output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            TempFolders.Delete(folder);
+        }
     }
 
     // Job 1104, AC-4
@@ -198,11 +219,14 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
         private static readonly string[] Libraries =
             ["Verdict.Core", "Verdict.Native", "Verdict.Identity", "Verdict.Requests", "Verdict.DecisionUi"];
 
+        private readonly Lazy<string> requestHost;
+
         private readonly string root =
             Path.Combine(RealTempPath(), "verdict-package-" + Guid.NewGuid().ToString("N"));
 
         public PackedLibrary()
         {
+            requestHost = new Lazy<string>(BuildRequestHost);
             try
             {
                 Pack();
@@ -217,6 +241,26 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
         public string Packages => Path.Combine(root, "packages");
 
         public string Config => Path.Combine(root, "nuget.config");
+
+        /// <summary>The folder of the RequestHost copy, restored from the packages and built once for every test.
+        /// </summary>
+        public string RequestHost => requestHost.Value;
+
+        /// <summary>The built RequestHost.dll, which <c>dotnet</c> runs without a process in between.</summary>
+        public string BuiltRequestHost()
+        {
+            return Assert.Single(Directory.GetFiles(
+                Path.Combine(RequestHost, "bin"), "RequestHost.dll", SearchOption.AllDirectories));
+        }
+
+        private string BuildRequestHost()
+        {
+            string host = CopyHost("RequestHost");
+            string version = "-p:RequestsVersion=" + Version;
+            Dotnet("restore", host, "--configfile", Config, version);
+            Dotnet("build", host, "--no-restore", version);
+            return host;
+        }
 
         // On macOS the temp folder is under /var, a link to /private/var. The compiler names its files by the real
         // path, so the build must start from that one for PathMap (Directory.Build.props) to fit.
@@ -261,6 +305,58 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
         /// output.</summary>
         public (int ExitCode, string Output) Run(params string[] arguments)
         {
+            using Process process = Process.Start(StartOf(arguments))!;
+            Task<string> output = process.StandardOutput.ReadToEndAsync();
+            Task<string> error = process.StandardError.ReadToEndAsync();
+            bool ended = process.WaitForExit(Limit);
+            if (!ended)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+
+            string text = Task.WhenAll(output, error).Wait(TimeSpan.FromSeconds(10))
+                ? output.Result + error.Result
+                : "(its output did not end)";
+            Assert.True(ended, $"dotnet {string.Join(' ', arguments)} did not end in time:\n{text}");
+            return (process.ExitCode, text);
+        }
+
+        /// <summary>Runs <c>dotnet</c> until it prints <paramref name="line"/> (bounded by <see cref="Limit"/>), then
+        /// kills it and waits for its end.</summary>
+        public void RunUntilLineThenKill(string line, params string[] arguments)
+        {
+            using Process process = Process.Start(StartOf(arguments))!;
+            using ManualResetEventSlim seen = new();
+            StringBuilder text = new();
+            void Read(object sender, DataReceivedEventArgs received)
+            {
+                lock (text)
+                {
+                    text.AppendLine(received.Data);
+                }
+
+                if (received.Data == line)
+                {
+                    seen.Set();
+                }
+            }
+
+            process.OutputDataReceived += Read;
+            process.ErrorDataReceived += Read;
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            bool ready = seen.Wait(Limit);
+            bool running = !process.HasExited;
+            process.Kill(entireProcessTree: true);
+            Assert.True(process.WaitForExit(Limit), "The killed program did not end.");
+            lock (text)
+            {
+                Assert.True(ready && running, $"dotnet {string.Join(' ', arguments)} was not ready:\n{text}");
+            }
+        }
+
+        private ProcessStartInfo StartOf(string[] arguments)
+        {
             ProcessStartInfo start = new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
             {
                 WorkingDirectory = root,
@@ -292,21 +388,7 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
             start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
             start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
             start.Environment["DOTNET_NOLOGO"] = "1";
-
-            using Process process = Process.Start(start)!;
-            Task<string> output = process.StandardOutput.ReadToEndAsync();
-            Task<string> error = process.StandardError.ReadToEndAsync();
-            bool ended = process.WaitForExit(Limit);
-            if (!ended)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-
-            string text = Task.WhenAll(output, error).Wait(TimeSpan.FromSeconds(10))
-                ? output.Result + error.Result
-                : "(its output did not end)";
-            Assert.True(ended, $"dotnet {string.Join(' ', arguments)} did not end in time:\n{text}");
-            return (process.ExitCode, text);
+            return start;
         }
 
         private void Pack()

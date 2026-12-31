@@ -45,11 +45,13 @@ public sealed class RequestStore
 
     private readonly JsonFile file;
     private readonly string folder;
-    private readonly uint? owner;
-    private readonly NativePlatform platform;
 
     /// <summary>The version of the older file the last load read (1 to 6), until a save keeps its copy.</summary>
     private int? olderVersion;
+
+    /// <summary>Called with the file name before <c>requests.json</c> or a copy of it is written (tests let it
+    /// throw to stand for a disk that refuses the write).</summary>
+    internal Action<string>? BeforeWrite { get; set; }
 
     public RequestStore(string folder)
         : this(folder, NativeFile.EffectiveUser(), NativePlatform.Current)
@@ -62,8 +64,6 @@ public sealed class RequestStore
     {
         file = new JsonFile(folder, FileName, "The request file", MaxFileBytes, owner, platform);
         this.folder = folder;
-        this.owner = owner;
-        this.platform = platform;
     }
 
     /// <summary>The name of the one-time copy of a <paramref name="version"/> file kept before it is first saved as
@@ -77,12 +77,49 @@ public sealed class RequestStore
     /// <see cref="IdentityException"/> for a file that is not valid or not a regular owner-only file.</summary>
     public IReadOnlyList<StoredRequest> Load()
     {
-        byte[]? bytes = file.ReadOrNull();
-        if (bytes is null)
+        IReadOnlyList<StoredRequest> loaded = [];
+        file.Load(bytes =>
         {
-            return [];
-        }
+            if (bytes is null)
+            {
+                olderVersion = null;
+            }
+            else
+            {
+                loaded = Parse(bytes);
+            }
+        });
+        return loaded;
+    }
 
+    /// <summary>Null when the bytes of the file equal those this store last loaded or saved; otherwise every stored
+    /// request as it is on disk now. Throws as <see cref="Load"/> does, and <see cref="IdentityException"/> "The
+    /// request file is gone." when there was a file and is none now (never an empty list).</summary>
+    public IReadOnlyList<StoredRequest>? LoadIfChanged()
+    {
+        IReadOnlyList<StoredRequest>? loaded = null;
+        file.LoadIfChanged(bytes => loaded = Parse(bytes!));
+        return loaded;
+    }
+
+    /// <summary>Makes the next <see cref="LoadIfChanged"/> read the file as new, for a caller that refused what it
+    /// loaded.</summary>
+    public void Forget()
+    {
+        file.Forget();
+    }
+
+    /// <summary>The cheap check for a change by another program (size and write time).</summary>
+    public bool LooksChanged => file.LooksChanged;
+
+    /// <summary>The bytes on disk now, or null when there is no file.</summary>
+    internal byte[]? CurrentBytes()
+    {
+        return file.ReadOrNull();
+    }
+
+    private IReadOnlyList<StoredRequest> Parse(byte[] bytes)
+    {
         string error = file.Invalid;
         long loaded = Version;
         IReadOnlyList<StoredRequest> result;
@@ -122,7 +159,7 @@ public sealed class RequestStore
     /// written (the file is then not touched).</summary>
     public void Save(IReadOnlyList<StoredRequest> requests)
     {
-        Save(requests, null);
+        SaveLocked(requests, null);
     }
 
     /// <summary>Writes every request only when the saved file is at most <paramref name="maxBytes"/> (a budget below
@@ -132,10 +169,58 @@ public sealed class RequestStore
     public void Save(IReadOnlyList<StoredRequest> requests, long maxBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
-        Save(requests, (long?)Math.Min(maxBytes, MaxFileBytes));
+        SaveLocked(requests, Math.Min(maxBytes, MaxFileBytes));
     }
 
-    private void Save(IReadOnlyList<StoredRequest> requests, long? maxBytes)
+    private void SaveLocked(IReadOnlyList<StoredRequest> requests, long? maxBytes)
+    {
+        byte[] bytes = Serialize(requests, maxBytes);
+        using IdentityLock held = file.Lock();
+        Write(held, bytes);
+    }
+
+    /// <summary>The bytes of a file with <paramref name="requests"/>; over <paramref name="maxBytes"/> it throws
+    /// <see cref="RequestFileFullException"/>.</summary>
+    internal static byte[] Serialize(IReadOnlyList<StoredRequest> requests, long? maxBytes)
+    {
+        byte[] bytes = Serialize(requests);
+        if (maxBytes is long limit && bytes.Length > Math.Min(limit, MaxFileBytes))
+        {
+            throw new RequestFileFullException();
+        }
+
+        return bytes;
+    }
+
+    /// <summary>Writes what <see cref="Serialize(IReadOnlyList{StoredRequest}, long?)"/> returned, after the one-time
+    /// copy of an older file.</summary>
+    internal void Write(IdentityLock held, byte[] bytes)
+    {
+        file.CheckSize(bytes);
+        if (olderVersion is int older)
+        {
+            KeepCopy(held, older);
+        }
+
+        BeforeWrite?.Invoke(FileName);
+        file.Write(held, bytes);
+        olderVersion = null;
+    }
+
+    /// <summary>Puts back <paramref name="bytes"/> (null: no file) after a commit that failed half-way.</summary>
+    internal void Restore(IdentityLock held, byte[]? bytes)
+    {
+        if (bytes is null)
+        {
+            file.Delete();
+        }
+        else
+        {
+            file.Write(held, bytes);
+        }
+    }
+
+    private static byte[] Serialize(IReadOnlyList<StoredRequest> requests)
     {
         ArgumentNullException.ThrowIfNull(requests);
         using MemoryStream buffer = new();
@@ -153,19 +238,7 @@ public sealed class RequestStore
             writer.WriteEndObject();
         }
 
-        byte[] bytes = buffer.ToArray();
-        if (maxBytes is long limit && bytes.Length > limit)
-        {
-            throw new RequestFileFullException();
-        }
-
-        if (olderVersion is int older)
-        {
-            KeepCopy(older);
-        }
-
-        file.Write(bytes);
-        olderVersion = null;
+        return buffer.ToArray();
     }
 
     /// <summary>The bytes <paramref name="request"/> takes in <c>requests.json</c>: its entry exactly as
@@ -231,7 +304,7 @@ public sealed class RequestStore
     /// exists already (it is never overwritten) or the file is gone. Throws <see cref="RequestCopyException"/> when
     /// the copy cannot be looked for or written; a failure to read <c>requests.json</c> itself keeps its own
     /// exception, so the copy is not named as the cause.</summary>
-    private void KeepCopy(int version)
+    private void KeepCopy(IdentityLock held, int version)
     {
         string name = CopyFileName(version);
         bool kept;
@@ -257,7 +330,8 @@ public sealed class RequestStore
 
         try
         {
-            new JsonFile(folder, name, "The request file copy", MaxFileBytes, owner, platform).Write(current);
+            BeforeWrite?.Invoke(name);
+            held.Write(name, current, overwrite: false);
         }
         catch (Exception error) when (IsCopyError(error))
         {

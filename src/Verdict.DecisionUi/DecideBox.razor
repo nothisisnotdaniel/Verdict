@@ -18,6 +18,7 @@
             <input class="@ReasonClass" placeholder="@SafeText.OneLine(ReasonLabel)"
                    aria-label="@SafeText.OneLine(ReasonLabel)"
                    @bind:get="Reason" @bind:set="value => ReasonChanged.InvokeAsync(value ?? string.Empty)"
+                   @oninput="e => ReasonTyped.InvokeAsync(e.Value?.ToString() ?? string.Empty)"
                    disabled="@Blocked" />
         }
         <button class="@ButtonClass" disabled="@Blocked"
@@ -64,6 +65,11 @@
 
     [Parameter]
     public EventCallback<string> ReasonChanged { get; set; }
+
+    /// <summary>The text in the reason field at every key, before <see cref="ReasonChanged"/> (which comes when the
+    /// field loses focus), so a host can keep it when the box goes away while the user types.</summary>
+    [Parameter]
+    public EventCallback<string> ReasonTyped { get; set; }
 
     [Parameter]
     public string ReasonLabel { get; set; } = "";
