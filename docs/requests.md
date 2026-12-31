@@ -9,9 +9,9 @@ What each action and each received message does is described in
 [desktop.md](https://github.com/nothisisnotdaniel/Verdict/blob/develop/docs/desktop.md) ("VerdictApp", "Inbound rules",
 "Relay state").
 
-**One folder, one program for now.** Do not run the package on the data folder of an installed Verdict before backlog
-item 167 is done: only the keys and `peers.json` are made for two programs at once, `requests.json`, `outbox.json` and
-`settings.json` are not. Give the host a folder of its own.
+**One folder, one program for now.** Do not run the package on the data folder of an installed Verdict: only the keys
+and `peers.json` are made for two programs at once, `requests.json`, `outbox.json` and `settings.json` are not. Give the
+host a folder of its own.
 
 ## Use
 
@@ -28,11 +28,20 @@ using RequestService service = new(new RequestServiceOptions
     IntakeOn = false,
     ContextStatusOn = false,
 });
-service.Changed += Refresh;
+service.Changed += Refresh; // reads service.Inbox again
 service.Start();
 
-RequestView request = service.Inbox[0];
-string? refused = service.GiveVerdict(request.Key, request.Options[0].Id, "It scales.");
+// Once, for a new folder: without a relay URL nothing is polled, without a name there is no OwnCard.
+string? refused = service.SaveSettings("Bob", "https://relay.example/");
+// The contact who asks: add their card and give them service.OwnCard (or use an invite).
+refused ??= service.AddPeer(theirCard);
+
+// Later: the inbox stays empty until a contact's request has arrived.
+if (service.Inbox.Count > 0)
+{
+    RequestView request = service.Inbox[0];
+    refused = service.GiveVerdict(request.Key, request.Options[0].Id, "It scales.");
+}
 ```
 
 `tests/RequestHost` is a complete small host.
@@ -75,7 +84,7 @@ bool ready = File.Exists(Path.Combine(folder, KeyStore.SigningFile))
 | `DeadlinesOn`, `DeadlineInterval` | the loop that closes, escalates and reminds; on, 60 s. Off, the host calls `CheckDeadlines` itself or leaves it out |
 | `IntakeOn`, `IntakeInterval` | taking questions from `intake/` ([intake.md](https://github.com/nothisisnotdaniel/Verdict/blob/develop/docs/intake.md)); on, 5 s. Off, the folder is neither read nor created |
 | `ContextStatusOn` | the status files for Context ([context-status.md](https://github.com/nothisisnotdaniel/Verdict/blob/develop/docs/context-status.md)); on. Off, their folder is neither read nor created |
-| `PeerStore`, `Intake` | null; another store of `peers.json` or intake folder than those of `Folder`, for tests |
+| `PeerStore`, `Intake` | null; another store of `peers.json` or intake folder than those of `Folder` |
 
 The inbound limits (open requests per proposer and in total, bytes of `requests.json`) are not options of the package:
 a host cannot loosen them.
@@ -84,7 +93,8 @@ a host cannot loosen them.
 
 The service is the only writer of `settings.json`. `SaveSettings(name, relayUrl)` changes the name and the relay URL
 and keeps everything else. `Host` gives the part that belongs to the host (update settings, theme, language) and
-`SaveHostSettings(change)` changes it; it cannot touch the name or the relay URL.
+`SaveHostSettings(change)` changes it; it cannot touch the name or the relay URL. It does not raise `Changed`, and
+`change` runs under the service's lock, so it must not call the service.
 
 ## Package
 
@@ -107,16 +117,6 @@ each package mapped to the feed:
 
 ## What is not promised
 
-- Two programs on one data folder (backlog item 167).
+- Two programs on one data folder.
 - Removing a contact: only the Verified mark can be removed.
 - A stable public surface between versions: use the packages of one version together.
-
-## Tests
-
-`RequestServiceTests` and `BaseFolderTests` (`tests/Verdict.Desktop.Tests/`) cover the switches, the settings, a
-failed save and a folder of the earlier code; the other tests there drive the same service through the desktop app.
-`PackageTests` (`tests/Verdict.DecisionUi.Tests/`) packs the five libraries and lets `tests/RequestHost` restore, build
-and run them. That host is a console app that knows only the packages: a proposer and a decider exchange a request over
-a relay in memory, a request from an unknown sender and one with a changed byte are refused, and it exits non-zero when
-a step fails (`--break byte` and `--break stranger` show that). It is not in `Verdict.slnx` and has no lock file. The
-release workflow runs it against the real feed.

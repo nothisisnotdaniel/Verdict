@@ -108,6 +108,9 @@ runtime goes into `<RuntimeIdentifiers>` first, then a local `dotnet restore` up
 mode too, in a step of its own. The two restores without `--locked-mode` are those of `tests/PackageHost` and
 `tests/RequestHost`: they ask for a new version on every run.
 
+A Release assembly names its PDB file. So that no published file holds the build folder, `Directory.Build.props` maps
+the repository folder to `/_/` (`PathMap`) in every Release build of every project, the app and the relay included.
+
 ## Versions
 
 - Develop: `.github/scripts/develop-version.sh <run number>` reads tag names on stdin and prints one patch above the

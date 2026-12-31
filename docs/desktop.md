@@ -766,6 +766,12 @@ What the app's screens show differently from the mockup's (behaviour and texts s
 
 ## Tests
 
+`RequestServiceTests` and `BaseFolderTests` cover the switches and settings of `Verdict.Requests`, a failed save and a
+folder of the earlier code; the other tests here drive the same service through the desktop app. `PackageTests`
+(`tests/Verdict.DecisionUi.Tests/`) packs the five libraries and runs `tests/RequestHost`, which knows only the
+packages: a proposer and a decider exchange a request over a relay in memory, a request from an unknown sender and one
+with a changed byte are refused, and `--break byte` and `--break stranger` show that a failing step exits non-zero.
+
 `tests/Verdict.Desktop.Tests/` (bUnit 2.13.3, with `Microsoft.Extensions.Validation` 10.0.16 pinned for
 GHSA-rqwp-67g9-2w53): `Network` runs one real relay in `WebApplicationFactory` with the fake clock and opens
 instances on their own folders; tests call `PollOnceAsync` per instance (only a few tests of the loops themselves call `Start`), and post forged

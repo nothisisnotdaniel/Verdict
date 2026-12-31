@@ -50,10 +50,10 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
     // Job 1155, AC-1: each package holds its one assembly, its licence and its readme, and names exactly the
     // packages it needs, Verdict's own at the same version.
     [Theory]
-    [InlineData("Verdict.Core", "model.md", "")]
-    [InlineData("Verdict.Native", "native.md", "")]
+    [InlineData("Verdict.Core", "README.md", "")]
+    [InlineData("Verdict.Native", "README.md", "")]
     [InlineData(
-        "Verdict.Identity", "identity.md",
+        "Verdict.Identity", "README.md",
         "BouncyCastle.Cryptography 2.6.2;Verdict.Core " + Version + ";Verdict.Native " + Version)]
     [InlineData("Verdict.Requests", "requests.md", "Verdict.Core " + Version + ";Verdict.Identity " + Version)]
     public void EachLibraryPackageHasItsMetadataAndExactlyItsDependencies(
@@ -318,8 +318,7 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
 
             foreach (string file in new[]
             {
-                "Directory.Build.props", "Verdict.snk", "LICENSE.md", "docs/decision-ui.md", "docs/identity.md",
-                "docs/model.md", "docs/native.md", "docs/requests.md",
+                "Directory.Build.props", "Verdict.snk", "LICENSE.md", "docs/decision-ui.md", "docs/requests.md",
             })
             {
                 string target = Path.Combine([root, .. file.Split('/')]);

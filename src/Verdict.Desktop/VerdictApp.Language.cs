@@ -29,7 +29,8 @@ internal sealed partial class VerdictApp
 
     /// <summary>Saves the language (<c>system</c>, <c>en</c> or <c>de</c>) in settings.json and applies it at once:
     /// null, <see cref="LanguageRefused"/> for another value (nothing saved), or
-    /// <see cref="RequestService.SaveFailed"/> (the old language stays). Fires <see cref="Changed"/> after a change.</summary>
+    /// <see cref="RequestService.SaveFailed"/> (the old language stays). Fires <see cref="Changed"/> after a
+    /// change.</summary>
     public string? SetLanguage(string language)
     {
         if (!VerdictSettings.IsLanguage(language))
