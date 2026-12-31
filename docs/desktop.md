@@ -461,8 +461,8 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   before the deadline), the radios and the controls are disabled and the panel shows why (`role="status"`). A sent
   verdict that the asker has not taken yet has "Send again". When the answer was given in another program on the data
   folder (job 1159; found at a click, or by the sync while a card is chosen or a reason or comment typed but not sent),
-  the page shows that answer and a notice (`section.answered-elsewhere`, for the asker where "Decide as proposer" was,
-  for a decider above the verdict panel) with "This request was already answered in another app on this computer. Your
+  the page shows that answer and a notice (`section.answered-elsewhere`, for the asker's own decision where "Decide as
+  proposer" was, for a decider, also an asker who is one, above the verdict panel) with "This request was already answered in another app on this computer. Your
   answer was not sent." (`role="status"`; German: "Diese Anfrage wurde bereits in einer anderen App auf diesem Computer
   beantwortet. Ihre Antwort wurde nicht gesendet.") and, as text to select, the typed reason (`.unsent-reason`) and
   comment (`.unsent-comment`). It also shows when that answer closed the request, and never for an answer given on

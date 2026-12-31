@@ -301,8 +301,9 @@ else
                            DecideText="@Texts.Get("DecideAsProposer")" OnDecide="DecideAsAsker"
                            Message="@Texts.Fixed(askerMessage)" MessageClass="error asker-error" />
             }
-            @* Next to the box the answer was given in: the proposer's is here, a decider's below this slot. *@
-            @if (view.IsMine)
+            @* Next to the box the answer was given in: the proposer's is here, a decider's (also when the proposer is
+               one) below this slot. *@
+            @if (NoticeAtProposerBox)
             {
                 @AnsweredNotice
             }
@@ -346,7 +347,7 @@ else
                     <p class="error comment-error" role="alert">@Texts.Fixed(commentMessage)</p>
                 }
             </section>
-            @if (!view.IsMine)
+            @if (!NoticeAtProposerBox)
             {
                 @AnsweredNotice
             }
@@ -527,6 +528,11 @@ else
     private string ProposedBefore => ProposedParts()[0];
 
     private string ProposedAfter => ProposedParts()[1];
+
+    /// <summary>True when the answer this page can give, or another app gave, is the proposer's own: the proposer is
+    /// no decider, or decides an escalated request.</summary>
+    private bool NoticeAtProposerBox => view is not null && view.IsMine
+        && (!view.IsDecider || view.CanDecideAsAsker || view.DecidedByAsker);
 
     private string? ChosenTitle => view?.Options.FirstOrDefault(option => option.Id == choice) is { } option
         ? SafeText.OneLine(option.Title)

@@ -192,6 +192,31 @@ public sealed class SharedRequestPageTests : IDisposable
             "participants-section", cut.Find(".answered-elsewhere").NextElementSibling!.ClassName);
     }
 
+    // AC-11: a proposer who is also a decider answers in the verdict box, so the notice stands below the comments.
+    [Fact]
+    public void AProposersOwnVerdictOfTheOtherShowsTheNoticeAtTheVerdictBox()
+    {
+        VerdictApp second = net.Open("Alice", 11);
+        ProposeDraft draft = Draft();
+        draft.Deciders.Clear();
+        draft.Deciders.Add(alice.OwnId);
+        draft.Deciders.Add(shown.OwnId);
+        draft.Rule = DecisionRule.AllAgree;
+        (string? key, string? error) = alice.Send(draft);
+        Assert.Null(error);
+        second.Service.SyncFolder();
+        IRenderedComponent<RequestPage> cut = Render(second, key!);
+        Choose(cut, "o2");
+        Assert.Null(alice.GiveVerdict(key!, "o1", null));
+
+        second.Service.SyncFolder();
+
+        cut.WaitForAssertion(
+            () => Assert.Equal(English, cut.Find(".answered-elsewhere-text").TextContent), Wait.Limit);
+        Assert.Equal(
+            "comments section-block", cut.Find(".answered-elsewhere").PreviousElementSibling!.ClassName);
+    }
+
     // AC-7: while the folder is in use the click names that and the typed text stays; afterwards it goes through.
     [Fact]
     public async Task WithTheFolderInUseTheTypedTextStays()
