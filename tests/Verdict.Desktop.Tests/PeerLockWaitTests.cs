@@ -636,7 +636,7 @@ public sealed class PeerLockWaitTests : IDisposable
     private IEnumerable<string> ParticipantsInFile(string name)
     {
         InstanceKeys keys = KeysOf(name);
-        PeerBook book = new PeerStore(net.FolderOf(name)).Load(keys.Identity(name));
+        PeerBook book = new PeerStore(net.FolderOf(name), convertOlder: true).Load(keys.Identity(name));
         return book.Peers.Select(peer => ParticipantId.FromSigningKey(peer.SigningKey).Value);
     }
 

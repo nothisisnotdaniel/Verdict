@@ -70,7 +70,13 @@ internal static class Program
     {
         using MemoryRelay relay = new();
         using HttpClient http = new(relay, disposeHandler: false);
+        string first = Path.Combine(root, "Alice");
+        FolderState before = FolderCheck.Look(first);
+        Check(before == FolderState.NewFolder && !Directory.Exists(first), "the check says new and creates nothing");
         using RequestService proposer = Open(root, "Alice", http);
+        FolderState after = FolderCheck.Look(first);
+        Check(after == FolderState.Ready, "the check says ready once the service made the folder");
+        Console.WriteLine("The folder check said " + before + " before the first open and " + after + " after it.");
         using RequestService decider = Open(root, "Bob", http);
         using RequestService stranger = Open(root, "Mallory", http);
         Check(relay.Posted == 0, "creating a service sends nothing");

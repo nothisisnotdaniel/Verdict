@@ -119,6 +119,10 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
 
         Assert.Contains("The request was received, answered and guarded.", output, StringComparison.Ordinal);
         Assert.Contains("The contact was removed.", output, StringComparison.Ordinal);
+        Assert.Contains(
+            "The folder check said NewFolder before the first open and Ready after it.",
+            output,
+            StringComparison.Ordinal);
         foreach (string id in new[] { "verdict.core", "verdict.native", "verdict.identity", "verdict.requests" })
         {
             Assert.True(Directory.Exists(Path.Combine(library.Packages, id, Version)), id);

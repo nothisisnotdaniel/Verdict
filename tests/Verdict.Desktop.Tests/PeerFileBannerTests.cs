@@ -177,12 +177,12 @@ public sealed class PeerFileBannerTests : IDisposable
         AssertNoBannerOnEveryPage(cut);
     }
 
-    // AC-5: a first start without peers.json is no unreadable file: no banner, after a poll too.
+    // AC-5: a first start, which writes an empty peers.json (job 1168), shows no banner, after a poll too.
     [Fact]
     public async Task FirstStartWithoutFile_NoBanner()
     {
         VerdictApp dave = trio.Net.Open("Dave", 4);
-        Assert.False(File.Exists(Path.Combine(trio.Net.FolderOf("Dave"), PeerStore.FileName)));
+        ContactsFolder.AssertNoContacts(trio.Net.FolderOf("Dave"));
         IRenderedComponent<App> cut = Render(dave);
 
         await dave.PollOnceAsync(CancellationToken.None);

@@ -41,8 +41,12 @@
     <Compile Include="..\Shared\TempFolders.cs" Link="TempFolders.cs" />
     <!-- One shared copy of the bounded waits for background work (Waits.Until, Waits.Within). -->
     <Compile Include="..\Shared\Waits.cs" Link="Waits.cs" />
+    <!-- One shared copy of the text that shows whether anything in a data folder changed. -->
+    <Compile Include="..\Shared\FolderSnapshot.cs" Link="FolderSnapshot.cs" />
     <!-- The update source test (job 716) reads the source files to find every use of the update library. -->
     <Compile Include="..\Verdict.Core.Tests\RepoFiles.cs" Link="Shared\RepoFiles.cs" />
+    <Compile Include="..\Verdict.Core.Tests\Requests.cs" Link="Shared\Requests.cs" />
+    <Compile Include="..\Verdict.Core.Tests\Identity\ContactsFolder.cs" Link="Shared\ContactsFolder.cs" />
   </ItemGroup>
 
   <ItemGroup>

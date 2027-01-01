@@ -57,8 +57,15 @@ public sealed class RequestServiceOptions
     /// read nor made.</summary>
     public bool ContextStatusOn { get; init; } = true;
 
+    /// <summary>Whether the service converts a contacts file of an older format at its start (docs/requests.md, "Check
+    /// the folder first"). Only Verdict itself does: any other program leaves this off, and the service then refuses
+    /// a folder that an older Verdict wrote before anything in it changes.</summary>
+    public bool ConvertOlderContacts { get; init; }
+
     /// <summary>The store of <c>peers.json</c>; null: one on <see cref="Folder"/>. Tests pass one whose wait for
-    /// the identity lock is zero.</summary>
+    /// the identity lock is zero. A store passed in keeps its own setting for older formats
+    /// (<see cref="Verdict.Identity.PeerStore.ConvertsOlder"/>), whatever <see cref="ConvertOlderContacts"/>
+    /// says.</summary>
     public PeerStore? PeerStore { get; init; }
 
     /// <summary>The intake folder; null: one on <see cref="Folder"/>. Tests pass one whose test hooks hold a scan

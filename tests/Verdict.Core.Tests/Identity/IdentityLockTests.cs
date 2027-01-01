@@ -81,7 +81,7 @@ public sealed class IdentityLockTests : IDisposable
     public void WritesLeaveNoTempFileAndTheLockFileStays()
     {
         new KeyStore(Instances.Curve, new FixedRandomSource(7)).LoadOrCreate(temp.Path);
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
         store.Save(new PeerBook(Own));
         Assert.Equal(new[] { "identity.lock", "peers.json", "sealing.key", "signing.key" }, Names());
 
@@ -145,10 +145,10 @@ public sealed class IdentityLockTests : IDisposable
 
         PeerBook book = new(Own);
         book.Add(Ann);
-        new PeerStore(temp.Path).Save(book);
+        new PeerStore(temp.Path, convertOlder: true).Save(book);
 
         Assert.Equal(others.Concat(["identity.lock", "peers.json"]).Order(StringComparer.Ordinal), Names());
-        Assert.Equal(Ann, Assert.Single(new PeerStore(temp.Path).Load(Own).Peers));
+        Assert.Equal(Ann, Assert.Single(new PeerStore(temp.Path, convertOlder: true).Load(Own).Peers));
     }
 
     // AC-10: loading existing keys or peers takes no lock.
@@ -158,7 +158,7 @@ public sealed class IdentityLockTests : IDisposable
         InstanceKeys created = new KeyStore(Instances.Curve, new FixedRandomSource(7)).LoadOrCreate(temp.Path);
         PeerBook book = new(Own);
         book.Add(Ann);
-        new PeerStore(temp.Path).Save(book);
+        new PeerStore(temp.Path, convertOlder: true).Save(book);
         using IdentityLock held = Hold();
         KeyStore keys = ZeroWaitKeys(8);
         PeerStore peers = ZeroWaitPeers();
@@ -178,7 +178,7 @@ public sealed class IdentityLockTests : IDisposable
     [Fact]
     public void LoadingAnEmptyFolderCreatesNoLockFile()
     {
-        PeerStore peers = new(temp.Path);
+        PeerStore peers = new(temp.Path, convertOlder: true);
 
         Assert.Empty(peers.Load(Own).Peers);
         Assert.Null(peers.LoadIfChanged(Own));
@@ -192,7 +192,7 @@ public sealed class IdentityLockTests : IDisposable
     {
         PeerBook book = new(Own);
         book.Add(Ann);
-        new PeerStore(temp.Path).Save(book);
+        new PeerStore(temp.Path, convertOlder: true).Save(book);
         byte[] before = File.ReadAllBytes(Path.Combine(temp.Path, "peers.json"));
         using IdentityLock held = Hold();
         PeerStore peers = ZeroWaitPeers();
@@ -246,7 +246,7 @@ public sealed class IdentityLockTests : IDisposable
     {
         Directory.CreateDirectory(temp.Path);
         IdentityLock holder = Hold();
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
         PeerBook book = new(Own);
         book.Add(Ann);
         Task<bool> writer;
@@ -268,7 +268,7 @@ public sealed class IdentityLockTests : IDisposable
         }
 
         Assert.True(await writer);
-        Assert.Equal(Ann, Assert.Single(new PeerStore(temp.Path).Load(Own).Peers));
+        Assert.Equal(Ann, Assert.Single(new PeerStore(temp.Path, convertOlder: true).Load(Own).Peers));
         Assert.Equal(new[] { "identity.lock", "peers.json" }, Names());
     }
 
@@ -291,9 +291,10 @@ public sealed class IdentityLockTests : IDisposable
 
         File.CreateSymbolicLink(Path.Combine(data, "identity.lock"), target);
 
-        IdentityException save = Assert.Throws<IdentityException>(() => new PeerStore(data).Save(new PeerBook(Own)));
+        IdentityException save = Assert.Throws<IdentityException>(
+            () => new PeerStore(data, convertOlder: true).Save(new PeerBook(Own)));
         IdentityException change = Assert.Throws<IdentityException>(
-            () => new PeerStore(data).Change(Own, book => book.Add(Ann)));
+            () => new PeerStore(data, convertOlder: true).Change(Own, book => book.Add(Ann)));
         IdentityException create = Assert.Throws<IdentityException>(
             () => new KeyStore(Instances.Curve, new FixedRandomSource(7)).LoadOrCreate(data));
 
@@ -322,7 +323,7 @@ public sealed class IdentityLockTests : IDisposable
         }
 
         IdentityException save = Assert.Throws<IdentityException>(
-            () => new PeerStore(temp.Path).Save(new PeerBook(Own)));
+            () => new PeerStore(temp.Path, convertOlder: true).Save(new PeerBook(Own)));
         IdentityException create = Assert.Throws<IdentityException>(
             () => new KeyStore(Instances.Curve, new FixedRandomSource(7)).LoadOrCreate(temp.Path));
 
@@ -403,7 +404,7 @@ public sealed class IdentityLockTests : IDisposable
     {
         PeerBook book = new(Own);
         book.Add(Ann);
-        new PeerStore(temp.Path).Save(book);
+        new PeerStore(temp.Path, convertOlder: true).Save(book);
         byte[] before = File.ReadAllBytes(Path.Combine(temp.Path, "peers.json"));
         PeerStore peers = ZeroWaitPeers();
         IdentityException save;
@@ -416,7 +417,7 @@ public sealed class IdentityLockTests : IDisposable
         Assert.Equal(1, peers.LockBusyCount);
         Assert.Equal(before, File.ReadAllBytes(Path.Combine(temp.Path, "peers.json")));
         Assert.Equal(new[] { "identity.lock", "peers.json" }, Names());
-        Assert.Equal(Ann, Assert.Single(new PeerStore(temp.Path).Load(Own).Peers));
+        Assert.Equal(Ann, Assert.Single(new PeerStore(temp.Path, convertOlder: true).Load(Own).Peers));
     }
 
     // Job 888 AC-2, AC-6: a lock file that is a link to a file is refused with the fixed text; nothing is written.
@@ -450,7 +451,8 @@ public sealed class IdentityLockTests : IDisposable
 
         IdentityException acquire = Assert.Throws<IdentityException>(() => IdentityLock.Acquire(
             data, NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero, null));
-        IdentityException save = Assert.Throws<IdentityException>(() => new PeerStore(data).Save(new PeerBook(Own)));
+        IdentityException save = Assert.Throws<IdentityException>(
+            () => new PeerStore(data, convertOlder: true).Save(new PeerBook(Own)));
 
         Assert.Equal("The lock file is a link.", acquire.Message);
         Assert.Equal(acquire.Message, save.Message);
@@ -470,7 +472,8 @@ public sealed class IdentityLockTests : IDisposable
 
     private PeerStore ZeroWaitPeers()
     {
-        return new PeerStore(temp.Path, NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero);
+        return new PeerStore(
+            temp.Path, NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero, convertOlder: true);
     }
 
     private static KeyStore ZeroWaitKeys(byte seed)

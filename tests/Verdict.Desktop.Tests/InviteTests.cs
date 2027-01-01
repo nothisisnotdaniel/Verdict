@@ -207,7 +207,7 @@ public sealed class InviteTests : IDisposable
         Assert.Equal("Set your name before you accept an invite.", refusal);
         Assert.Equal(before, relay.Calls);
         Assert.Empty(bob.Peers);
-        Assert.False(File.Exists(PeersFile("Bob")));
+        ContactsFolder.AssertNoContacts(net.FolderOf("Bob"));
         Assert.Null(bob.SaveSettings("Bob", net.RelayUrl.AbsoluteUri));
         Assert.Null(await bob.AcceptInviteAsync(code));
         Assert.True(Assert.Single(bob.Peers).Verified);
@@ -275,7 +275,7 @@ public sealed class InviteTests : IDisposable
         Assert.Equal("The invite code is not valid.", refusal);
         Assert.Equal(before, relay.Calls);
         Assert.Empty(bob.Peers);
-        Assert.False(File.Exists(PeersFile("Bob")));
+        ContactsFolder.AssertNoContacts(net.FolderOf("Bob"));
     }
 
     // AC-9
@@ -308,7 +308,7 @@ public sealed class InviteTests : IDisposable
         Assert.Equal("The invite was not found: it is used up or has expired.", used);
         Assert.Equal("The invite was not found: it is used up or has expired.", unknown);
         Assert.Empty(carol.Peers);
-        Assert.False(File.Exists(PeersFile("Carol")));
+        ContactsFolder.AssertNoContacts(net.FolderOf("Carol"));
     }
 
     // AC-9: the relay's clock has passed the invite's 60 minutes.
@@ -355,7 +355,7 @@ public sealed class InviteTests : IDisposable
 
         Assert.Equal("The invite does not match its code.", refusal);
         Assert.Empty(bob.Peers);
-        Assert.False(File.Exists(PeersFile("Bob")));
+        ContactsFolder.AssertNoContacts(net.FolderOf("Bob"));
     }
 
     // AC-9: the code matches its bytes, but the bytes are no peer card.
@@ -384,7 +384,7 @@ public sealed class InviteTests : IDisposable
 
         Assert.Equal("A peer cannot use this instance's own key.", refusal);
         Assert.Empty(alice.Peers);
-        Assert.False(File.Exists(PeersFile("Alice")));
+        ContactsFolder.AssertNoContacts(net.FolderOf("Alice"));
     }
 
     // AC-9: the signing key is known with another sealing key.
@@ -444,7 +444,7 @@ public sealed class InviteTests : IDisposable
 
         Assert.Equal("The relay refused the invite. Try again later.", refusal);
         Assert.Empty(bob.Peers);
-        Assert.False(File.Exists(PeersFile("Bob")));
+        ContactsFolder.AssertNoContacts(net.FolderOf("Bob"));
         relay.Answers = null;
         Assert.Null(await bob.AcceptInviteAsync(code));
     }

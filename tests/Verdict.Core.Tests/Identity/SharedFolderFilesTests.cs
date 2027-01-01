@@ -434,7 +434,7 @@ public sealed class SharedFolderFilesTests : IDisposable
 
         public Folder(string path)
         {
-            peers = new PeerStore(path);
+            peers = new PeerStore(path, convertOlder: true);
             Requests = new RequestStore(path);
             Outbox = new FileOutboxStore(path);
             Commit = new RequestCommit(path, Requests, Outbox);

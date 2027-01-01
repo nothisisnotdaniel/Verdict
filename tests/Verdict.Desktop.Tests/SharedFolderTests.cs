@@ -957,7 +957,7 @@ public sealed class SharedFolderTests : IDisposable
     private string PayloadAtAlice(RelayMessage message)
     {
         InstanceKeys keys = KeysOf("Alice");
-        PeerBook book = new PeerStore(net.FolderOf("Alice")).Load(keys.Identity("Alice"));
+        PeerBook book = new PeerStore(net.FolderOf("Alice"), convertOlder: true).Load(keys.Identity("Alice"));
         return Encoding.UTF8.GetString(Instances.Envelope.Open(keys, book, message.Blob).Payload);
     }
 

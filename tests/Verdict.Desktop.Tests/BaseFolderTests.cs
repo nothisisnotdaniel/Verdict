@@ -6,7 +6,8 @@ using Verdict.Identity;
 
 namespace Verdict.Desktop.Tests;
 
-/// <summary>Job 1155, AC-8: a data folder written by the code before <c>Verdict.Requests</c> existed opens unchanged.
+/// <summary>Job 1155, AC-8: a data folder written by the code before <c>Verdict.Requests</c> existed opens with
+/// the same views; only its contacts are converted to format 3, with a copy (job 1168).
 /// <c>Fixtures/base-folder</c> holds the four files of Alice (seed 1) as that code wrote them, with decided, reopened,
 /// received and undelivered requests, comments, suggestions and a draft from Context, and <c>views.json</c>, what
 /// that code showed for them. The keys are not committed: the test makes them again from the seed.</summary>
@@ -24,7 +25,7 @@ public sealed class BaseFolderTests : IDisposable
     }
 
     [Fact]
-    public void AFolderOfTheBaseCommitOpensWithTheSameViewsAndUnchangedFiles()
+    public void AFolderOfTheBaseCommitOpensWithTheSameViewsAndConvertedContacts()
     {
         string folder = Path.Combine(root.Path, "data");
         new KeyStore(Instances.Curve, new FixedRandomSource(1)).LoadOrCreate(folder);
@@ -54,7 +55,12 @@ public sealed class BaseFolderTests : IDisposable
 
         string expected = File.ReadAllText(PathOf("views.json"));
         Assert.Equal(expected, ViewsOf(app));
-        Assert.All(Files, file => Assert.Equal(Fixture(file), File.ReadAllBytes(Path.Combine(folder, file))));
+        Assert.All(
+            Files.Where(file => file != PeerStore.FileName),
+            file => Assert.Equal(Fixture(file), File.ReadAllBytes(Path.Combine(folder, file))));
+        Assert.Equal(
+            Fixture(PeerStore.FileName), File.ReadAllBytes(Path.Combine(folder, PeerStore.Version2FileName)));
+        Assert.Equal(3, ContactsFolder.VersionOf(folder));
         Assert.Equal(0, handler.Calls);
     }
 

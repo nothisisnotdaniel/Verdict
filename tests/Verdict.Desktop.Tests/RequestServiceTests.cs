@@ -249,9 +249,9 @@ public sealed class RequestServiceTests : IDisposable
 
         Assert.Equal(
             [
-                "ContextStatusOn", "Curve", "DeadlineInterval", "DeadlinesOn", "Folder", "Http", "Intake",
-                "IntakeInterval", "IntakeOn", "Nonces", "PeerStore", "PollInterval", "Random", "SyncInterval", "Time",
-                "Words",
+                "ContextStatusOn", "ConvertOlderContacts", "Curve", "DeadlineInterval", "DeadlinesOn", "Folder", "Http",
+                "Intake", "IntakeInterval", "IntakeOn", "Nonces", "PeerStore", "PollInterval", "Random", "SyncInterval",
+                "Time", "Words",
             ],
             names);
     }

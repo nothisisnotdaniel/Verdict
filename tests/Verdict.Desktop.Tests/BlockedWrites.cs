@@ -21,9 +21,9 @@ internal static class BlockedWrites
         store.BeforeWrite = Refuse(SettingsStore.FileName);
     }
 
-    public static void Block(PeerStore store)
+    public static void Block(PeerStore store, string fileName = PeerStore.FileName)
     {
-        store.BeforeWrite = Refuse(PeerStore.FileName);
+        store.BeforeWrite = Refuse(fileName);
     }
 
     public static void Allow(VerdictApp app)

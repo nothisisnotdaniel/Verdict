@@ -387,6 +387,18 @@
   <data name="The peer file is gone." xml:space="preserve">
     <value>Die Kontaktdatei ist nicht mehr vorhanden.</value>
   </data>
+  <data name="Verdict needs an update." xml:space="preserve">
+    <value>Verdict muss aktualisiert werden.</value>
+  </data>
+  <data name="The contacts file is missing." xml:space="preserve">
+    <value>Die Kontaktdatei fehlt.</value>
+  </data>
+  <data name="A key file is missing." xml:space="preserve">
+    <value>Eine Schlüsseldatei fehlt.</value>
+  </data>
+  <data name="The request file could not be opened." xml:space="preserve">
+    <value>Die Anfragedatei konnte nicht geöffnet werden.</value>
+  </data>
   <data name="The request is not known." xml:space="preserve">
     <value>Die Anfrage ist nicht bekannt.</value>
   </data>

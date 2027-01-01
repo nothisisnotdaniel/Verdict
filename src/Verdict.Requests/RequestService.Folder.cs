@@ -141,7 +141,15 @@ public sealed partial class RequestService
         {
             held = taken;
             before?.Invoke();
+            PeerBook known = book;
+            if (!peerStore.ConvertsOlder && !ReloadPeers())
+            {
+                // Before Refresh, which finishes the commit of another program and so writes files.
+                return new FolderChange(this, taken, FolderRefusal() ?? PeerStore.Invalid);
+            }
+
             bool readable = Refresh(out bool changed);
+            changed |= !ReferenceEquals(known, book);
             return new FolderChange(this, taken, readable ? null : SaveFailed) { Refreshed = changed };
         }
         catch
@@ -180,6 +188,44 @@ public sealed partial class RequestService
         }
 
         return committed && requestsRead && outboxRead;
+    }
+
+    /// <summary>Why a service that does not convert contacts may not touch its folder as it is now, or null (always
+    /// null for one that converts). It reads the folder, so it is asked before anything that would write a file or
+    /// reach the relay, and it sets <see cref="PeerFileUnreadable"/>; a later read of a valid file clears that. A
+    /// contacts file that is gone is <see cref="PeerStore.ContactsMissing"/> here.</summary>
+    private string? FolderRefusal()
+    {
+        if (peerStore.Refusal() is not { } refusal)
+        {
+            return null;
+        }
+
+        lock (gate)
+        {
+            SetPeerFileUnreadable(true);
+        }
+
+        return string.Equals(refusal, PeerStore.Gone, StringComparison.Ordinal)
+            ? PeerStore.ContactsMissing
+            : refusal;
+    }
+
+    /// <summary>At the start, with both locks: converts contacts of an older version. When that fails, the old file
+    /// stays and the next change of the contacts or the next start tries again.</summary>
+    private void ConvertContacts()
+    {
+        try
+        {
+            if (peerStore.Convert(held!, OwnIdentity(settings.Name)) is { } converted)
+            {
+                TakeBook(converted);
+            }
+        }
+        catch (Exception error) when (IsStoreError(error))
+        {
+            // Verdict still starts, with the contacts it has loaded.
+        }
     }
 
     private static bool Reads(Action read)
@@ -279,9 +325,15 @@ public sealed partial class RequestService
         }
     }
 
-    /// <summary>The outbox items to send now, read from disk after finishing a commit another program left.</summary>
+    /// <summary>The outbox items to send now, read from disk after finishing a commit another program left; none while
+    /// the folder is refused (<see cref="FolderRefusal"/>).</summary>
     internal IReadOnlyList<OutboxItem> DueItems(DateTimeOffset now)
     {
+        if (FolderRefusal() is not null)
+        {
+            return [];
+        }
+
         if (commits.Pending)
         {
             using FolderChange change = BeginChange();
@@ -304,13 +356,19 @@ public sealed partial class RequestService
     }
 
     /// <summary>The turn for one relay poll: after this service's own poll under way, one try for
-    /// <c>relay.lock</c>; null when another program polls.</summary>
+    /// <c>relay.lock</c>; null when another program polls and while the folder is refused
+    /// (<see cref="FolderRefusal"/>).</summary>
     private async Task<IDisposable?> TakePollTurn(CancellationToken cancel)
     {
         await pollTurn.WaitAsync(cancel);
         FolderLock? relay = null;
         try
         {
+            if (FolderRefusal() is not null)
+            {
+                return null;
+            }
+
             relay = FolderLock.TryTake(folder, FolderLock.Relay);
             return relay is null ? null : new PollTurn(relay, pollTurn);
         }
@@ -387,8 +445,8 @@ public sealed partial class RequestService
             Refusal = refusal;
         }
 
-        /// <summary>Why nothing may be changed (<see cref="FolderInUse"/> or <see cref="SaveFailed"/>), or
-        /// null.</summary>
+        /// <summary>Why nothing may be changed (<see cref="FolderInUse"/>, <see cref="SaveFailed"/> or the text of
+        /// <see cref="FolderRefusal"/>), or null.</summary>
         public string? Refusal { get; }
 
         /// <summary>True when the state in memory changed because another program had saved something.</summary>
