@@ -8,7 +8,7 @@
 <div class="page-header">
     <h1 class="page-title">@Texts.Get(Mine ? "NavSent" : "NavInbox")</h1>
 </div>
-@if (items.Count == 0)
+@if (items.Count == 0 && ended.Count == 0)
 {
     <EmptyState IconName="@(Mine ? "sent" : "inbox")"
                 Text="@Texts.Get(Mine ? "SentEmpty" : "InboxEmpty")">
@@ -17,6 +17,14 @@
             <p class="hint no-relay helper-note">@Texts.Get("InboxNoRelay")</p>
         }
     </EmptyState>
+}
+else if (items.Count == 0)
+{
+    @* Only ended requests: "No requests yet" would contradict the section below. *@
+    @if (App.RelayUrl is null)
+    {
+        <p class="hint no-relay helper-note">@Texts.Get("InboxNoRelay")</p>
+    }
 }
 else if (Mine)
 {

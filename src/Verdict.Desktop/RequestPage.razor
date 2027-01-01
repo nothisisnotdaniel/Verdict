@@ -165,7 +165,7 @@ else
             {
                 <p class="reminder notice" role="status">@Texts.Format("ReminderDue", Texts.Date(reminderDue, App.Time))</p>
             }
-            @if (view.Escalated)
+            @if (view.Escalated && !view.Ended)
             {
                 <p class="escalated notice" role="status">@Texts.Get(view.IsMine
                     ? "EscalatedYouDecide"

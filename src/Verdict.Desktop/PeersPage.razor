@@ -293,6 +293,18 @@
             // Another program removed the peer under the open confirm step.
             removal = null;
         }
+
+        if (blocking.Count > 0)
+        {
+            // A blocking request that closed meanwhile no longer stands in the way.
+            blocking = blocking
+                .Where(one => App.Sent.Any(sent => sent.Key == one.Key && sent.Status == RequestStatus.Open))
+                .ToList();
+            if (blocking.Count == 0)
+            {
+                ClearRefusal();
+            }
+        }
     }
 
     private void Compare(PeerView peer)

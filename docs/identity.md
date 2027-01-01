@@ -290,7 +290,8 @@ refuse version 2 (a downgrade); `peers.v1.json` keeps the old file for them.
 `Load` first checks an existing data folder as `KeyStore` does (a link, not a folder or another owner is refused; a
 wider folder is narrowed to `0700`); `Save` checks it the same way and creates a missing one. `Save` takes the
 identity lock, writes a temp file with a random name owner-only (`0600` on Unix, from creation) and moves it over
-`peers.json` (see "Two apps, one folder", also for `Change` and `LoadIfChanged`). `Load(own)` gives an
+`peers.json` (see "Two apps, one folder", also for `Change` and `LoadIfChanged`). A save that would be over
+1 MiB is refused with "The peer file is not valid.", and the old file stays. `Load(own)` gives an
 empty book when there is no file, reads each card through `PeerCard.Parse` and `PeerBook.Add`, and refuses an empty
 file or one over 1 MiB, any other shape, a version other than 1 or 2, or a bad card with `IdentityException`. The peer book is the trust
 anchor (only its keys can sign a message `Open` accepts), so `Load` reads `peers.json` through the same

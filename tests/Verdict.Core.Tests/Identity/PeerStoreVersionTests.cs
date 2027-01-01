@@ -337,6 +337,30 @@ public sealed class PeerStoreVersionTests : IDisposable
         Assert.Equal(Ann.SigningKey, removed.SigningKey);
     }
 
+    // A peers.json over the read limit is never written: the old file stays readable.
+    [Fact]
+    public void ASaveOverTheSizeLimitIsRefusedAndTheFileStays()
+    {
+        PeerBook book = new(Own);
+        book.Add(Bob);
+        new PeerStore(temp.Path).Save(book);
+        byte[] before = File.ReadAllBytes(PeersPath);
+        string name = new('a', PublicIdentity.MaxNameBytes);
+        for (int index = 0; index < 6000; index++)
+        {
+            byte[] key = new byte[PublicIdentity.KeyBytes];
+            BitConverter.TryWriteBytes(key, index + 1);
+            book.RestoreRemoved(new RemovedPeer(key, name));
+        }
+
+        PeerStore store = new(temp.Path);
+        store.Load(Own);
+        IdentityException refused = Assert.Throws<IdentityException>(() => store.Save(book));
+
+        Assert.Equal("The peer file is not valid.", refused.Message);
+        Assert.Equal(before, File.ReadAllBytes(PeersPath));
+    }
+
     // Job 1164, AC-15: {0} is the id of Ann, {1} the own one. Each malformed list is refused; the file stays.
     [Theory]
     [InlineData("null")]

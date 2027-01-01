@@ -320,6 +320,12 @@ public sealed class PeerStore
         }
 
         byte[] bytes = buffer.ToArray();
+        if (bytes.LongLength > MaxFileBytes)
+        {
+            // A read would refuse such a file, so the old one stays.
+            throw new IdentityException(Invalid);
+        }
+
         KeepVersion1(held, Path.Combine(folder, FileName));
         BeforeWrite?.Invoke(FileName);
         held.Write(FileName, bytes, overwrite: true);

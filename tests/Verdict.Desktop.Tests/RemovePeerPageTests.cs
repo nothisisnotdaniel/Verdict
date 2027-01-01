@@ -40,7 +40,7 @@ public sealed class RemovePeerPageTests : IDisposable
     [InlineData("en", FakeMark, "Remove", "Remove Anna (removed)", "Remove Anna (removed) from your peers?",
         "They are not told. Their open requests to you end on this computer.", "Cancel")]
     [InlineData("de", "Bob", "Entfernen", "Bob entfernen", "Bob aus Ihren Kontakten entfernen?",
-        "Die Person erfährt nichts davon. Ihre offenen Anfragen an Sie enden auf diesem Computer.", "Abbrechen")]
+        "Die Person erfährt nichts davon. Offene Anfragen dieser Person an Sie enden auf diesem Computer.", "Abbrechen")]
     public void Peers_ConfirmStep_CancelAndRemove(
         string language, string name, string button, string label, string question, string note, string cancel)
     {
@@ -266,6 +266,62 @@ public sealed class RemovePeerPageTests : IDisposable
         cut.WaitForAssertion(() => Assert.Equal(text, cut.Find(".ended-text").TextContent), Wait.Limit);
         Assert.Empty(cut.FindAll(".ended-answer"));
         AssertNoControls(cut);
+    }
+
+    // An ended request does not also say that the proposer decides.
+    [Fact]
+    public async Task RequestPage_EndedAfterEscalation_ShowsNoEscalatedNote()
+    {
+        Network.Introduce(alice, bob);
+        ProposeDraft draft = Draft("Which editor?", alice);
+        draft.Deadline = net.Clock.GetUtcNow().AddDays(1);
+        draft.Outcome = DeadlineOutcome.Escalate;
+        (string? key, string? error) = bob.Send(draft);
+        Assert.Null(error);
+        await Network.PollAsync(bob, alice);
+        net.Clock.Advance(TimeSpan.FromDays(2));
+        bob.CheckDeadlines();
+        await Network.PollAsync(bob, alice);
+        IRenderedComponent<RequestPage> cut = pages.Render<RequestPage>(alice, p => p.Add(x => x.Key, key!));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".escalated")), Wait.Limit);
+
+        Assert.Null(alice.RemovePeer(bob.OwnId).Refusal);
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ended-banner")), Wait.Limit);
+        Assert.Empty(cut.FindAll(".escalated"));
+    }
+
+    // With only ended requests the Inbox does not say that there are none.
+    [Fact]
+    public async Task Inbox_OnlyEndedRequests_ShowsNoEmptyState()
+    {
+        Network.Introduce(alice, bob);
+        Send(bob, "Which editor?", alice);
+        await Network.PollAsync(bob, alice);
+        IRenderedComponent<RequestList> cut = pages.Render<RequestList>(alice, p => p.Add(x => x.Mine, false));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".request")), Wait.Limit);
+
+        Assert.Null(alice.RemovePeer(bob.OwnId).Refusal);
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".ended-section .request")), Wait.Limit);
+        Assert.Empty(cut.FindComponents<EmptyState>());
+    }
+
+    // The refusal goes away when the requests it names close while the page is open.
+    [Fact]
+    public void Peers_BlockingRequestsClose_TheRefusalGoes()
+    {
+        Network.Introduce(alice, bob);
+        string key = Send(alice, "Which database?", bob);
+        (_, IRenderedComponent<PeersPage> cut) = PeersPageOf();
+        StaleClick.Click(cut, () => cut.Find("button.remove-peer"));
+        StaleClick.Click(cut, () => cut.Find(".remove-confirm"));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button.open-blocking")), Wait.Limit);
+
+        Assert.Null(alice.Withdraw(key, null));
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".remove-error")), Wait.Limit);
+        Assert.Single(alice.Peers);
     }
 
     // AC-4, AC-18: participants, comments and reasons of an old request carry the mark beside the name.

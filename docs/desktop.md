@@ -414,7 +414,8 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   count them.
   Empty lists show an
   empty state: Inbox "No requests yet. You are all caught up." (without a relay URL it adds the hint pointing to
-  Settings), Sent "You have not proposed anything yet.".
+  Settings), Sent "You have not proposed anything yet.". An Inbox that holds only ended requests shows no empty
+  state, only the hint without a relay URL and the "Ended" section.
 - **Request**: a header with the question and the status pill (the Sent pill), then a meta line: asker, rule chip,
   "Round N" (from round 2), deadline; context below. A Decided request shows a banner: "Decided: <option>", the
   decided time, and "Decided by <names>": on the asker the deciders whose current verdict names the decided option
@@ -593,7 +594,8 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   meanwhile the button is busy, the list's other buttons are disabled and the busy region holds "Removing the peer…"
   ("Der Kontakt wird entfernt…"). Afterwards focus goes to the "Your peers" heading. A refusal shows under the peer
   (`div.remove-error`, `role="alert"`) with a button per blocking request that opens it; Back on that page returns to
-  Peers. When another program removed the peer first, the page treats it as done.
+  Peers. A request that closes meanwhile leaves the refusal, which goes with its last one. When another program removed
+  the peer first, the page treats it as done.
 - **Verified mark**: `VerifiedMark` puts `<span class="verified verified-icon" role="img" title="Verified peer"
   aria-label="Verified peer">` with the tick icon after a Verified peer's name on the Peers list, the Inbox asker, the Request page asker ("Proposed by …"), the
   participant chips (Request page) and rows (Sent), the "Decided by" names and comment authors; outside the

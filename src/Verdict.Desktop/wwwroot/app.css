@@ -2261,6 +2261,11 @@ q.reason-text {
   border-radius: var(--radius-pill);
 }
 
+/* A decided reason is no .inline-identity, so its mark needs its own gap to the name. */
+.decided-reason .removed-mark {
+  margin-left: var(--space-1);
+}
+
 .from-context {
   margin-bottom: var(--space-3);
 }

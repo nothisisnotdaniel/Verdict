@@ -1090,7 +1090,7 @@
     <value>{0} aus Ihren Kontakten entfernen?</value>
   </data>
   <data name="RemovePeerNote" xml:space="preserve">
-    <value>Die Person erfährt nichts davon. Ihre offenen Anfragen an Sie enden auf diesem Computer.</value>
+    <value>Die Person erfährt nichts davon. Offene Anfragen dieser Person an Sie enden auf diesem Computer.</value>
   </data>
   <data name="BusyRemovingPeer" xml:space="preserve">
     <value>Der Kontakt wird entfernt…</value>
