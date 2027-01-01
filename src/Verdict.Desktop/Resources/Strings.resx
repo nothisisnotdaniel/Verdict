@@ -1083,4 +1083,25 @@
   <data name="CapDroppedComment" xml:space="preserve">
     <value>The proposer dropped your comment of {0}: you already had 200 comments on this request.</value>
   </data>
+  <data name="RemovePeerLabel" xml:space="preserve">
+    <value>Remove {0}</value>
+  </data>
+  <data name="RemovePeerQuestion" xml:space="preserve">
+    <value>Remove {0} from your peers?</value>
+  </data>
+  <data name="RemovePeerNote" xml:space="preserve">
+    <value>They are not told. Their open requests to you end on this computer.</value>
+  </data>
+  <data name="BusyRemovingPeer" xml:space="preserve">
+    <value>Removing the peer…</value>
+  </data>
+  <data name="StatusEnded" xml:space="preserve">
+    <value>Ended</value>
+  </data>
+  <data name="EndedHeading" xml:space="preserve">
+    <value>Ended</value>
+  </data>
+  <data name="RemovedPeer" xml:space="preserve">
+    <value>removed</value>
+  </data>
 </root>

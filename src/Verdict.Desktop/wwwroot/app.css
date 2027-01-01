@@ -2236,6 +2236,31 @@ q.reason-text {
   border-radius: var(--radius-lg);
 }
 
+.ended-banner p {
+  margin: 0;
+}
+
+.ended-banner .ended-answer {
+  margin-top: var(--space-2);
+  font-weight: 400;
+}
+
+.ended-section {
+  margin-top: var(--space-6);
+}
+
+/* The mark after the name of a removed person: text, never colour alone. */
+.removed-mark {
+  flex-shrink: 0;
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--status-undecided-fg);
+  background-color: var(--status-undecided-bg);
+  border: 1px solid var(--status-undecided-border);
+  border-radius: var(--radius-pill);
+}
+
 .from-context {
   margin-bottom: var(--space-3);
 }
@@ -2318,6 +2343,28 @@ progress.progress-track {
   flex: 1 1 100%;
   padding-top: var(--space-3);
   border-top: 1px solid var(--border-subtle);
+}
+
+/* Remove: the confirm step looks like Withdraw's; it and a refusal take their own line under the peer. */
+.remove-step, .remove-error {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.remove-note, .remove-refusal {
+  margin: 0;
+}
+
+.remove-blocking {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.remove-blocking .open-blocking {
+  max-width: 100%;
 }
 
 .compare .fingerprint-compare-grid {

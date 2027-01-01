@@ -1,6 +1,6 @@
 @* One request: question with its status pill, proposer, rule and context; the Decided banner (time, who decided,
    their reasons for the proposer, the proposer's Reopen); the proposer's Withdraw with its confirm step, and the
-   banner of a withdrawn request; the options as cards, chosen by a decider or, after an
+   banner of a withdrawn request or of one that ended here; the options as cards, chosen by a decider or, after an
    escalated deadline, by the proposer; the participant chips, comments, the comment box and the verdict controls,
    disabled with their reason while the rule does not allow a verdict yet; the reminder note and past rounds
    (docs/desktop.md). The question, the cards, Add option and the verdict controls are the shared DecisionScreen
@@ -13,7 +13,7 @@
 }
 else
 {
-    bool deciding = view.IsDecider && view.Status == RequestStatus.Open;
+    bool deciding = Deciding;
     <DecisionScreen Question="@view.Question" Options="@CardsOf(view)" Texts="@ScreenTexts()"
                     Selectable="@Selectable" CanChoose="@CanChoose" ChosenId="@choice"
                     ChosenIdChanged="Choose"
@@ -46,7 +46,7 @@ else
                                         DecidedByView person = view.DecidedBy[index];
                                         @(index > 0 ? ", " : "")<span class="inline-identity"><strong
                                             class="decider-name">@SafeText.OneLine(person.Name)</strong><VerifiedMark
-                                            Verified="@person.Verified" /></span>
+                                            Verified="@person.Verified" /><RemovedMark Removed="@person.Removed" /></span>
                                     }</span>
                             }
                             else if (view.DecidedByAsker)
@@ -68,7 +68,8 @@ else
                                 @foreach (DecidedByView person in view.DecidedBy.Where(person => person.Reason is not null))
                                 {
                                     <li class="decided-reason decided-banner-reason wrap-text"><span
-                                        class="reason-author">@SafeText.OneLine(person.Name)</span>:
+                                        class="reason-author">@SafeText.OneLine(person.Name)</span><RemovedMark
+                                        Removed="@person.Removed" />:
                                         <q class="reason-text">@SafeText.Clean(person.Reason)</q></li>
                                 }
                             </ul>
@@ -94,6 +95,16 @@ else
             @if (view.Status == RequestStatus.Withdrawn)
             {
                 <p class="withdrawn-banner" role="status">@Texts.Get("WithdrawnBanner")</p>
+            }
+            @if (view.Ended)
+            {
+                <div class="withdrawn-banner ended-banner" role="status">
+                    <p class="ended-text">@Texts.Fixed(view.VerdictBlocked)</p>
+                    @if (OwnVerdictLine is not null)
+                    {
+                        <p class="ended-answer">@OwnVerdictLine</p>
+                    }
+                </div>
             }
             @if (view.CanWithdraw && withdrawing)
             {
@@ -127,7 +138,7 @@ else
             <div class="decision-meta-strip">
                 <span class="asker">@ProposedBefore<span class="inline-identity"><strong class="line asker-name"
                     title="@SafeText.OneLine(view.AskerName)">@SafeText.OneLine(view.AskerName)</strong><VerifiedMark
-                    Verified="@view.AskerVerified" Size="13" /></span>@ProposedAfter</span>
+                    Verified="@view.AskerVerified" Size="13" /><RemovedMark Removed="@view.AskerRemoved" /></span>@ProposedAfter</span>
                 <span class="meta-dot" aria-hidden="true">·</span>
                 <span class="rule rule-chip">@Shown.Rule(view.Rule, Texts)</span>
                 @if (view.Round >= 2)
@@ -224,7 +235,8 @@ else
                                 <div class="comment-header">
                                     <span class="inline-identity">
                                         <span class="author suggestion-author truncate" title="@author">@author</span>
-                                        <VerifiedMark Verified="@suggestion.AuthorVerified" />
+                                        <VerifiedMark Verified="@suggestion.AuthorVerified" /><RemovedMark
+                                            Removed="@suggestion.AuthorRemoved" />
                                     </span>
                                     <time class="at comment-time">@Texts.Date(suggestion.At, App.Time)</time>
                                 </div>
@@ -319,7 +331,8 @@ else
                                 <div class="comment-header">
                                     <span class="inline-identity">
                                         <span class="author comment-author truncate" title="@SafeText.OneLine(comment.AuthorName)">@SafeText.OneLine(comment.AuthorName)</span>
-                                        <VerifiedMark Verified="@comment.AuthorVerified" />
+                                        <VerifiedMark Verified="@comment.AuthorVerified" /><RemovedMark
+                                            Removed="@comment.AuthorRemoved" />
                                     </span>
                                     <time class="at comment-time">@Texts.Date(comment.At, App.Time)</time>
                                 </div>
@@ -517,12 +530,14 @@ else
     /// <summary>True when the option cards carry radios: a decider of the open request, or the proposer of an
     /// escalated one.</summary>
     private bool Selectable => view is not null
-        && ((view.IsDecider && view.Status == RequestStatus.Open) || view.CanDecideAsAsker);
+        && (Deciding || view.CanDecideAsAsker);
+
+    /// <summary>True when the verdict controls show: a decider of the open request, unless it ended here.</summary>
+    private bool Deciding => view is { IsDecider: true, Status: RequestStatus.Open, Ended: false };
 
     /// <summary>True when a radio may be chosen now: the verdict is allowed, or the proposer decides.</summary>
     private bool CanChoose => view is not null
-        && ((view.IsDecider && view.Status == RequestStatus.Open && view.VerdictBlocked is null)
-            || view.CanDecideAsAsker);
+        && ((Deciding && view.VerdictBlocked is null) || view.CanDecideAsAsker);
 
     /// <summary>The text of "Proposed by {0}" before the name, so the name alone is set in bold.</summary>
     private string ProposedBefore => ProposedParts()[0];
@@ -569,6 +584,14 @@ else
         {
             // The request closed under an open confirm step; a reopened one starts without it or an old refusal.
             CloseWithdraw();
+        }
+
+        if (view is { Ended: true })
+        {
+            // The proposer was removed while the page was open: no open form and no old refusal beside the banner.
+            CloseForm();
+            commentMessage = null;
+            verdictMessage = null;
         }
     }
 

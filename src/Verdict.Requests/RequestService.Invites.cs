@@ -55,6 +55,7 @@ public sealed partial class RequestService
     private InviteView? invite;
     private OpenInvite? shownInvite;
     private string? inviteAcceptedBy;
+    private byte[]? inviteAcceptedKey;
     private string? inviteAcceptedWarning;
 
     /// <summary>The invite made last, or null when none was made in this run, the clock reached its expiry or its
@@ -81,7 +82,7 @@ public sealed partial class RequestService
     internal Action<InviteCode>? InviteCodeMade { get; set; }
 
     /// <summary>The name of the peer whose invite reply was taken last in this run (the name the peer book holds:
-    /// peer text), or null when none was or a newer invite was made since.</summary>
+    /// peer text), or null when none was, a newer invite was made since or that peer was removed.</summary>
     public string? InviteAcceptedBy
     {
         get
@@ -184,8 +185,7 @@ public sealed partial class RequestService
                 openInvites.Add(shownInvite);
                 opened = true;
                 invite = new InviteView { Code = code.Text, ExpiresAt = expiresAt };
-                inviteAcceptedBy = null;
-                inviteAcceptedWarning = null;
+                ClearInviteAccepted();
             }
         }
         finally
@@ -705,8 +705,16 @@ public sealed partial class RequestService
         }
 
         inviteAcceptedBy = name;
+        inviteAcceptedKey = peer.SigningKey;
         inviteAcceptedWarning = warning;
         return null;
+    }
+
+    private void ClearInviteAccepted()
+    {
+        inviteAcceptedBy = null;
+        inviteAcceptedKey = null;
+        inviteAcceptedWarning = null;
     }
 
     private Task<string?> AddVerifiedAsync(PublicIdentity peer)

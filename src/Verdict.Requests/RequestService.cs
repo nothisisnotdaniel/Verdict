@@ -45,9 +45,20 @@ public sealed partial class RequestService : IDisposable
         "This request was already answered in another app on this computer. Your answer was not sent.";
     public const string VerdictNotGiven = "You have not given a verdict.";
     public const string VerdictSent = "Your verdict is sent; the proposer has not taken it yet.";
+
+    /// <summary>A received open request whose proposer was removed from the peers ("ended here").</summary>
+    public const string EndedPeerRemoved =
+        "The person who asked this is no longer one of your peers, so it has ended here. "
+        + "Add them again to open it again.";
+
+    /// <summary>A received open request of a proposer removed now or earlier whose deadline closed it.</summary>
+    public const string EndedDeadlinePassed =
+        "The deadline of this request has passed, so it has ended here and can no longer be answered.";
     public const string VerdictKnown = "The decider has already given a verdict.";
 
     public const string ReopenNotAsker = "Only the proposer can reopen a request.";
+    public const string ReopenPeerRemoved =
+        "A participant of this request is no longer one of your peers. Add the person again, then reopen it.";
     public const string WithdrawNotAsker = "Only the proposer can withdraw a request.";
 
     public const string SupersededChanged = "The superseded decision has changed; choose it again.";
@@ -407,14 +418,21 @@ public sealed partial class RequestService : IDisposable
         }
     }
 
-    /// <summary>Requests sent to this instance, newest first.</summary>
-    public IReadOnlyList<RequestView> Inbox => Views(mine: false, drafts: false);
+    /// <summary>Requests sent to this instance, newest first, without those that <see cref="Ended"/> holds.</summary>
+    public IReadOnlyList<RequestView> Inbox => Views(stored => IsReceived(stored) && EndedText(stored) is null);
+
+    /// <summary>The open requests sent to this instance that ended here because their proposer was removed
+    /// (<see cref="RemovePeer"/>), newest first: they can be read but not answered
+    /// (docs/requests.md, "Removing a peer").</summary>
+    public IReadOnlyList<RequestView> Ended => Views(stored => IsReceived(stored) && EndedText(stored) is not null);
 
     /// <summary>Requests this instance proposed (drafts not included), newest first.</summary>
-    public IReadOnlyList<RequestView> Sent => Views(mine: true, drafts: false);
+    public IReadOnlyList<RequestView> Sent => Views(
+        stored => stored.Record.Asker == own && stored.Record.Status != RequestStatus.Draft);
 
     /// <summary>Drafts (questions pushed from Context, not sent yet), newest first.</summary>
-    public IReadOnlyList<RequestView> Drafts => Views(mine: true, drafts: true);
+    public IReadOnlyList<RequestView> Drafts => Views(
+        stored => stored.Record.Asker == own && stored.Record.Status == RequestStatus.Draft);
 
     /// <summary>The outbox items not yet delivered.</summary>
     public int Undelivered => outbox.Items.Count(item => item.State == OutboxState.NotYetDelivered);
@@ -760,7 +778,7 @@ public sealed partial class RequestService : IDisposable
             string? refusal = null;
             try
             {
-                book = peerStore.Change(lockHeld, OwnIdentity(settings.Name), current =>
+                PeerBook changed = peerStore.Change(lockHeld, OwnIdentity(settings.Name), current =>
                 {
                     try
                     {
@@ -772,6 +790,7 @@ public sealed partial class RequestService : IDisposable
                         throw;
                     }
                 });
+                TakeBook(changed);
                 return null;
             }
             catch (Exception error) when (IsStoreError(error))
@@ -1051,6 +1070,11 @@ public sealed partial class RequestService : IDisposable
                 return "The request is not known.";
             }
 
+            if (EndedText(stored) is { } ended)
+            {
+                return ended;
+            }
+
             // The participant's cap counts what its copy holds: its own comments in the latest update (job 996).
             if (stored.Record.Asker != own
                 && stored.Record.Comments.Count(comment => comment.Author == own) >= MaxComments)
@@ -1122,6 +1146,11 @@ public sealed partial class RequestService : IDisposable
                 return "The request is not known.";
             }
 
+            if (EndedText(stored) is { } ended)
+            {
+                return ended;
+            }
+
             if (HasAnswered(key))
             {
                 // A verdict is final: nothing is saved or queued for a second one, also with the same option.
@@ -1181,6 +1210,11 @@ public sealed partial class RequestService : IDisposable
             if (stored is null)
             {
                 return "The request is not known.";
+            }
+
+            if (EndedText(stored) is { } ended)
+            {
+                return ended;
             }
 
             DecisionRequest request = DecisionRequest.FromRecord(stored.Record, time);
@@ -1381,6 +1415,11 @@ public sealed partial class RequestService : IDisposable
             catch (DecisionException error)
             {
                 return error.Message;
+            }
+
+            if (Others(request).Any(participant => PeerOf(participant) is null))
+            {
+                return ReopenPeerRemoved;
             }
 
             string? failed = CommitChange(stored, request, null, now);
@@ -1919,8 +1958,10 @@ public sealed partial class RequestService : IDisposable
             return AskerFull;
         }
 
-        if (requests.Count(stored => stored.Record.Asker != own && stored.Record.Status == RequestStatus.Open)
-            >= inboundOpenTotal)
+        // Requests that ended here wait for nobody, so a removed peer's do not fill the total.
+        if (requests.Count(stored => stored.Record.Asker != own
+            && stored.Record.Status == RequestStatus.Open
+            && EndedText(stored) is null) >= inboundOpenTotal)
         {
             return InboxFull;
         }
@@ -2410,6 +2451,19 @@ public sealed partial class RequestService : IDisposable
         return book.Peers.FirstOrDefault(peer => ParticipantId.FromSigningKey(peer.SigningKey) == participant);
     }
 
+    /// <summary>The kept entry of a peer that was removed, also when it was added again; for its name only.</summary>
+    private RemovedPeer? RemovedOf(ParticipantId participant)
+    {
+        return book.Removed.FirstOrDefault(peer => ParticipantId.FromSigningKey(peer.SigningKey) == participant);
+    }
+
+    /// <summary>True when <paramref name="participant"/> was removed and is no peer now: the pages mark the
+    /// name.</summary>
+    private bool IsRemoved(ParticipantId participant)
+    {
+        return participant != own && PeerOf(participant) is null && RemovedOf(participant) is not null;
+    }
+
     private string NameOf(ParticipantId participant)
     {
         if (participant == own)
@@ -2417,7 +2471,7 @@ public sealed partial class RequestService : IDisposable
             return string.IsNullOrWhiteSpace(settings.Name) ? words("Me") : settings.Name;
         }
 
-        return PeerOf(participant)?.Name ?? words("UnknownPeer");
+        return PeerOf(participant)?.Name ?? RemovedOf(participant)?.Name ?? words("UnknownPeer");
     }
 
     /// <summary>True when <paramref name="participant"/> is a peer marked Verified; never the own instance.</summary>
@@ -2447,7 +2501,7 @@ public sealed partial class RequestService : IDisposable
         {
             if (peerStore.LoadIfChanged(OwnIdentity(settings.Name)) is { } current)
             {
-                book = current;
+                TakeBook(current);
             }
 
             readable = true;
@@ -2513,13 +2567,18 @@ public sealed partial class RequestService : IDisposable
         RaiseChanged();
     }
 
-    private List<RequestView> Views(bool mine, bool drafts)
+    /// <summary>A request of somebody else (a received draft does not exist, but would not be shown).</summary>
+    private bool IsReceived(StoredRequest stored)
+    {
+        return stored.Record.Asker != own && stored.Record.Status != RequestStatus.Draft;
+    }
+
+    private List<RequestView> Views(Func<StoredRequest, bool> shown)
     {
         lock (gate)
         {
             return requests
-                .Where(stored => (stored.Record.Asker == own) == mine
-                    && (stored.Record.Status == RequestStatus.Draft) == drafts)
+                .Where(shown)
                 .OrderByDescending(stored => stored.At)
                 .Select(View)
                 .ToList();
@@ -2552,9 +2611,14 @@ public sealed partial class RequestService : IDisposable
         string? ownChoice = OwnChoice(stored, request);
         bool taken = Taken(stored, request);
         bool consultDone = request.ConsultDone(now);
-        bool open = request.Status == RequestStatus.Open;
+        string? ended = EndedText(stored);
+        bool open = request.Status == RequestStatus.Open && ended is null;
         string? blocked = null;
-        if (request.Status != RequestStatus.Open)
+        if (ended is not null)
+        {
+            blocked = ended;
+        }
+        else if (request.Status != RequestStatus.Open)
         {
             blocked = "The request is not open.";
         }
@@ -2585,6 +2649,8 @@ public sealed partial class RequestService : IDisposable
             IsMine = mine,
             AskerName = NameOf(request.Asker),
             AskerVerified = IsVerified(request.Asker),
+            AskerRemoved = IsRemoved(request.Asker),
+            Ended = ended is not null,
             Status = request.Status,
             Question = request.Question,
             Context = request.Context,
@@ -2607,6 +2673,7 @@ public sealed partial class RequestService : IDisposable
                 {
                     AuthorName = NameOf(comment.Author),
                     AuthorVerified = IsVerified(comment.Author),
+                    AuthorRemoved = IsRemoved(comment.Author),
                     At = comment.At,
                     Text = comment.Text,
                 })
@@ -2615,12 +2682,12 @@ public sealed partial class RequestService : IDisposable
             DecidedTitle = request.DecidedOption?.Title,
             DecidedId = request.DecidedOption?.Id,
             IsDecider = isDecider,
-            CanComment = request.Status == RequestStatus.Open,
+            CanComment = open,
             VerdictBlocked = blocked,
             OwnVerdictTitle = ownChoice is null ? null : TitleOf(request, ownChoice),
             OwnVerdictId = ownChoice,
-            CanResend = ownChoice is not null && !taken && consultDone && request.Status == RequestStatus.Open,
-            Escalated = open && request.EscalatedAt is not null,
+            CanResend = ownChoice is not null && !taken && consultDone && open,
+            Escalated = request.Status == RequestStatus.Open && request.EscalatedAt is not null,
             ReminderDue = open && isDecider && ownChoice is null && ReminderCame(stored, request, now),
             CanDecideAsAsker = open && mine && request.EscalatedAt is not null,
             Round = request.Round,
@@ -2667,6 +2734,7 @@ public sealed partial class RequestService : IDisposable
             {
                 Name = NameOf(verdict.Decider),
                 Verified = IsVerified(verdict.Decider),
+                Removed = IsRemoved(verdict.Decider),
                 Reason = string.IsNullOrWhiteSpace(verdict.Reason) ? null : verdict.Reason,
             })
             .ToList();
@@ -2744,6 +2812,7 @@ public sealed partial class RequestService : IDisposable
             Role = role,
             IsMe = participant == own,
             Verified = IsVerified(participant),
+            Removed = IsRemoved(participant),
             Delivery = delivery,
             CommentCount = request.Comments.Count(comment => comment.Author == participant),
             Answer = answer,

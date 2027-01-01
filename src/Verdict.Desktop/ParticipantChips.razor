@@ -1,6 +1,6 @@
 @* The participants of one request as chips under "N of M deciders answered" and a native progress bar (no width
    style: the CSP forbids inline styles). A decider shows Answered or Waiting (nothing instead of Waiting once the
-   request is withdrawn); a consulted person shows its comment count to the proposer only.
+   request is withdrawn or has ended here); a consulted person shows its comment count to the proposer only.
    Names go through SafeText (docs/desktop.md). *@
 @inherits LiveComponent
 
@@ -26,10 +26,11 @@
                     <span class="avatar chip-avatar" aria-hidden="true">@Shown.Initial(person.Name)</span>
                     <span class="inline-identity">
                         <span class="chip-name truncate" title="@name">@name</span>
-                        <VerifiedMark Verified="@person.Verified" />
+                        <VerifiedMark Verified="@person.Verified" /><RemovedMark
+                            Removed="@person.Removed" />
                     </span>
                     <span class="chip-role">@Shown.Role(person.Role, Texts)</span>
-                    @if (person.Role == "Decider" && person.Answer is not null)
+                    @if (person.Role == "Decider" && person.Answer is not null && (person.HasAnswered || !view.Ended))
                     {
                         <span class="chip-divider" aria-hidden="true"></span>
                         <span class="@(person.HasAnswered

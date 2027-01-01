@@ -1,6 +1,7 @@
 @* Inbox (requests sent to this instance) or Sent (requests it proposed), newest first: one row per request with its
    status pill and a details line (Inbox: one bordered list, a dot on a request that waits for the own verdict; Sent:
-   one card per request with the per-participant table). Every peer text goes through SafeText
+   one card per request with the per-participant table). Inbox shows the requests that ended here, because their proposer
+   was removed from the peers, in their own section under the list. Every peer text goes through SafeText
    (docs/desktop.md). *@
 @inherits LiveComponent
 
@@ -49,48 +50,19 @@ else if (Mine)
 }
 else
 {
-    <div class="requests inbox-list" role="list">
-        @foreach (RequestView item in items)
-        {
-            string key = item.Key;
-            string question = SafeText.OneLine(item.Question);
-            string asker = SafeText.OneLine(item.AskerName);
-            <div class="request inbox-row" role="listitem" data-key="@key" @onclick="() => OnOpen.InvokeAsync(key)">
-                <div class="inbox-row-main">
-                    <div class="inbox-row-title-line">
-                        @if (item.Status == RequestStatus.Open && item.IsDecider && item.OwnVerdictId is null)
-                        {
-                            <span class="unread-dot" role="img" title="@Texts.Get("AwaitsVerdict")"
-                                  aria-label="@Texts.Get("AwaitsVerdict")"></span>
-                        }
-                        <button class="open plain-button inbox-row-title truncate" title="@question"
-                                @onclick="() => OnOpen.InvokeAsync(key)" @onclick:stopPropagation="true">@question</button>
-                    </div>
-                    <div class="details inbox-row-sub">
-                        <span class="inline-identity">
-                            <span class="asker truncate" title="@asker">@asker</span>
-                            <VerifiedMark Verified="@item.AskerVerified" />
-                        </span>
-                        <span class="sep" aria-hidden="true">·</span>
-                        <span class="rule">@Shown.Rule(item.Rule, Texts)</span>
-                        @if (item.Deadline is { } due)
-                        {
-                            <span class="sep" aria-hidden="true">·</span>
-                            <span class="due">@Texts.Format("Due", Texts.Date(due, App.Time))</span>
-                        }
-                    </div>
-                </div>
-                <div class="inbox-row-right">
-                    <StatusPill Value="@Shown.InboxPill(item, Texts)" />
-                    <time class="at timestamp">@Texts.Date(item.At, App.Time)</time>
-                </div>
-            </div>
-        }
-    </div>
+    @Rows(items)
+}
+@if (ended.Count > 0)
+{
+    <section class="ended-section card-section" aria-labelledby="ended-heading">
+        <h2 id="ended-heading" class="section-title">@Texts.Get("EndedHeading")</h2>
+        @Rows(ended)
+    </section>
 }
 
 @code {
     private List<RequestView> items = [];
+    private List<RequestView> ended = [];
 
     [Parameter]
     public bool Mine { get; set; }
@@ -101,5 +73,55 @@ else
     protected override void Refresh()
     {
         items = (Mine ? App.Sent : App.Inbox).ToList();
+        ended = Mine ? [] : App.Ended.ToList();
+    }
+
+    // The bordered list of Inbox rows, for the inbox and for the requests that ended.
+    private RenderFragment Rows(List<RequestView> shown) => __builder =>
+    {
+        <div class="requests inbox-list" role="list">
+            @foreach (RequestView item in shown)
+            {
+                string key = item.Key;
+                string question = SafeText.OneLine(item.Question);
+                string asker = SafeText.OneLine(item.AskerName);
+                <div class="request inbox-row" role="listitem" data-key="@key" @onclick="() => OnOpen.InvokeAsync(key)">
+                    <div class="inbox-row-main">
+                        <div class="inbox-row-title-line">
+                            @if (AwaitsVerdict(item))
+                            {
+                                <span class="unread-dot" role="img" title="@Texts.Get("AwaitsVerdict")"
+                                      aria-label="@Texts.Get("AwaitsVerdict")"></span>
+                            }
+                            <button class="open plain-button inbox-row-title truncate" title="@question"
+                                    @onclick="() => OnOpen.InvokeAsync(key)" @onclick:stopPropagation="true">@question</button>
+                        </div>
+                        <div class="details inbox-row-sub">
+                            <span class="inline-identity">
+                                <span class="asker truncate" title="@asker">@asker</span>
+                                <VerifiedMark Verified="@item.AskerVerified" /><RemovedMark
+                                    Removed="@item.AskerRemoved" />
+                            </span>
+                            <span class="sep" aria-hidden="true">·</span>
+                            <span class="rule">@Shown.Rule(item.Rule, Texts)</span>
+                            @if (item.Deadline is { } due)
+                            {
+                                <span class="sep" aria-hidden="true">·</span>
+                                <span class="due">@Texts.Format("Due", Texts.Date(due, App.Time))</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="inbox-row-right">
+                        <StatusPill Value="@Shown.InboxPill(item, Texts)" />
+                        <time class="at timestamp">@Texts.Date(item.At, App.Time)</time>
+                    </div>
+                </div>
+            }
+        </div>
+    };
+
+    private static bool AwaitsVerdict(RequestView item)
+    {
+        return item.Status == RequestStatus.Open && !item.Ended && item.IsDecider && item.OwnVerdictId is null;
     }
 }
