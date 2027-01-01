@@ -1,0 +1,15 @@
+@* The mark after the name of a person who was removed from the peers (docs/desktop.md); renders nothing for any other
+   name. It is its own element beside the name, never part of it, so a name cannot hide it. *@
+
+@if (Removed)
+{
+    <span class="removed-mark">@App.Texts.Get("RemovedPeer")</span>
+}
+
+@code {
+    [Inject]
+    internal VerdictApp App { get; set; } = null!;
+
+    [Parameter]
+    public bool Removed { get; set; }
+}

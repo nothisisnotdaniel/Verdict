@@ -1,4 +1,6 @@
+using System.Buffers.Text;
 using System.Text.Json;
+using Verdict.Core;
 using Verdict.Core.Identity;
 using Verdict.Native;
 
@@ -7,7 +9,9 @@ namespace Verdict.Identity;
 /// <summary>Keeps the peer book in <c>peers.json</c> in the data folder (docs/identity.md):
 /// <c>{"version":2,"peers":[{"card":"&lt;peer card&gt;","verified":"&lt;fingerprint&gt;"|null}, …]}</c>, written
 /// owner-only (0600 on Unix) and replaced atomically. A version 1 file (<c>"peers":["&lt;card&gt;", …]</c>) loads
-/// with every peer Unverified; the next save keeps it as <c>peers.v1.json</c> first. Every write holds
+/// with every peer Unverified; the next save keeps it as <c>peers.v1.json</c> first. Once a peer was removed the root
+/// also has <c>"removed":[{"id":"&lt;participant id&gt;","name":"…"}, …]</c> (<see cref="PeerBook.Removed"/>).
+/// Every write holds
 /// <see cref="IdentityLock"/> and goes through a temp file with a random name; loading takes no lock. Another
 /// program (Context) may write the same file: <see cref="Change"/> applies a change to the book on disk, and
 /// <see cref="LoadIfChanged"/> tells when the file differs from what this store last loaded or saved. A file that
@@ -65,6 +69,10 @@ public sealed class PeerStore
         this.platform = platform;
         this.lockWait = lockWait;
     }
+
+    /// <summary>Called with the file name before <c>peers.json</c> is written (tests let it throw to stand for a
+    /// disk that refuses the write).</summary>
+    internal Action<string>? BeforeWrite { get; set; }
 
     /// <summary>How many tries for the lock found it held by another holder.</summary>
     internal int LockBusyCount => Volatile.Read(ref lockBusyCount);
@@ -211,6 +219,7 @@ public sealed class PeerStore
         }
 
         List<(PublicIdentity Peer, string? Verified)> entries = [];
+        List<RemovedPeer> removed = [];
         try
         {
             using JsonDocument document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 4 });
@@ -226,6 +235,11 @@ public sealed class PeerStore
             foreach (JsonElement entry in peers.EnumerateArray())
             {
                 entries.Add(number == 1 ? (ParseCard(entry), null) : ParseEntry(entry));
+            }
+
+            if (number == 2)
+            {
+                removed = ParseRemoved(root);
             }
         }
         catch (JsonException)
@@ -245,6 +259,18 @@ public sealed class PeerStore
                 && string.Equals(verified, Fingerprint.Of(peer), StringComparison.Ordinal))
             {
                 book.SetVerified(peer.SigningKey, true);
+            }
+        }
+
+        foreach (RemovedPeer entry in removed)
+        {
+            try
+            {
+                book.RestoreRemoved(entry);
+            }
+            catch (IdentityException)
+            {
+                throw new IdentityException(Invalid);
             }
         }
 
@@ -276,11 +302,32 @@ public sealed class PeerStore
             }
 
             writer.WriteEndArray();
+            if (book.Removed.Count > 0)
+            {
+                writer.WriteStartArray("removed");
+                foreach (RemovedPeer entry in book.Removed)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("id", ParticipantId.FromSigningKey(entry.SigningKey).Value);
+                    writer.WriteString("name", entry.Name);
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteEndArray();
+            }
+
             writer.WriteEndObject();
         }
 
         byte[] bytes = buffer.ToArray();
+        if (bytes.LongLength > MaxFileBytes)
+        {
+            // A read would refuse such a file, so the old one stays.
+            throw new IdentityException(Invalid);
+        }
+
         KeepVersion1(held, Path.Combine(folder, FileName));
+        BeforeWrite?.Invoke(FileName);
         held.Write(FileName, bytes, overwrite: true);
         seen = bytes;
         seenStamp = FileStamp.Of(Path.Combine(folder, FileName));
@@ -344,6 +391,100 @@ public sealed class PeerStore
         }
 
         return (ParseCard(card.Value), flag.ValueKind == JsonValueKind.String ? flag.GetString() : null);
+    }
+
+    /// <summary>The optional root property <c>removed</c> (at most once): an array of entries with exactly
+    /// <c>id</c> (a participant id) and <c>name</c> (1 to 100 UTF-8 bytes, not blank), each a string and
+    /// once.</summary>
+    private static List<RemovedPeer> ParseRemoved(JsonElement root)
+    {
+        List<RemovedPeer> removed = [];
+        bool found = false;
+        foreach (JsonProperty property in root.EnumerateObject())
+        {
+            if (!property.NameEquals("removed"))
+            {
+                continue;
+            }
+
+            if (found || property.Value.ValueKind != JsonValueKind.Array)
+            {
+                throw new IdentityException(Invalid);
+            }
+
+            found = true;
+            foreach (JsonElement entry in property.Value.EnumerateArray())
+            {
+                removed.Add(ParseRemovedEntry(entry));
+            }
+        }
+
+        return removed;
+    }
+
+    private static RemovedPeer ParseRemovedEntry(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object)
+        {
+            throw new IdentityException(Invalid);
+        }
+
+        string? id = null;
+        string? name = null;
+        foreach (JsonProperty property in entry.EnumerateObject())
+        {
+            if (property.NameEquals("id") && id is null)
+            {
+                id = TextOf(property.Value);
+            }
+            else if (property.NameEquals("name") && name is null)
+            {
+                name = TextOf(property.Value);
+            }
+            else
+            {
+                throw new IdentityException(Invalid);
+            }
+        }
+
+        if (id is null || name is null)
+        {
+            throw new IdentityException(Invalid);
+        }
+
+        try
+        {
+            byte[] key = Base64Url.DecodeFromChars(id);
+            // Only the canonical text of the id: no padding, no white space, no spare bits.
+            if (!string.Equals(Base64Url.EncodeToString(key), id, StringComparison.Ordinal))
+            {
+                throw new IdentityException(Invalid);
+            }
+
+            return new RemovedPeer(key, name);
+        }
+        catch (Exception error) when (error is FormatException or IdentityException)
+        {
+            throw new IdentityException(Invalid);
+        }
+    }
+
+    private static string TextOf(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            throw new IdentityException(Invalid);
+        }
+
+        try
+        {
+            return value.GetString()!;
+        }
+        catch (InvalidOperationException)
+        {
+            // An escaped lone surrogate is no text.
+            throw new IdentityException(Invalid);
+        }
     }
 
     private byte[] ReadFile(string path)

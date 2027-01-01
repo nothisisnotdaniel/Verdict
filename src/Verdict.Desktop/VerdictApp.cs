@@ -212,6 +212,8 @@ internal sealed partial class VerdictApp : IDisposable
 
     public IReadOnlyList<RequestView> Inbox => service.Inbox;
 
+    public IReadOnlyList<RequestView> Ended => service.Ended;
+
     public IReadOnlyList<RequestView> Sent => service.Sent;
 
     public IReadOnlyList<RequestView> Drafts => service.Drafts;
@@ -272,6 +274,16 @@ internal sealed partial class VerdictApp : IDisposable
     public Task<string?> RemovePeerVerificationAsync(string id)
     {
         return service.RemovePeerVerificationAsync(id);
+    }
+
+    public RemovePeerResult RemovePeer(string id)
+    {
+        return service.RemovePeer(id);
+    }
+
+    public Task<RemovePeerResult> RemovePeerAsync(string id)
+    {
+        return service.RemovePeerAsync(id);
     }
 
     public string? AddPeer(string card)

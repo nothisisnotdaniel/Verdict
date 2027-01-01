@@ -216,6 +216,12 @@ What the code gives and does not give:
 peer whose signing key or sealing key is already in the book; a refused add changes nothing. `Find(signingKey)`
 returns the peer or null.
 
+`Remove(signingKey)` (job 1164) takes a peer out of the book ("The peer is not known." for any other key) and keeps
+its signing key and last name in `Removed`, each key once. `Find` and `Peers` never return a removed peer, so `Envelope`
+opens no message from it; `Removed` has no sealing key and serves names only. `Add` of a removed card makes it a new,
+Unverified peer. Its entry stays for good, because a request whose deadline passed while the person was gone must not
+open again ([requests.md](requests.md), "Removing a peer").
+
 Each peer has a Verified flag (job 720). It is advisory: `Envelope.Open` and the desktop's inbound rules never read
 it, so a message from an Unverified peer is taken exactly as from a Verified one. A new peer is Unverified.
 `SetVerified(signingKey, bool)` sets or clears it (an unknown key: "The peer is not known.", nothing changes) and
@@ -256,6 +262,18 @@ again. The flag is advisory (`Envelope.Open` never reads it), so no message is r
 }
 ```
 
+Once a peer was removed (job 1164) the root also has `removed`, written in the same file write as `peers`:
+
+```json
+"removed": [{ "id": "<participant id>", "name": "Anna" }]
+```
+
+Each entry has exactly `id` (a participant id in its canonical text, not the own one) and `name` (1 to 100 UTF-8
+bytes, not blank), each once, and no id twice; anything else is refused with "The peer file is not valid.". The file
+stays version 2 and a file without `removed` loads as before; without a removal it is not written. Builds from before
+job 1164 ignore `removed`, and their next write drops it: the names of removed people are then unknown, nothing else
+is lost.
+
 `verified` is the fingerprint the flag was given for, or null. `Load` marks a peer Verified only when it equals the
 card's `Fingerprint.Of` (signing key and sealing key), so a hand-edited or replaced card, also one in which only the
 sealing key was replaced, loads Unverified. A `verified` written by a build before job 748 (the signing-key-only
@@ -272,7 +290,8 @@ refuse version 2 (a downgrade); `peers.v1.json` keeps the old file for them.
 `Load` first checks an existing data folder as `KeyStore` does (a link, not a folder or another owner is refused; a
 wider folder is narrowed to `0700`); `Save` checks it the same way and creates a missing one. `Save` takes the
 identity lock, writes a temp file with a random name owner-only (`0600` on Unix, from creation) and moves it over
-`peers.json` (see "Two apps, one folder", also for `Change` and `LoadIfChanged`). `Load(own)` gives an
+`peers.json` (see "Two apps, one folder", also for `Change` and `LoadIfChanged`). A save that would be over
+1 MiB is refused with "The peer file is not valid.", and the old file stays. `Load(own)` gives an
 empty book when there is no file, reads each card through `PeerCard.Parse` and `PeerBook.Add`, and refuses an empty
 file or one over 1 MiB, any other shape, a version other than 1 or 2, or a bad card with `IdentityException`. The peer book is the trust
 anchor (only its keys can sign a message `Open` accepts), so `Load` reads `peers.json` through the same

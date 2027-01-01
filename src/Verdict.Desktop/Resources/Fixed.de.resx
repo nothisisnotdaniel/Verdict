@@ -483,4 +483,16 @@
   <data name="The cap refusal payload is not valid." xml:space="preserve">
     <value>Die Nutzlast der Grenzmeldung ist nicht gültig.</value>
   </data>
+  <data name="The person who asked this is no longer one of your peers, so it has ended here. Add them again to open it again." xml:space="preserve">
+    <value>Die Person, die das gefragt hat, gehört nicht mehr zu Ihren Kontakten, daher ist die Anfrage hier beendet. Fügen Sie sie wieder hinzu, um die Anfrage wieder zu öffnen.</value>
+  </data>
+  <data name="The deadline of this request has passed, so it has ended here and can no longer be answered." xml:space="preserve">
+    <value>Die Frist dieser Anfrage ist abgelaufen, daher ist sie hier beendet und kann nicht mehr beantwortet werden.</value>
+  </data>
+  <data name="A participant of this request is no longer one of your peers. Add the person again, then reopen it." xml:space="preserve">
+    <value>Eine beteiligte Person dieser Anfrage gehört nicht mehr zu Ihren Kontakten. Fügen Sie die Person wieder hinzu und öffnen Sie die Anfrage dann erneut.</value>
+  </data>
+  <data name="This peer takes part in open requests of yours. Withdraw or decide them first, then remove the peer." xml:space="preserve">
+    <value>Dieser Kontakt ist an offenen Anfragen von Ihnen beteiligt. Ziehen Sie diese zuerst zurück oder entscheiden Sie sie, und entfernen Sie dann den Kontakt.</value>
+  </data>
 </root>

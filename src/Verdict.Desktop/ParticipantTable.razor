@@ -26,7 +26,8 @@
                         <td class="name">
                             <span class="inline-identity">
                                 <span class="line truncate text-medium" title="@SafeText.OneLine(person.Name)">@Shown.PersonName(person, Texts)</span>
-                                <VerifiedMark Verified="@person.Verified" Size="13" />
+                                <VerifiedMark Verified="@person.Verified" Size="13" /><RemovedMark
+                                    Removed="@person.Removed" />
                             </span>
                         </td>
                         <td class="role">@Shown.Role(person.Role, Texts)</td>

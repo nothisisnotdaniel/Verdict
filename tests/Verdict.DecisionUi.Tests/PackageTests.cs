@@ -118,6 +118,7 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
         string output = library.Dotnet("run", "--project", host, "--no-build", version);
 
         Assert.Contains("The request was received, answered and guarded.", output, StringComparison.Ordinal);
+        Assert.Contains("The contact was removed.", output, StringComparison.Ordinal);
         foreach (string id in new[] { "verdict.core", "verdict.native", "verdict.identity", "verdict.requests" })
         {
             Assert.True(Directory.Exists(Path.Combine(library.Packages, id, Version)), id);
@@ -126,6 +127,7 @@ public sealed class PackageTests : IClassFixture<PackageTests.PackedLibrary>
         // AC-6: a step that does not hold ends the host with a failure.
         ExpectFailure(host, version, "byte", "Failed: a request with a changed byte is not in the inbox");
         ExpectFailure(host, version, "stranger", "Failed: a request from an unknown sender is not in the inbox");
+        ExpectFailure(host, version, "remove", "Failed: the contact is removed");
     }
 
     // Job 1159, AC-4, AC-13: a program killed while it holds relay.lock and identity.lock leaves both free, and the

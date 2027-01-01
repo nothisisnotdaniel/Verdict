@@ -50,6 +50,10 @@ public sealed class CommentView
     /// <summary>True when the author is a peer marked Verified.</summary>
     public required bool AuthorVerified { get; init; }
 
+    /// <summary>True when the author is a peer that was removed (and not added again): the name is the last one
+    /// known.</summary>
+    public bool AuthorRemoved { get; init; }
+
     public required DateTimeOffset At { get; init; }
 
     public required string Text { get; init; }
@@ -82,6 +86,10 @@ public sealed class ParticipantView
     /// <summary>True when the participant is a peer marked Verified (never this instance).</summary>
     public required bool Verified { get; init; }
 
+    /// <summary>True when the participant is a peer that was removed (and not added again): the name is the last one
+    /// known.</summary>
+    public bool Removed { get; init; }
+
     public required DeliveryState Delivery { get; init; }
 
     public required int CommentCount { get; init; }
@@ -110,6 +118,14 @@ public sealed class RequestView
 
     /// <summary>True when the proposer is a peer marked Verified (never this instance).</summary>
     public required bool AskerVerified { get; init; }
+
+    /// <summary>True when the proposer is a peer that was removed (and not added again): the name is the last one
+    /// known.</summary>
+    public bool AskerRemoved { get; init; }
+
+    /// <summary>True when the received open request ended here: its proposer was removed, or came back after the
+    /// deadline closed it (docs/requests.md, "Removing a peer"). <see cref="VerdictBlocked"/> says why.</summary>
+    public bool Ended { get; init; }
 
     public required RequestStatus Status { get; init; }
 
@@ -227,6 +243,10 @@ public sealed class SuggestionView
     /// <summary>True when the author is a peer marked Verified (never this instance).</summary>
     public required bool AuthorVerified { get; init; }
 
+    /// <summary>True when the author is a peer that was removed (and not added again): the name is the last one
+    /// known.</summary>
+    public bool AuthorRemoved { get; init; }
+
     public required DateTimeOffset At { get; init; }
 
     public required SuggestionChange Change { get; init; }
@@ -264,6 +284,10 @@ public sealed class DecidedByView
 
     /// <summary>True when the person is a peer marked Verified (never this instance).</summary>
     public required bool Verified { get; init; }
+
+    /// <summary>True when the person is a peer that was removed (and not added again): the name is the last one
+    /// known.</summary>
+    public bool Removed { get; init; }
 
     /// <summary>The reason given with the verdict, or null (none given, or the proposer decided).</summary>
     public required string? Reason { get; init; }

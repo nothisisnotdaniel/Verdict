@@ -316,7 +316,7 @@ id>)` when named, else the full id alone; every other participant keeps its shor
 characters removed by the cleaning, the list is valid YAML and valid JSON, and a crafted name or id (`"`, `\`, `,`, `[`,
 `{`, `:`, `#`, line breaks) stays one string. `AdrDocument.Person` and `AdrDocument.ShortId` build one entry (unquoted)
 and the short id; `AdrDocument.Person(id, name, fullId: true)` builds an entry with the full id. `ParticipantNames.From(peerBook, ownName)` is the lookup: the own id gives `ownName` (null when blank),
-a peer's id that peer's name, any other id null. `GitAdrChannel` takes the lookup as its last optional constructor
+a peer's id that peer's name, a removed peer's id its last known name (`PeerBook.Removed`), any other id null. `GitAdrChannel` takes the lookup as its last optional constructor
 argument and `OutputChannels.Create(config, time, names)` hands it to each ADR channel; it is asked at publish time,
 so a retry after a peer renames itself writes the new name. Committed ADRs are never rewritten: an older ADR keeps its
 unquoted `deciders: ann, bob` line, also when it is marked superseded. The `* <decider>:` lines under Decision Outcome,

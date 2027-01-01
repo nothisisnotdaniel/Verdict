@@ -35,6 +35,11 @@ public sealed partial class RequestService
                 return "The request is not known.";
             }
 
+            if (EndedText(stored) is { } ended)
+            {
+                return ended;
+            }
+
             // The participant's cap counts what its copy holds: its own pending suggestions (job 996).
             if (stored.Record.Suggestions.Count(
                 suggestion => suggestion.Author == own && suggestion.Status == SuggestionStatus.Pending)
@@ -278,6 +283,7 @@ public sealed partial class RequestService
             Id = suggestion.Id,
             AuthorName = NameOf(suggestion.Author),
             AuthorVerified = IsVerified(suggestion.Author),
+            AuthorRemoved = IsRemoved(suggestion.Author),
             At = suggestion.At,
             Change = suggestion.Change,
             OptionTitle = option?.Title

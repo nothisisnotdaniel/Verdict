@@ -1083,4 +1083,25 @@
   <data name="CapDroppedComment" xml:space="preserve">
     <value>Die vorschlagende Person hat Ihren Kommentar vom {0} verworfen: Sie hatten zu dieser Anfrage schon 200 Kommentare.</value>
   </data>
+  <data name="RemovePeerLabel" xml:space="preserve">
+    <value>{0} entfernen</value>
+  </data>
+  <data name="RemovePeerQuestion" xml:space="preserve">
+    <value>{0} aus Ihren Kontakten entfernen?</value>
+  </data>
+  <data name="RemovePeerNote" xml:space="preserve">
+    <value>Die Person erfährt nichts davon. Offene Anfragen dieser Person an Sie enden auf diesem Computer.</value>
+  </data>
+  <data name="BusyRemovingPeer" xml:space="preserve">
+    <value>Der Kontakt wird entfernt…</value>
+  </data>
+  <data name="StatusEnded" xml:space="preserve">
+    <value>Beendet</value>
+  </data>
+  <data name="EndedHeading" xml:space="preserve">
+    <value>Beendet</value>
+  </data>
+  <data name="RemovedPeer" xml:space="preserve">
+    <value>entfernt</value>
+  </data>
 </root>

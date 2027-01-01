@@ -32,7 +32,7 @@ else
                     <RequestPage Key="@openKey" OnBack="() => Show(back)" />
                     break;
                 case NavPage.Peers:
-                    <PeersPage />
+                    <PeersPage OnOpen="Open" />
                     break;
                 default:
                     <SettingsPage />
@@ -107,7 +107,12 @@ else
     private void Open(string key)
     {
         openKey = key;
-        back = page == NavPage.Sent || page == NavPage.Propose ? NavPage.Sent : NavPage.Inbox;
+        back = page switch
+        {
+            NavPage.Sent or NavPage.Propose => NavPage.Sent,
+            NavPage.Peers => NavPage.Peers,
+            _ => NavPage.Inbox,
+        };
         page = NavPage.Request;
     }
 }

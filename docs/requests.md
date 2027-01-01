@@ -74,6 +74,46 @@ bool ready = File.Exists(Path.Combine(folder, KeyStore.SigningFile))
     && File.Exists(Path.Combine(folder, KeyStore.SealingFile));
 ```
 
+## Removing a peer
+
+`RemovePeer(id)` removes a contact; never edit `peers.json` yourself. `RemovePeerAsync(id)` does the same, but waits on
+the thread pool while another program holds the folder, so a window stays responsive. Both give a `RemovePeerResult`:
+
+```csharp
+RemovePeerResult result = await service.RemovePeerAsync(peer.Id);
+if (result.Refusal is not null)
+{
+    // A fixed text; result.Blocking has the Key and Question of each request that needs the peer.
+}
+```
+
+- **Refused, with nothing changed:** `PeerInOpenRequests` while an open request of this instance has the peer as a
+  decider or consulted person (`Blocking` names every one; the user withdraws or decides them first), `PeerUnknown` for
+  an id that is no peer or the own one, `FolderInUse` after a wait of up to 10 s, and `SaveFailed` when `peers.json`,
+  `requests.json` or `outbox.json` cannot be read or the change cannot be written.
+- A request whose `CloseUndecided` deadline is already due does not block. When nothing else does, it is closed first,
+  with its updates to all participants, as the deadline loop would. It stays closed when the removal then fails. When
+  another request does block, it is left to the deadline loop.
+- The check and the removal run under one hold of the identity lock, on the files as they are then, so another program
+  cannot send the peer a request in between.
+- The peer is not told. Messages from them are refused and deleted from now on, as from any unknown sender. What waits
+  in the outbox, such as an unsent answer to them, is still sent.
+- **Their open requests end here.** They leave `Inbox` for the list `Ended`; `Find` still gives them. Such a view has
+  `Ended` true, `CanComment`, `CanSuggest`, `CanResend` and `ReminderDue` false and the reason in `VerdictBlocked`.
+  `GiveVerdict`, `ResendVerdict`, `Comment` and `Suggest` return that reason: `EndedPeerRemoved`, or
+  `EndedDeadlinePassed` once a `CloseUndecided` deadline has passed. The stored request does not change, and ended
+  requests do not count towards the total limit on open received requests.
+- **Adding the person again** (by card or invite) makes them an Unverified peer, or a Verified one by invite, and opens
+  their requests again, except those whose `CloseUndecided` deadline has passed. A request they decided or withdrew
+  meanwhile shows as open until their next update for it comes: the messages in between are gone.
+- `Reopen` of an own request with a removed participant returns `ReopenPeerRemoved`.
+- **Names stay.** Requests keep showing the last known name of a removed person. The views say so in a flag beside the
+  name (`AskerRemoved`, `AuthorRemoved`, `Removed`), false again once the person is back. Show it as a mark of its own,
+  never as part of the name, which the peer chose.
+- `InviteAcceptedBy` goes back to null when that peer is removed.
+- Both programs on a folder need a build with this action (job 1164): an older one still lists the ended requests in its
+  inbox, and its next write of `peers.json` drops the kept names.
+
 ## Two programs, one folder
 
 Two hosts, for example Verdict and Context, can run at once on one data folder and show the same requests, answers,
@@ -86,7 +126,7 @@ contacts and settings. Nothing has to be switched on. How the files are kept who
   raised. A new relay URL also restarts the polling. Without a change the loop reads no file content and writes nothing.
 - Every action first takes over what is on disk, so it never undoes the other program's change. It waits at most 2 s for
   the folder and then returns `FolderInUse`, with nothing changed: keep the user's text and let them try again. Adding a
-  contact and the Verified mark wait up to 10 s. The views can be read meanwhile.
+  contact, removing one and the Verified mark wait up to 10 s. The views can be read meanwhile.
 - The first saved answer counts. When `AnsweredElsewhere` comes back, or an answer appears that the user did not give in
   this program, show the given answer and keep what the user had typed.
 - One program polls the relay at a time; the other one skips its poll and gets the result through the folder. Its
@@ -148,5 +188,4 @@ each package mapped to the feed:
 
 - Sharing a folder with a build from before job 1159, or on a network drive.
 - Live switching of the theme, language and update settings the other program saved: a host reads `Host` when it wants.
-- Removing a contact: only the Verified mark can be removed.
 - A stable public surface between versions: use the packages of one version together.

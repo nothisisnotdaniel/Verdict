@@ -1,6 +1,6 @@
 @* Three card sections: the own peer card and fingerprint with a copy button, the invite code and the note that a
    peer accepted it, a box to paste a peer's card or an invite code, and the peer list with each peer's
-   fingerprint, its Verified status and the compare step (docs/desktop.md). *@
+   fingerprint, its Verified status, the compare step and Remove with its confirm step (docs/desktop.md). *@
 @inherits LiveComponent
 @inject IJSRuntime JS
 
@@ -97,7 +97,7 @@
     }
 </section>
 <section class="peer-list-section card-section">
-    <h2 class="section-title">@Texts.Get("YourPeers")</h2>
+    <h2 class="section-title" tabindex="-1" @ref="listHeading">@Texts.Get("YourPeers")</h2>
     @if (verifyMessage is not null)
     {
         <p class="error verify-error" role="alert">@Texts.Fixed(verifyMessage)</p>
@@ -112,12 +112,15 @@
             @foreach (PeerView peer in peers)
             {
                 bool open = compared is not null && compared.Id == peer.Id && !peer.Verified;
-                <li class="@(open ? "peer peer-list-item comparing" : "peer peer-list-item")" data-id="@peer.Id">
+                bool removing = removal is not null && removal.Id == peer.Id;
+                bool refused = refusedId == peer.Id && refusal is not null;
+                string peerName = SafeText.OneLine(peer.Name);
+                <li class="@(open || removing || refused ? "peer peer-list-item comparing" : "peer peer-list-item")" data-id="@peer.Id">
                     <div class="peer-identity">
                         <span class="avatar peer-avatar" aria-hidden="true">@Shown.Initial(peer.Name)</span>
                         <div class="peer-name-stack">
                             <span class="inline-identity">
-                                <span class="name text-strong truncate" title="@SafeText.OneLine(peer.Name)">@SafeText.OneLine(peer.Name)</span>
+                                <span class="name text-strong truncate" title="@peerName">@peerName</span>
                                 <VerifiedMark Verified="@peer.Verified" />
                             </span>
                             <code class="fingerprint peer-fingerprint-code">@peer.Fingerprint</code>
@@ -129,14 +132,20 @@
                             : "verification status-pill status-waiting")">@Texts.Get(peer.Verified ? "Verified" : "Unverified")</span>
                         @if (peer.Verified)
                         {
-                            <button class="unverify btn btn-sm" disabled="@(changing is not null)"
+                            <button class="unverify btn btn-sm" disabled="@Changing"
                                     aria-busy="@(changing == peer.Id ? "true" : null)"
                                     @onclick="() => RemoveVerificationAsync(peer.Id)">@Texts.Get("RemoveVerification")</button>
                         }
                         else if (compared?.Id != peer.Id)
                         {
-                            <button class="verify btn btn-sm" @ref="verifyButtons[peer.Id]" disabled="@(changing is not null)"
+                            <button class="verify btn btn-sm" @ref="verifyButtons[peer.Id]" disabled="@Changing"
                                     @onclick="() => Compare(peer)">@Texts.Get("Verify")</button>
+                        }
+                        @if (!removing)
+                        {
+                            <button class="remove-peer btn btn-sm" @ref="removeButtons[peer.Id]" disabled="@Changing"
+                                    aria-label="@Texts.Format("RemovePeerLabel", peerName)"
+                                    @onclick="() => StartRemove(peer)">@Texts.Get("Remove")</button>
                         }
                     </div>
                     @if (open && compared is { } shown)
@@ -154,10 +163,44 @@
                             </div>
                             <div class="dialog-actions">
                                 <button class="cancel btn" @onclick="Cancel">@Texts.Get("Cancel")</button>
-                                <button class="confirm btn btn-primary" disabled="@(changing is not null)"
+                                <button class="confirm btn btn-primary" disabled="@Changing"
                                         aria-busy="@(changing == peer.Id ? "true" : null)"
                                         @onclick="() => MarkVerifiedAsync(shown)">@Texts.Get("TheyMatch")</button>
                             </div>
+                        </div>
+                    }
+                    @if (removing)
+                    {
+                        <div class="withdraw-step remove-step" role="group" aria-labelledby="remove-question"
+                             aria-describedby="remove-note">
+                            <p id="remove-question" class="withdraw-question remove-question wrap-text">@Texts.Format(
+                                "RemovePeerQuestion", peerName)</p>
+                            <p id="remove-note" class="remove-note helper-note">@Texts.Get("RemovePeerNote")</p>
+                            <div class="withdraw-buttons">
+                                <button class="remove-confirm btn btn-primary" disabled="@Changing"
+                                        aria-busy="@(removalRuns ? "true" : null)"
+                                        @onclick="() => RemoveAsync(peer.Id)">@Texts.Get("Remove")</button>
+                                <button class="remove-cancel btn" disabled="@Changing" @ref="removeCancel"
+                                        @onclick="CancelRemove">@Texts.Get("Cancel")</button>
+                            </div>
+                        </div>
+                    }
+                    @if (refused)
+                    {
+                        <div class="error remove-error" role="alert">
+                            <p class="remove-refusal">@Texts.Fixed(refusal)</p>
+                            @if (blocking.Count > 0)
+                            {
+                                <ul class="remove-blocking plain-list">
+                                    @foreach (BlockingRequest request in blocking)
+                                    {
+                                        string question = SafeText.OneLine(request.Question);
+                                        <li><button class="open-blocking btn btn-sm" title="@question"
+                                            @onclick="() => OnOpen.InvokeAsync(request.Key)"><span
+                                            class="truncate">@question</span></button></li>
+                                    }
+                                </ul>
+                            }
                         </div>
                     }
                 </li>
@@ -174,12 +217,20 @@
     // Every version of an invite code, so an old or broken one gets the invite refusal, not the card's.
     private const string InvitePrefix = "verdict-invite-";
 
-    // The busy text of each action that runs (one change of a peer's Verified flag at a time, so at most three).
+    /// <summary>Opens a request by its key: one that keeps a peer from being removed.</summary>
+    [Parameter]
+    public EventCallback<string> OnOpen { get; set; }
+
+    // True while a peer of the list is changed or removed; one such change runs at a time.
+    private bool Changing => changing is not null || removalRuns;
+
+    // The busy text of each action that runs (one change of the peer list at a time, so at most three).
     private string BusyText => string.Join(" ", new[]
     {
         creating ? Texts.Get("BusyCreatingInvite") : null,
         adding ? Texts.Get("BusyAddingPeer") : null,
         changing is not null ? Texts.Get("BusySavingVerification") : null,
+        removalRuns ? Texts.Get("BusyRemovingPeer") : null,
     }.OfType<string>());
 
     private string? card;
@@ -204,6 +255,16 @@
     // The peer whose Verified flag is being changed (its button shows busy while the identity lock is waited for;
     // every other peer's Verify, Remove verification and They match is disabled meanwhile).
     private string? changing;
+    // The peer whose confirm step is open.
+    private PeerView? removal;
+    private bool removalRuns;
+    // The last refused removal: its peer, the fixed text and the open requests that need the peer.
+    private string? refusedId;
+    private string? refusal;
+    private IReadOnlyList<BlockingRequest> blocking = [];
+    private ElementReference listHeading;
+    private ElementReference removeCancel;
+    private readonly Dictionary<string, ElementReference> removeButtons = [];
     private ElementReference compareBox;
     private readonly Dictionary<string, ElementReference> verifyButtons = [];
     private Focus focus = Focus.None;
@@ -214,6 +275,9 @@
         None,
         Compare,
         Verify,
+        RemoveCancel,
+        Remove,
+        ListHeading,
     }
 
     protected override void Refresh()
@@ -224,11 +288,30 @@
         ownFingerprint = App.OwnFingerprint;
         peers = App.Peers.ToList();
         verifyButtons.Clear(); // refilled by the next render; drops removed peers
+        if (!removalRuns && removal is not null && peers.All(peer => peer.Id != removal.Id))
+        {
+            // Another program removed the peer under the open confirm step.
+            removal = null;
+        }
+
+        if (blocking.Count > 0)
+        {
+            // A blocking request that closed meanwhile no longer stands in the way.
+            blocking = blocking
+                .Where(one => App.Sent.Any(sent => sent.Key == one.Key && sent.Status == RequestStatus.Open))
+                .ToList();
+            if (blocking.Count == 0)
+            {
+                ClearRefusal();
+            }
+        }
     }
 
     private void Compare(PeerView peer)
     {
         compared = peer;
+        removal = null;
+        ClearRefusal();
         verifyMessage = null;
         focus = Focus.Compare;
     }
@@ -247,6 +330,10 @@
         ElementReference? element = target switch
         {
             Focus.Compare => compareBox,
+            Focus.RemoveCancel => removeCancel,
+            Focus.ListHeading => listHeading,
+            Focus.Remove when focusPeer is not null && removeButtons.TryGetValue(focusPeer, out ElementReference remove)
+                => remove,
             Focus.Verify when focusPeer is not null && verifyButtons.TryGetValue(focusPeer, out ElementReference button)
                 => button,
             _ => null,
@@ -269,7 +356,7 @@
     // the saved card changed since Verify was clicked, the box stays open with the new card captured.
     private async Task MarkVerifiedAsync(PeerView shown)
     {
-        if (changing is not null)
+        if (Changing)
         {
             return;
         }
@@ -293,7 +380,7 @@
     // The button is disabled while the change runs (another program may hold the identity lock for a while).
     private async Task RemoveVerificationAsync(string id)
     {
-        if (changing is not null)
+        if (Changing)
         {
             return;
         }
@@ -310,6 +397,70 @@
 
         compared = null;
         Refresh();
+    }
+
+    private void StartRemove(PeerView peer)
+    {
+        removal = peer;
+        compared = null;
+        verifyMessage = null;
+        ClearRefusal();
+        focus = Focus.RemoveCancel;
+    }
+
+    private void CancelRemove()
+    {
+        focusPeer = removal?.Id;
+        removal = null;
+        focus = Focus.Remove;
+    }
+
+    private void ClearRefusal()
+    {
+        refusedId = null;
+        refusal = null;
+        blocking = [];
+    }
+
+    // The buttons are disabled while the removal runs (another program may hold the identity lock for a while).
+    private async Task RemoveAsync(string id)
+    {
+        if (Changing)
+        {
+            return;
+        }
+
+        removalRuns = true;
+        RemovePeerResult result;
+        try
+        {
+            result = await App.RemovePeerAsync(id);
+        }
+        finally
+        {
+            removalRuns = false;
+        }
+
+        removal = null;
+        Refresh();
+        if (result.Refusal is null)
+        {
+            focus = Focus.ListHeading;
+            return;
+        }
+
+        if (peers.All(peer => peer.Id != id))
+        {
+            // Another program was first: the peer is gone, which is what was asked for.
+            focus = Focus.ListHeading;
+            return;
+        }
+
+        refusedId = id;
+        refusal = result.Refusal;
+        blocking = result.Blocking;
+        focusPeer = id;
+        focus = Focus.Remove;
     }
 
     private async Task CopyAsync()

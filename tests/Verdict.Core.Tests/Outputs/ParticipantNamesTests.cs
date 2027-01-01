@@ -42,6 +42,19 @@ public sealed class ParticipantNamesTests
         Assert.Equal("Ann", names(ParticipantId.FromSigningKey(Ann.SigningKey)));
     }
 
+    // Job 1164, AC-4
+    [Fact]
+    public void ARemovedPeerKeepsItsName()
+    {
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        Func<ParticipantId, string?> names = ParticipantNames.From(book, "Me");
+
+        book.Remove(Ann.SigningKey);
+
+        Assert.Equal("Ann", names(ParticipantId.FromSigningKey(Ann.SigningKey)));
+    }
+
     [Fact]
     public void APeerAddedLaterIsFoundByTheSameLookup()
     {

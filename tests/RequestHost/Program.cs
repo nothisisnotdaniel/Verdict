@@ -9,9 +9,10 @@ namespace RequestHost;
 
 /// <summary>Runs a proposer, a decider and a stranger on three data folders with the public types of
 /// <c>Verdict.Requests</c>. Every step is checked; the first one that fails ends the host with exit code 1.
-/// <c>--break byte</c> and <c>--break stranger</c> leave out what the refusal is about (the changed byte, the missing
-/// contact), so that step must fail: they show that a failing step reaches the exit code. <c>--crash</c> and
-/// <c>--resume</c> with a folder are the two halves of a crash (<see cref="Crash"/>).</summary>
+/// <c>--break byte</c>, <c>--break stranger</c> and <c>--break remove</c> leave out what the step is about (the changed
+/// byte, the missing contact, the withdrawal before the removal), so that step must fail: they show that a failing step
+/// reaches the exit code. <c>--crash</c> and <c>--resume</c> with a folder are the two halves of a crash
+/// (<see cref="Crash"/>).</summary>
 internal static class Program
 {
     private static readonly DateTimeOffset Deadline = FixedTime.Now.AddDays(3);
@@ -102,6 +103,29 @@ internal static class Program
         }
 
         await RefuseAsync(relay, decider, "a request with a changed byte");
+        await RemoveAsync(proposer, decider, broken);
+    }
+
+    // A contact who decides in an open request stays; once the request is withdrawn the contact goes.
+    private static async Task RemoveAsync(RequestService proposer, RequestService decider, string broken)
+    {
+        RemovePeerResult refused = await proposer.RemovePeerAsync(decider.OwnId);
+        Check(refused.Refusal == RequestService.PeerInOpenRequests, "a contact in an open request is kept");
+        Check(
+            refused.Blocking.Count == 1 && refused.Blocking[0].Question == "Was I changed?",
+            "the open request is named");
+        Check(proposer.Peers.Count == 1, "the refused removal changes nothing");
+
+        if (broken != "remove")
+        {
+            Check(proposer.Withdraw(refused.Blocking[0].Key, null) is null, "the open request is withdrawn");
+        }
+
+        Check(proposer.RemovePeer(decider.OwnId).Refusal is null, "the contact is removed");
+        Check(proposer.Peers.Count == 0, "the contact is gone");
+        ParticipantView person = proposer.Sent[0].Participants[0];
+        Check(person.Name == "Bob" && person.Removed, "the old request shows the name of the removed contact");
+        Console.WriteLine("The contact was removed.");
     }
 
     // The decider sees every part of the request as the proposer wrote it.

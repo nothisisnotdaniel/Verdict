@@ -34,14 +34,19 @@ internal static class Shown
             : Status(view.Status, texts);
     }
 
-    /// <summary>The pill of an Inbox row (docs/desktop.md, "Look"): Decided, Undecided, Escalated, Reminder (the
-    /// reminder note came), Open (this instance decides and has sent no verdict), else Waiting.</summary>
+    /// <summary>The pill of an Inbox row (docs/desktop.md, "Look"): Decided, Undecided, Ended, Escalated, Reminder
+    /// (the reminder note came), Open (this instance decides and has sent no verdict), else Waiting.</summary>
     public static Pill InboxPill(RequestView view, Texts texts)
     {
         ArgumentNullException.ThrowIfNull(view);
         if (view.Status != RequestStatus.Open)
         {
             return Closed(view, texts);
+        }
+
+        if (view.Ended)
+        {
+            return new Pill(PillKind.Undecided, texts.Get("StatusEnded"));
         }
 
         if (view.Escalated)
@@ -59,13 +64,19 @@ internal static class Shown
             : new Pill(PillKind.Waiting, texts.Get("Waiting"));
     }
 
-    /// <summary>The pill of a Sent row and of the Request page: Decided, Undecided, Escalated, else Open.</summary>
+    /// <summary>The pill of a Sent row and of the Request page: Decided, Undecided, Ended, Escalated, else
+    /// Open.</summary>
     public static Pill SentPill(RequestView view, Texts texts)
     {
         ArgumentNullException.ThrowIfNull(view);
         if (view.Status != RequestStatus.Open)
         {
             return Closed(view, texts);
+        }
+
+        if (view.Ended)
+        {
+            return new Pill(PillKind.Undecided, texts.Get("StatusEnded"));
         }
 
         return view.Escalated

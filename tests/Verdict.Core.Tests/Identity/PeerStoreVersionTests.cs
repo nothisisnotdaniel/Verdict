@@ -310,4 +310,103 @@ public sealed class PeerStoreVersionTests : IDisposable
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
     }
+
+    // Job 1164, AC-15: the kept names round-trip, with the id and the name only.
+    [Fact]
+    public void RemovedPeersRoundTripWithIdAndNameOnly()
+    {
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        book.Add(Bob);
+        book.Remove(Ann.SigningKey);
+
+        new PeerStore(temp.Path).Save(book);
+
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(PeersPath));
+        Assert.Equal(
+            ["version", "peers", "removed"],
+            document.RootElement.EnumerateObject().Select(property => property.Name));
+        JsonElement entry = Assert.Single(document.RootElement.GetProperty("removed").EnumerateArray());
+        Assert.Equal(["id", "name"], entry.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(ParticipantId.FromSigningKey(Ann.SigningKey).Value, entry.GetProperty("id").GetString());
+        Assert.Equal("Ann", entry.GetProperty("name").GetString());
+        PeerBook loaded = new PeerStore(temp.Path).Load(Own);
+        Assert.Equal([Bob], loaded.Peers);
+        RemovedPeer removed = Assert.Single(loaded.Removed);
+        Assert.Equal("Ann", removed.Name);
+        Assert.Equal(Ann.SigningKey, removed.SigningKey);
+    }
+
+    // A peers.json over the read limit is never written: the old file stays readable.
+    [Fact]
+    public void ASaveOverTheSizeLimitIsRefusedAndTheFileStays()
+    {
+        PeerBook book = new(Own);
+        book.Add(Bob);
+        new PeerStore(temp.Path).Save(book);
+        byte[] before = File.ReadAllBytes(PeersPath);
+        string name = new('a', PublicIdentity.MaxNameBytes);
+        for (int index = 0; index < 6000; index++)
+        {
+            byte[] key = new byte[PublicIdentity.KeyBytes];
+            BitConverter.TryWriteBytes(key, index + 1);
+            book.RestoreRemoved(new RemovedPeer(key, name));
+        }
+
+        PeerStore store = new(temp.Path);
+        store.Load(Own);
+        IdentityException refused = Assert.Throws<IdentityException>(() => store.Save(book));
+
+        Assert.Equal("The peer file is not valid.", refused.Message);
+        Assert.Equal(before, File.ReadAllBytes(PeersPath));
+    }
+
+    // Job 1164, AC-15: {0} is the id of Ann, {1} the own one. Each malformed list is refused; the file stays.
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("\"x\"")]
+    [InlineData("[1]")]
+    [InlineData("[null]")]
+    [InlineData("[{}]")]
+    [InlineData("[{\"id\":\"{0}\"}]")]
+    [InlineData("[{\"name\":\"Ann\"}]")]
+    [InlineData("[{\"id\":1,\"name\":\"Ann\"}]")]
+    [InlineData("[{\"id\":\"{0}\",\"name\":null}]")]
+    [InlineData("[{\"id\":\"{0}\",\"name\":\"\"}]")]
+    [InlineData("[{\"id\":\"{0}\",\"name\":\" \"}]")]
+    [InlineData("[{\"id\":\"{0}\",\"name\":\"Ann\",\"more\":1}]")]
+    [InlineData("[{\"id\":\"{0}\",\"name\":\"Ann\",\"name\":\"Ann\"}]")]
+    [InlineData("[{\"id\":\"{0}=\",\"name\":\"Ann\"}]")]
+    [InlineData("[{\"id\":\"AAAA\",\"name\":\"Ann\"}]")]
+    [InlineData("[{\"id\":\"\",\"name\":\"Ann\"}]")]
+    [InlineData("[{\"id\":\"{1}\",\"name\":\"Me\"}]")]
+    [InlineData("[{\"id\":\"{0}\",\"name\":\"Ann\"},{\"id\":\"{0}\",\"name\":\"Ann 2\"}]")]
+    [InlineData("[],\"removed\":[]")]
+    public void AMalformedRemovedListIsRefusedAndTheFileStays(string removed)
+    {
+        string list = removed
+            .Replace("{0}", ParticipantId.FromSigningKey(Ann.SigningKey).Value, StringComparison.Ordinal)
+            .Replace("{1}", ParticipantId.FromSigningKey(Own.SigningKey).Value, StringComparison.Ordinal);
+        WriteOwnerOnly(
+            PeersPath, "{\"version\":2,\"peers\":[" + Entry(Bob, "null") + "],\"removed\":" + list + "}");
+        byte[] before = File.ReadAllBytes(PeersPath);
+        PeerStore store = new(temp.Path);
+
+        Assert.Equal(
+            "The peer file is not valid.", Assert.Throws<IdentityException>(() => store.Load(Own)).Message);
+        Assert.Throws<IdentityException>(() => store.Change(Own, book => book.Add(Ann)));
+
+        Assert.Equal(before, File.ReadAllBytes(PeersPath));
+    }
+
+    [Fact]
+    public void ARemovedNameOver100BytesIsRefused()
+    {
+        string id = ParticipantId.FromSigningKey(Ann.SigningKey).Value;
+        WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":[],\"removed\":[{\"id\":\"" + id
+            + "\",\"name\":\"" + new string('a', 101) + "\"}]}");
+
+        Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+    }
 }

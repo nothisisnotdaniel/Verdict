@@ -329,4 +329,51 @@ public sealed class PeerBookTests : IDisposable
         Assert.Equal("The data folder is a link.", save.Message);
         Assert.Equal(before, File.ReadAllBytes(Path.Combine(target, "peers.json")));
     }
+
+    // Job 1164, AC-11, AC-15: a removed peer is gone from every lookup that opens or seals a message; only its key and
+    // last name stay, and adding it again gives an Unverified peer.
+    [Fact]
+    public void RemoveKeepsOnlyTheKeyAndTheName()
+    {
+        PeerBook book = new(Own);
+        book.Add(Ann);
+        book.Add(Bob);
+        book.SetVerified(Ann.SigningKey, true);
+
+        book.Remove(Ann.SigningKey);
+
+        Assert.Equal([Bob], book.Peers);
+        Assert.Null(book.Find(Ann.SigningKey));
+        Assert.False(book.IsVerified(Ann.SigningKey));
+        RemovedPeer entry = Assert.Single(book.Removed);
+        Assert.Equal("Ann", entry.Name);
+        Assert.Equal(Ann.SigningKey, entry.SigningKey);
+
+        PublicIdentity anna = new("Anna", Ann.SigningKey, Ann.SealingKey);
+        book.Add(anna);
+
+        Assert.Equal([Bob, anna], book.Peers);
+        Assert.False(book.IsVerified(Ann.SigningKey));
+        Assert.Equal("Ann", Assert.Single(book.Removed).Name);
+
+        book.Remove(Ann.SigningKey);
+
+        Assert.Equal("Anna", Assert.Single(book.Removed).Name);
+    }
+
+    [Fact]
+    public void RemoveRefusesAnUnknownKeyAndTheOwnOne()
+    {
+        PeerBook book = new(Own);
+        book.Add(Ann);
+
+        foreach (byte[] key in new[] { Own.SigningKey, Bob.SigningKey })
+        {
+            IdentityException error = Assert.Throws<IdentityException>(() => book.Remove(key));
+            Assert.Equal("The peer is not known.", error.Message);
+        }
+
+        Assert.Equal([Ann], book.Peers);
+        Assert.Empty(book.Removed);
+    }
 }

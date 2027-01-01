@@ -21,7 +21,7 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | File | Store | Content |
 |------|-------|---------|
 | `signing.key`, `sealing.key` | `KeyStore` | the instance keys |
-| `peers.json` | `PeerStore` | the peer book with each peer's Verified flag; version 2 (version 1, cards only, loads every peer Unverified, and the next save first keeps it as `peers.v1.json`, owner-only, never overwriting an existing copy) ([identity.md](identity.md)) |
+| `peers.json` | `PeerStore` | the peer book with each peer's Verified flag, and the id and last name of each removed peer; version 2 (version 1, cards only, loads every peer Unverified, and the next save first keeps it as `peers.v1.json`, owner-only, never overwriting an existing copy) ([identity.md](identity.md)) |
 | `settings.json` | `SettingsStore` | `{"version":4,"name","relayUrl","updates":{"enabled","channel","intervalHours"},"appearance":{"theme"},"language"}`; `language` is `system`, `en` or `de` (any other value refuses the file as not valid); no file: no name, no relay, update defaults, theme `verdict`, language `system`; version 3 (without `language`) loads with language `system`, version 2 (also without `appearance`) with theme `verdict`, version 1 (also without `updates`) with the update defaults as well, and the next save first keeps the older file as `settings.v3.json`, `settings.v2.json` or `settings.v1.json`, byte for byte, owner-only, never overwriting an existing copy ([update.md](update.md), [themes.md](themes.md), [Language](#language)) |
 | `themes/` | `ThemeStore` | custom themes, one `<slug>.json` each, in Context's format ([themes.md](themes.md)) |
 | `update.log` | `UpdateLog` | one line per update check, the newest 100 ([update.md](update.md)) |
@@ -78,7 +78,7 @@ Actions return null or a fixed text (never peer text):
   the clock reaches the expiry or its reply was taken. A new invite replaces the shown one; the earlier code still
   works until it is used or expires: the app holds up to 16 open invites (`MaxOpenInvites`, memory only, expired
   ones are dropped first, then the oldest), each for one reply (job 749). `InviteAcceptedBy` is the stored name of
-  the peer whose reply was taken last, null before that and again once a new invite is made.
+  the peer whose reply was taken last, null before that and again once a new invite is made or that peer is removed.
 - `AcceptInviteAsync(code)`: `InviteCode.Parse`, `RelayClient.TakeInviteAsync`, `InviteCode.Matches` on the bytes,
   `PeerCard.Parse`, then the inviter is added to the peer book and marked Verified in one change of the
   `peers.json` on disk (`PeerStore.Change`, as `AddPeer` since job 745: under the identity lock, and a peer
@@ -119,12 +119,14 @@ Actions return null or a fixed text (never peer text):
   invite flows marks a peer Verified without a compared card. `Changed` fires on success. `OwnFingerprint` is the
   `Fingerprint.Of` of the own signing key and sealing key ([identity.md](identity.md)), also before a name is set;
   each peer's `PeerView.Fingerprint` is that of both keys of its card.
-- Both go through `PeerStore.Change` (job 745): the change is applied to the `peers.json` of that moment, under the
-  identity lock, and the saved book becomes the one in memory. So a peer Context added since the start is kept,
-  listed by `Peers` afterwards, and can be verified here. When the lock is held by another program past the wait
-  limit (10 s), the answer is `FolderInUse`, "The data folder is in use by another program." (German: "Der
-  Datenordner wird von einem anderen Programm verwendet.", job 814); when the file cannot be read or written, or is
-  gone, it is "The change could not be saved.". Neither changes the book in memory or the file.
+- `RemovePeer(id)` and `RemovePeerAsync(id)` (job 1164) remove a peer, and `Ended` lists the received requests that
+  ended here because of it; the rules are in [requests.md](requests.md), "Removing a peer".
+- Marking and clearing Verified go through `PeerStore.Change` (job 745): the change is applied to the `peers.json` of
+  that moment, under the identity lock, and the saved book becomes the one in memory. So a peer Context added since
+  the start is kept, listed by `Peers` afterwards, and can be verified here. When the lock is held by another program
+  past the wait limit (10 s), the answer is `FolderInUse`, "The data folder is in use by another program." (German:
+  "Der Datenordner wird von einem anderen Programm verwendet.", job 814); when the file cannot be read or written, or
+  is gone, it is "The change could not be saved.". Neither changes the book in memory or the file.
 - **The wait for the identity lock** (job 814) never holds the state lock: the app first waits for the identity
   lock (`PeerStore.LockForChange`), then, holding it, takes the state lock for the short read, change, write and
   take of the saved book (`PeerStore.Change(held, …)`). Every other call of the peer store (`LoadIfChanged` in
@@ -328,8 +330,8 @@ the envelope's own texts, ...). Only a failed save leaves a blob on the relay fo
 Identical verdict repeats have their own count (job 866), so a peer flooding them is not invisible:
 `RepeatedVerdictCount` (repeats since start, raised under the state lock like the refused count) and
 `LastRepeatPeer` (the name of the peer that sent the last one, resolved from the peer book of now with the same
-lookup as every other view, so a removed peer shows "Unknown peer"; null before the first repeat). Both are in memory
-only: 0 and null on every start, nothing written to any file. A quiet repeat raises `Changed`, so an open Settings
+lookup as every other view, so a removed peer keeps its last known name; null before the first repeat). Both are in
+memory only: 0 and null on every start, nothing written to any file. A quiet repeat raises `Changed`, so an open Settings
 page updates. Other verdict refusals (another round, a payload that does not parse, a changed option) leave both as
 they were.
 
@@ -340,7 +342,8 @@ of the verified envelope, never a payload field:
   status `Open` is dropped with "The proposer has too many open requests here.";
 - `InboundOpenTotal` (default 500): a new `request` while that many stored requests asked by other instances are
   `Open` is dropped with "Too many open requests are waiting here."; requests this instance asked count toward
-  neither cap, and a request that is decided, undecided or withdrawn frees its place;
+  neither cap, and a request that is decided, undecided or withdrawn frees its place; one that ended here because its
+  asker was removed (job 1164) does not count toward this total, but still toward its asker's own cap above;
 - `InboundStoreBytes` (default 48 MiB): every change `Receive` takes (`request`, `update`, `comment`, `verdict`,
   `reminder`, `suggestion`, `suggestion-answer`) is saved only while `requests.json` stays within it; a larger one
   is dropped with "The request file has no room for received messages." and the file is left byte-for-byte as it
@@ -398,17 +401,21 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   keyboard) with the pill and the time on the right; a dot (`span.unread-dot`, `aria-label` "Awaits your verdict")
   marks an open request where this instance is a decider without a sent verdict (the Inbox badge rule; there is no
   read state). Sent shows one card per request (`article.sent-item`) with the participant table below its head. Inbox pill: Decided → "Decided: <option>",
-  Undecided → "Undecided", open and escalated → "Escalated", open with the reminder note → "Reminder", open and this
+  Undecided → "Undecided", ended here → "Ended", open and escalated → "Escalated", open with the reminder note → "Reminder", open and this
   instance a decider without a sent verdict → "Open", any other open request → "Waiting". Sent pill: Decided,
-  Undecided and Escalated as above, else "Open". Inbox details: asker (with the verified mark) · rule · "due
+  Undecided, Ended and Escalated as above, else "Open". Inbox details: asker (with the verified mark) · rule · "due
   <deadline>" when one is set and the request is not withdrawn;
   Sent details: rule · "N of M deciders answered" (always this plural wording). Sent
   adds per participant a row: role (Decider or Consulted), delivery state of the request message (not yet
   delivered, delivered with a tick, failed), comment count, and for a decider "Waiting" (as a pill; "—" once the
   request is withdrawn) or the option title. A withdrawn request has the pill "Withdrawn" in both lists.
+  Under the Inbox list, a section "Ended" (`section.ended-section`, the same rows without the dot) holds the requests
+  that ended here because their proposer was removed. It shows only when there are any, and the Inbox badge does not
+  count them.
   Empty lists show an
   empty state: Inbox "No requests yet. You are all caught up." (without a relay URL it adds the hint pointing to
-  Settings), Sent "You have not proposed anything yet.".
+  Settings), Sent "You have not proposed anything yet.". An Inbox that holds only ended requests shows no empty
+  state, only the hint without a relay URL and the "Ended" section.
 - **Request**: a header with the question and the status pill (the Sent pill), then a meta line: asker, rule chip,
   "Round N" (from round 2), deadline; context below. A Decided request shows a banner: "Decided: <option>", the
   decided time, and "Decided by <names>": on the asker the deciders whose current verdict names the decided option
@@ -443,6 +450,9 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   less 306 px below the 1100 px default); there is no minimum window size.
   Windows (WebView2) and Linux (WebKitGTK) are not measured.
   A refusal shows under that row (`role="alert"`). Earlier rounds show as "Round N: <option title>, <date>".
+  A request that ended here (job 1164) shows `div.ended-banner` (`role="status"`) with the reason and, when there is
+  one, the own answer; the verdict controls, the comment form and the suggestion forms are gone, also when the proposer
+  is removed while the page is open.
   The question, the cards, Add option and the verdict controls are the shared `DecisionScreen`
   ([decision-ui.md](decision-ui.md)); `RequestPage.razor` gives it the texts and the state, answers its callbacks and
   fills its slots (Back and the banner, the status pill, the facts and context, the suggestions, the chips and
@@ -516,7 +526,8 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   1 Question: question and context. 2 Options: two or more options (title, pros
   and cons one per line, add and remove) and the recommendation. 3 People: "me" and every peer, each with a
   segmented control (`role="radiogroup"`, `aria-label` "Role for <name>") Decides / Consulted / — (none); choosing
-  one replaces the person's earlier role. 4 Rules: a segmented control of the four rules with a one-line
+  one replaces the person's earlier role; a peer removed while the form is open leaves it, the rest stays (job 1164).
+  4 Rules: a segmented control of the four rules with a one-line
   explanation of the chosen one (as [model.md](model.md) defines them), an optional deadline (local time of the
   clock's time zone) and what happens at it, "Supersedes" (none, or a decided request this instance asked, shown as
   "<question> (round N: <decided option>)"), with the note "Deciders who have not answered get one reminder a day
@@ -578,11 +589,21 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   runs, "Adding peer…" while Add runs and "Saving verification…" while a peer's Verified flag changes (German
   "Einladungscode wird erstellt…", "Kontakt wird hinzugefügt…", "Bestätigung wird gespeichert…"; texts of actions
   that run at once are joined with a space), and is empty otherwise.
+  Every peer has Remove (job 1164), which opens a confirm step under that peer (`div.remove-step`, the look of Withdraw:
+  "Remove <name> from your peers?", a note, Remove and Cancel, focus on Cancel). Confirming calls `RemovePeerAsync`;
+  meanwhile the button is busy, the list's other buttons are disabled and the busy region holds "Removing the peer…"
+  ("Der Kontakt wird entfernt…"). Afterwards focus goes to the "Your peers" heading. A refusal shows under the peer
+  (`div.remove-error`, `role="alert"`) with a button per blocking request that opens it; Back on that page returns to
+  Peers. A request that closes meanwhile leaves the refusal, which goes with its last one. When another program removed
+  the peer first, the page treats it as done.
 - **Verified mark**: `VerifiedMark` puts `<span class="verified verified-icon" role="img" title="Verified peer"
   aria-label="Verified peer">` with the tick icon after a Verified peer's name on the Peers list, the Inbox asker, the Request page asker ("Proposed by …"), the
   participant chips (Request page) and rows (Sent), the "Decided by" names and comment authors; outside the
   ellipsis-cut name, so a long name cannot hide it. Unverified peers, the own instance and "Unknown peer" never
   carry it.
+- **Removed mark** (job 1164): `RemovedMark` puts `<span class="removed-mark">removed</span>` ("entfernt") after the
+  name of a person who was removed, wherever `VerifiedMark` follows a name in a request. It is an element of its own
+  beside the ellipsis-cut name, so a peer named "Anna (removed)" does not look removed.
 - **Peer file banner** (job 819): while `PeerFileUnreadable` is set (see "Inbound rules"), `PeerFileBanner` (a
   `LiveComponent` that `App` renders first in `main .page-body`, above the page) shows on every page one
   `p.notice.peer-file-banner` with `role="alert"` (a fault the user must act on, as the errors): "Your peer list

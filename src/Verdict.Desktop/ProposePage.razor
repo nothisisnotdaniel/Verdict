@@ -276,7 +276,15 @@
         }
 
         PeerView me = new() { Id = App.OwnId, Name = Texts.Get("Me"), Fingerprint = App.OwnFingerprint, Verified = false };
+        List<PeerView> before = people;
         people = [me, .. App.Peers];
+        // A person who was removed meanwhile leaves the form; the rest of it stays.
+        foreach (PeerView left in before.Where(person => people.All(one => one.Id != person.Id)))
+        {
+            draft.Deciders.Remove(left.Id);
+            draft.Consulted.Remove(left.Id);
+        }
+
         decidedRequests = App.Sent.Where(request => request.Status == RequestStatus.Decided).ToList();
     }
 
