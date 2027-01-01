@@ -11,7 +11,9 @@ namespace Verdict.Identity;
 /// not exactly 32 bytes are refused and left as they are, each checked on its open handle
 /// (<see cref="OwnerOnlyFile"/>). On Windows the files get the user profile's default ACL. A missing key file is
 /// created under <see cref="IdentityLock"/>, through a temp file with a random name, so two programs that start on
-/// one empty folder at the same moment end with the same keys; loading existing keys takes no lock.</summary>
+/// one empty folder at the same moment end with the same keys; loading existing keys takes no lock. On a new folder the
+/// empty contacts file (<see cref="PeerStore"/>) is written first, in the same hold of the lock, so keys without a
+/// contacts file always come from an older version.</summary>
 public sealed class KeyStore
 {
     public const string SigningFile = "signing.key";
@@ -55,11 +57,19 @@ public sealed class KeyStore
         this.lockWait = lockWait;
     }
 
+    /// <summary>Called with the file name before each file is written (tests let it throw).</summary>
+    internal Action<string>? BeforeWrite { get; set; }
+
+    /// <summary>Called with the file name after each file was written (tests let it throw to stand for a program that
+    /// ends there).</summary>
+    internal Action<string>? AfterWrite { get; set; }
+
     /// <summary>How many tries for the lock found it held by another holder.</summary>
     internal int LockBusyCount => Volatile.Read(ref lockBusyCount);
 
     /// <summary>Loads the keys from <paramref name="folder"/>, creating each missing key file with new random
-    /// bytes (and the folder, if missing). Throws <see cref="IdentityException"/>
+    /// bytes (and the folder, if missing), and the empty contacts file before them on a new folder. Throws
+    /// <see cref="IdentityException"/>
     /// "The data folder is in use by another program." when a key must be created and the lock stays held past
     /// the wait limit; nothing is written then.</summary>
     public InstanceKeys LoadOrCreate(string folder)
@@ -80,6 +90,12 @@ public sealed class KeyStore
         {
             using IdentityLock held = IdentityLock.Acquire(
                 folder, owner, platform, lockWait, () => Interlocked.Increment(ref lockBusyCount));
+            FolderFinding found = FolderCheck.Find(folder, owner, platform);
+            if (found.State == FolderState.NewFolder && found.HasContactsFile == false)
+            {
+                WriteEmptyContacts(held, Path.Combine(folder, PeerStore.FileName));
+            }
+
             signing = LoadOrCreateKey(held, signingPath, SigningFile);
             sealing = LoadOrCreateKey(held, sealingPath, SealingFile);
         }
@@ -127,7 +143,7 @@ public sealed class KeyStore
         byte[] key = random.GetBytes(InstanceKeys.PrivateKeyBytes);
         try
         {
-            held.Write(fileName, key, overwrite: false);
+            Write(held, fileName, key);
             return key;
         }
         catch
@@ -135,6 +151,25 @@ public sealed class KeyStore
             CryptographicOperations.ZeroMemory(key);
             throw;
         }
+    }
+
+    private void WriteEmptyContacts(IdentityLock held, string path)
+    {
+        try
+        {
+            Write(held, PeerStore.FileName, PeerStore.EmptyFile());
+        }
+        catch (IOException) when (OwnerOnlyFile.Exists(path))
+        {
+            // A writer without the lock put a contacts file there meanwhile: that one stays.
+        }
+    }
+
+    private void Write(IdentityLock held, string fileName, byte[] bytes)
+    {
+        BeforeWrite?.Invoke(fileName);
+        held.Write(fileName, bytes, overwrite: false);
+        AfterWrite?.Invoke(fileName);
     }
 
     private byte[] LoadKey(string path)

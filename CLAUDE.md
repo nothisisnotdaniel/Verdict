@@ -58,6 +58,8 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
     instances on temp folders (fakes linked from `Verdict.Core.Tests`).
   - `tests/Verdict.DecisionUi.Tests/`: bUnit and xUnit tests for the decision screen and its package;
     `tests/PackageHost/` and `tests/RequestHost/` (not in `Verdict.slnx`) are the hosts that restore the packages.
+  - `tests/OldBuilds/run.sh` (not in `Verdict.slnx` or CI): runs old builds on a contacts file of
+    format 3 (docs/identity.md, "Older builds").
   - `tests/Verdict.Relay.Tests/`: xUnit tests for the relay; `RelayHost` starts it on a temp folder with the fake
     clock and a client-IP test middleware.
   - Test clock: `FakeTimeProvider` from `Microsoft.Extensions.TimeProvider.Testing` in every test project (fires

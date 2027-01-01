@@ -30,6 +30,8 @@
     <Compile Include="..\Shared\TempFolders.cs" Link="TempFolders.cs" />
     <!-- One shared copy of the bounded waits for background work (Waits.Until, Waits.Within). -->
     <Compile Include="..\Shared\Waits.cs" Link="Waits.cs" />
+    <!-- One shared copy of the text that shows whether anything in a data folder changed. -->
+    <Compile Include="..\Shared\FolderSnapshot.cs" Link="FolderSnapshot.cs" />
   </ItemGroup>
 
   <ItemGroup>

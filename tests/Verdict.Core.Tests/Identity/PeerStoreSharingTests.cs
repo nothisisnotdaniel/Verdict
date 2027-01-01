@@ -37,8 +37,8 @@ public sealed class PeerStoreSharingTests : IDisposable
     [Fact]
     public void TwoStoresThatEachAddAPeerLeaveBothInTheFileWithTheirFlags()
     {
-        PeerStore verdict = new(temp.Path);
-        PeerStore context = new(temp.Path);
+        PeerStore verdict = new(temp.Path, convertOlder: true);
+        PeerStore context = new(temp.Path, convertOlder: true);
         verdict.Load(Own);
         context.Load(Own);
 
@@ -49,7 +49,7 @@ public sealed class PeerStoreSharingTests : IDisposable
         });
         PeerBook second = context.Change(Own, book => book.Add(Bob));
 
-        PeerBook onDisk = new PeerStore(temp.Path).Load(Own);
+        PeerBook onDisk = new PeerStore(temp.Path, convertOlder: true).Load(Own);
         Assert.Equal(new[] { Ann }, first.Peers);
         Assert.Equal(new[] { Ann, Bob }, second.Peers);
         Assert.Equal(new[] { Ann, Bob }, onDisk.Peers);
@@ -62,9 +62,9 @@ public sealed class PeerStoreSharingTests : IDisposable
     [Fact]
     public void ChangeSeesWhatAnotherStoreWroteSinceTheLoad()
     {
-        PeerStore verdict = new(temp.Path);
+        PeerStore verdict = new(temp.Path, convertOlder: true);
         verdict.Load(Own);
-        new PeerStore(temp.Path).Change(Own, book => book.Add(Ann));
+        new PeerStore(temp.Path, convertOlder: true).Change(Own, book => book.Add(Ann));
         List<PublicIdentity> seen = [];
 
         verdict.Change(Own, book =>
@@ -74,7 +74,7 @@ public sealed class PeerStoreSharingTests : IDisposable
         });
 
         Assert.Equal(new[] { Ann }, seen);
-        Assert.True(new PeerStore(temp.Path).Load(Own).IsVerified(Ann.SigningKey));
+        Assert.True(new PeerStore(temp.Path, convertOlder: true).Load(Own).IsVerified(Ann.SigningKey));
     }
 
     // AC-12: on a folder that does not exist yet, Change creates it and the file.
@@ -83,17 +83,17 @@ public sealed class PeerStoreSharingTests : IDisposable
     {
         string folder = Path.Combine(temp.Path, "new");
 
-        PeerBook book = new PeerStore(folder).Change(Own, current => current.Add(Ann));
+        PeerBook book = new PeerStore(folder, convertOlder: true).Change(Own, current => current.Add(Ann));
 
         Assert.Equal(new[] { Ann }, book.Peers);
-        Assert.Equal(new[] { Ann }, new PeerStore(folder).Load(Own).Peers);
+        Assert.Equal(new[] { Ann }, new PeerStore(folder, convertOlder: true).Load(Own).Peers);
     }
 
     // AC-12
     [Fact]
     public void ChangeThatThrowsLeavesTheFileUnchangedAndPassesTheExceptionThrough()
     {
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
         store.Change(Own, book => book.Add(Ann));
         string file = Path.Combine(temp.Path, PeerStore.FileName);
         byte[] before = File.ReadAllBytes(file);
@@ -132,7 +132,7 @@ public sealed class PeerStoreSharingTests : IDisposable
         // "The data folder is in use by another program." from a writer that gave up first.
         PeerStore[] stores = peers
             .Select(_ => new PeerStore(
-                temp.Path, NativeFile.EffectiveUser(), NativePlatform.Current, WriterLockWait))
+                temp.Path, NativeFile.EffectiveUser(), NativePlatform.Current, WriterLockWait, convertOlder: true))
             .ToArray();
         Exception?[] errors = new Exception?[Writers];
         Thread[] threads = new Thread[Writers];
@@ -183,7 +183,7 @@ public sealed class PeerStoreSharingTests : IDisposable
             .OfType<string>()
             .ToArray();
         Assert.True(failures.Length == 0, "Writers failed: " + string.Join("; ", failures));
-        PeerBook onDisk = new PeerStore(temp.Path).Load(Own);
+        PeerBook onDisk = new PeerStore(temp.Path, convertOlder: true).Load(Own);
         Assert.Equal(
             peers.Select(peer => peer.Name).Order(StringComparer.Ordinal),
             onDisk.Peers.Select(peer => peer.Name).Order(StringComparer.Ordinal));
@@ -194,7 +194,7 @@ public sealed class PeerStoreSharingTests : IDisposable
     [Fact]
     public void LoadIfChangedIsNullForTheBytesThisStoreLastLoadedOrSaved()
     {
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
         Assert.Null(store.LoadIfChanged(Own));
         PeerBook book = new(Own);
         book.Add(Ann);
@@ -211,10 +211,10 @@ public sealed class PeerStoreSharingTests : IDisposable
     [Fact]
     public void LoadIfChangedReturnsTheBookAnotherStoreWrote()
     {
-        PeerStore verdict = new(temp.Path);
+        PeerStore verdict = new(temp.Path, convertOlder: true);
         verdict.Load(Own);
 
-        new PeerStore(temp.Path).Change(Own, book =>
+        new PeerStore(temp.Path, convertOlder: true).Change(Own, book =>
         {
             book.Add(Ann);
             book.SetVerified(Ann.SigningKey, true);
@@ -233,7 +233,7 @@ public sealed class PeerStoreSharingTests : IDisposable
     [Fact]
     public void LoadIfChangedSeesAChangeOfTheSameLength()
     {
-        PeerStore verdict = new(temp.Path);
+        PeerStore verdict = new(temp.Path, convertOlder: true);
         PeerBook book = new(Own);
         book.Add(Ann);
         verdict.Save(book);
@@ -243,7 +243,7 @@ public sealed class PeerStoreSharingTests : IDisposable
 
         PeerBook other = new(Own);
         other.Add(new PublicIdentity("Amy", Ann.SigningKey, Ann.SealingKey));
-        new PeerStore(temp.Path).Save(other);
+        new PeerStore(temp.Path, convertOlder: true).Save(other);
         File.SetLastWriteTimeUtc(file, written);
         PeerBook? changed = verdict.LoadIfChanged(Own);
 
@@ -451,7 +451,7 @@ public sealed class PeerStoreSharingTests : IDisposable
     [Fact]
     public void LoadIfChangedThrowsForAnInvalidFileAsLoadDoes()
     {
-        PeerStore verdict = new(temp.Path);
+        PeerStore verdict = new(temp.Path, convertOlder: true);
         PeerBook book = new(Own);
         book.Add(Ann);
         verdict.Save(book);
@@ -460,7 +460,8 @@ public sealed class PeerStoreSharingTests : IDisposable
         KeyStore.CreateOwnerOnly(file + ".bad", "{\"version\":2,\"peers\":[42]}"u8.ToArray());
         File.Move(file + ".bad", file, overwrite: true);
 
-        IdentityException load = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+        IdentityException load = Assert.Throws<IdentityException>(
+            () => new PeerStore(temp.Path, convertOlder: true).Load(Own));
         IdentityException first = Assert.Throws<IdentityException>(() => verdict.LoadIfChanged(Own));
         IdentityException second = Assert.Throws<IdentityException>(() => verdict.LoadIfChanged(Own));
 
@@ -479,7 +480,7 @@ public sealed class PeerStoreSharingTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public void LoadIfChangedThrowsForAnUnsafeFileAsLoadDoes()
     {
-        PeerStore verdict = new(temp.Path);
+        PeerStore verdict = new(temp.Path, convertOlder: true);
         PeerBook book = new(Own);
         book.Add(Ann);
         verdict.Save(book);
@@ -501,7 +502,8 @@ public sealed class PeerStoreSharingTests : IDisposable
     /// <summary>A store that tries the lock once (zero wait).</summary>
     private static PeerStore Impatient(string folder)
     {
-        return new PeerStore(folder, NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero);
+        return new PeerStore(
+            folder, NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero, convertOlder: true);
     }
 
     private string[] Names()

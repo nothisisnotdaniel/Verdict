@@ -48,6 +48,7 @@ internal sealed class IdentityLock : IDisposable
         KeyStore.SealingFile,
         PeerStore.FileName,
         PeerStore.Version1FileName,
+        PeerStore.Version2FileName,
         RequestStore.FileName,
         .. Enumerable.Range(1, RequestStore.Version - 1).Select(RequestStore.CopyFileName),
         FileOutboxStore.FileName,

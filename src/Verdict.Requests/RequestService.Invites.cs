@@ -265,6 +265,12 @@ public sealed partial class RequestService
             client = new RelayClient(http, new Uri(settings.RelayUrl), keys, time, nonces);
         }
 
+        // Before the take, which uses the invite up.
+        if (FolderRefusal() is { } folderRefusal)
+        {
+            return folderRefusal;
+        }
+
         RelayInviteTake taken;
         try
         {
@@ -676,7 +682,8 @@ public sealed partial class RequestService
             warning = clears ? InviteAcceptedClearedPeer : InviteAcceptedUnverified;
         };
         string? refusal = ChangeHeld(held!, change);
-        if (string.Equals(refusal, SaveFailed, StringComparison.Ordinal))
+        if (string.Equals(refusal, SaveFailed, StringComparison.Ordinal)
+            || (refusal is not null && FolderRefusal() is not null))
         {
             throw new StoreException();
         }

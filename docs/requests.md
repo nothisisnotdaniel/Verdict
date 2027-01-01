@@ -46,8 +46,8 @@ if (service.Inbox.Count > 0)
 
 ## Hosting
 
-- Creating the service creates the folder and missing keys, loads the files and refuses a file that is not safe or not
-  valid with an `IdentityException`. It sends nothing and starts no loop.
+- Creating the service on a new folder creates the folder, an empty contacts file and the keys. It
+  loads the files and refuses a file that is not safe or not valid with an `IdentityException`. It sends nothing and starts no loop.
 - `Start` starts the relay poller (once a relay URL is saved) and the loops that are switched on; `Stop`
   ends them, `Dispose` too. `PollOnceAsync` makes one poll without `Start`.
 - Every member may be called from any thread. `Changed` is raised on any thread, after the service has let go of its
@@ -64,15 +64,32 @@ if (service.Inbox.Count > 0)
 - A message is deleted from the relay only after its result is saved. When the save fails, it stays there and a later
   poll takes it.
 
-### Without creating keys
+### Check the folder first
 
-`KeyStore.LoadOrCreate`, which the service calls, silently creates a missing key, also when only one of the two is
-missing. A host that must not create keys checks before it creates the service that **both** files exist:
+`FolderCheck.Look(folder)` (Verdict.Identity) says what a data folder is before anything is written. It creates nothing,
+changes nothing, takes no lock, and a missing folder stays missing:
 
 ```csharp
-bool ready = File.Exists(Path.Combine(folder, KeyStore.SigningFile))
-    && File.Exists(Path.Combine(folder, KeyStore.SealingFile));
+switch (FolderCheck.Look(folder))
+{
+    case FolderState.Ready:
+        break; // create the service
+    case FolderState.NewFolder:
+        break; // the service makes new keys and an empty contacts file; stop here if your app must not create them
+    case FolderState.NeedsUpdate:
+        return "Update Verdict and start it once.";
+    case FolderState.ContactsMissing:
+        return "The contacts file is missing. Restore peers.json.";
+    default: // FolderState.Unreadable
+        return "The Verdict folder can't be read.";
+}
 ```
+
+The service makes the same check itself: on any state but `Ready` and `NewFolder` its constructor throws an
+`IdentityException` with a fixed text ("Verdict needs an update.", "The contacts file is missing." or the reason the
+file can't be read) and has changed nothing. The folder can change after the check, so handle that exception too.
+
+Only Verdict converts a contacts file of an older format. Leave `ConvertOlderContacts` off in any other app.
 
 ## Removing a peer
 
@@ -111,8 +128,7 @@ if (result.Refusal is not null)
   name (`AskerRemoved`, `AuthorRemoved`, `Removed`), false again once the person is back. Show it as a mark of its own,
   never as part of the name, which the peer chose.
 - `InviteAcceptedBy` goes back to null when that peer is removed.
-- Both programs on a folder need a build with this action (job 1164): an older one still lists the ended requests in its
-  inbox, and its next write of `peers.json` drops the kept names.
+- A build without this action can't drop the kept names: it refuses the contacts file (format 3).
 
 ## Two programs, one folder
 
@@ -120,8 +136,12 @@ Two hosts, for example Verdict and Context, can run at once on one data folder a
 contacts and settings. Nothing has to be switched on. How the files are kept whole is in
 [identity.md](https://github.com/nothisisnotdaniel/Verdict/blob/develop/docs/identity.md) ("Two apps, one folder").
 
-- **Both programs must be built from job 1159 or later.** An older one writes `requests.json`, `outbox.json` and
-  `settings.json` without the lock and from its own memory, so it undoes what the other one saved.
+- **Both programs must write contacts format 3.** An older one does not start on a folder with that format. One that is
+  still running changes no contact, but it can write `requests.json`, `outbox.json` and `settings.json` and undo what
+  the other program saved. So quit an old Verdict before you update.
+- When `peers.json` goes missing, can't be read or turns into an older format while the service runs, every action is
+  refused with the fixed text for it, a poll takes, deletes and sends nothing, and `PeerFileUnreadable` is true. Once a
+  valid file is back, the service goes on by itself.
 - After `Start`, what the other program saved is in the views after at most one `SyncInterval` (2 s), and `Changed` is
   raised. A new relay URL also restarts the polling. Without a change the loop reads no file content and writes nothing.
 - Every action first takes over what is on disk, so it never undoes the other program's change. It waits at most 2 s for
@@ -153,7 +173,8 @@ contacts and settings. Nothing has to be switched on. How the files are kept who
 | `DeadlinesOn`, `DeadlineInterval` | the loop that closes, escalates and reminds; on, 60 s. Off, the host calls `CheckDeadlines` itself or leaves it out |
 | `IntakeOn`, `IntakeInterval` | taking questions from `intake/` ([intake.md](https://github.com/nothisisnotdaniel/Verdict/blob/develop/docs/intake.md)); on, 5 s. Off, the folder is neither read nor created |
 | `ContextStatusOn` | the status files for Context ([context-status.md](https://github.com/nothisisnotdaniel/Verdict/blob/develop/docs/context-status.md)); on. Off, their folder is neither read nor created |
-| `PeerStore`, `Intake` | null; another store of `peers.json` or intake folder than those of `Folder` |
+| `ConvertOlderContacts` | off; converts a contacts file of an older format at the start. Only Verdict switches it on |
+| `PeerStore`, `Intake` | null; another store of `peers.json` or intake folder than those of `Folder`. A store passed in keeps its own setting for older formats |
 
 The inbound limits (open requests per proposer and in total, bytes of `requests.json`) are not options of the package:
 a host cannot loosen them.
@@ -186,6 +207,6 @@ each package mapped to the feed:
 
 ## What is not promised
 
-- Sharing a folder with a build from before job 1159, or on a network drive.
+- Sharing a folder with a build that does not know contacts format 3, or on a network drive.
 - Live switching of the theme, language and update settings the other program saved: a host reads `Host` when it wants.
 - A stable public surface between versions: use the packages of one version together.

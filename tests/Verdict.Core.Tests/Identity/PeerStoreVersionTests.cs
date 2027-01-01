@@ -5,8 +5,8 @@ using Verdict.Identity;
 
 namespace Verdict.Core.Tests.Identity;
 
-/// <summary>Job 720 AC-4, AC-5: peers.json version 2 keeps each peer's Verified flag bound to its fingerprint;
-/// a version 1 file loads Unverified and is kept as peers.v1.json on the next save. Job 748 AC-5 to AC-7: that
+/// <summary>Job 720 AC-4, AC-5: peers.json keeps each peer's Verified flag bound to its fingerprint (versions 2 and
+/// 3); a version 1 file loads Unverified and is kept as peers.v1.json on the next save. Job 748 AC-5 to AC-7: that
 /// fingerprint covers the card's signing key and sealing key.</summary>
 public sealed class PeerStoreVersionTests : IDisposable
 {
@@ -29,19 +29,19 @@ public sealed class PeerStoreVersionTests : IDisposable
     }
 
     [Fact]
-    public void SaveWritesVersion2WithTheFingerprintOrNull()
+    public void SaveWritesVersion3WithTheFingerprintOrNull()
     {
         PeerBook book = new(Own);
         book.Add(Ann);
         book.Add(Bob);
         book.SetVerified(Bob.SigningKey, true);
 
-        new PeerStore(temp.Path).Save(book);
+        new PeerStore(temp.Path, convertOlder: true).Save(book);
 
         using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(PeersPath));
         JsonElement root = document.RootElement;
         Assert.Equal(["version", "peers"], root.EnumerateObject().Select(property => property.Name));
-        Assert.Equal(2, root.GetProperty("version").GetInt32());
+        Assert.Equal(3, root.GetProperty("version").GetInt32());
         JsonElement[] peers = root.GetProperty("peers").EnumerateArray().ToArray();
         Assert.Equal(2, peers.Length);
         Assert.Equal(["card", "verified"], peers[0].EnumerateObject().Select(property => property.Name));
@@ -52,7 +52,7 @@ public sealed class PeerStoreVersionTests : IDisposable
             Fingerprint.Of(Bob.SigningKey, Bob.SealingKey), peers[1].GetProperty("verified").GetString());
         Assert.Equal("7fpw·Rkxw·O4FE", peers[1].GetProperty("verified").GetString());
         Assert.False(File.Exists(CopyPath));
-        Assert.True(new PeerStore(temp.Path).Load(Own).IsVerified(Bob.SigningKey));
+        Assert.True(new PeerStore(temp.Path, convertOlder: true).Load(Own).IsVerified(Bob.SigningKey));
     }
 
     // Job 748 AC-6: the stored fingerprint is right for the card, then only the card's sealing key is replaced (a
@@ -67,7 +67,7 @@ public sealed class PeerStoreVersionTests : IDisposable
         book.Add(cara);
         book.SetVerified(Ann.SigningKey, true);
         book.SetVerified(cara.SigningKey, true);
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
         store.Save(book);
         Assert.True(store.Load(Own).IsVerified(cara.SigningKey));
         string saved = File.ReadAllText(PeersPath);
@@ -77,7 +77,7 @@ public sealed class PeerStoreVersionTests : IDisposable
         Assert.Contains(oldCard, saved, StringComparison.Ordinal);
 
         WriteOwnerOnly(PeersPath, saved.Replace(oldCard, newCard, StringComparison.Ordinal));
-        PeerBook loaded = new PeerStore(temp.Path).Load(Own);
+        PeerBook loaded = new PeerStore(temp.Path, convertOlder: true).Load(Own);
 
         Assert.Equal(new[] { Ann, swapped }, loaded.Peers);
         Assert.Equal(swapped.SealingKey, loaded.Find(cara.SigningKey)!.SealingKey);
@@ -92,7 +92,8 @@ public sealed class PeerStoreVersionTests : IDisposable
         WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":["
             + Entry(Ann, "null") + ","
             + Entry(Bob, JsonSerializer.Serialize(BobVersion1Fingerprint)) + "]}");
-        PeerStore store = new(temp.Path);
+        byte[] version2 = File.ReadAllBytes(PeersPath);
+        PeerStore store = new(temp.Path, convertOlder: true);
 
         PeerBook loaded = store.Load(Own);
 
@@ -103,13 +104,14 @@ public sealed class PeerStoreVersionTests : IDisposable
         store.Save(loaded);
 
         using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(PeersPath));
-        Assert.Equal(2, document.RootElement.GetProperty("version").GetInt32());
+        Assert.Equal(3, document.RootElement.GetProperty("version").GetInt32());
         JsonElement[] peers = document.RootElement.GetProperty("peers").EnumerateArray().ToArray();
         Assert.Equal(2, peers.Length);
         Assert.Equal(PeerCard.Format(Bob), peers[1].GetProperty("card").GetString());
         Assert.Equal(JsonValueKind.Null, peers[1].GetProperty("verified").ValueKind);
         Assert.False(File.Exists(CopyPath));
-        Assert.False(new PeerStore(temp.Path).Load(Own).IsVerified(Bob.SigningKey));
+        Assert.Equal(version2, File.ReadAllBytes(Path.Combine(temp.Path, PeerStore.Version2FileName)));
+        Assert.False(new PeerStore(temp.Path, convertOlder: true).Load(Own).IsVerified(Bob.SigningKey));
     }
 
     [Fact]
@@ -122,10 +124,10 @@ public sealed class PeerStoreVersionTests : IDisposable
         book.Add(bob2);
         book.SetVerified(Bob.SigningKey, true);
         book.SetVerified(bob2.SigningKey, true);
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
 
         store.Save(book);
-        PeerBook loaded = new PeerStore(temp.Path).Load(Own);
+        PeerBook loaded = new PeerStore(temp.Path, convertOlder: true).Load(Own);
 
         Assert.Equal(new[] { Ann, Bob, bob2 }, loaded.Peers);
         Assert.False(loaded.IsVerified(Ann.SigningKey));
@@ -145,7 +147,7 @@ public sealed class PeerStoreVersionTests : IDisposable
             + Entry(Ann, JsonSerializer.Serialize(stored)) + ","
             + Entry(Bob, JsonSerializer.Serialize(bobFingerprint)) + "]}");
 
-        PeerBook loaded = new PeerStore(temp.Path).Load(Own);
+        PeerBook loaded = new PeerStore(temp.Path, convertOlder: true).Load(Own);
 
         Assert.Equal(new[] { Ann, Bob }, loaded.Peers);
         Assert.False(loaded.IsVerified(Ann.SigningKey));
@@ -158,7 +160,7 @@ public sealed class PeerStoreVersionTests : IDisposable
         WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":["
             + Entry(Ann, JsonSerializer.Serialize(Fingerprint.Of(Bob))) + "]}");
 
-        Assert.False(new PeerStore(temp.Path).Load(Own).IsVerified(Ann.SigningKey));
+        Assert.False(new PeerStore(temp.Path, convertOlder: true).Load(Own).IsVerified(Ann.SigningKey));
     }
 
     public static TheoryData<string> BadEntries()
@@ -190,7 +192,8 @@ public sealed class PeerStoreVersionTests : IDisposable
         WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":[" + entry + "]}");
         byte[] before = File.ReadAllBytes(PeersPath);
 
-        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+        IdentityException error = Assert.Throws<IdentityException>(
+            () => new PeerStore(temp.Path, convertOlder: true).Load(Own));
 
         Assert.Equal("The peer file is not valid.", error.Message);
         Assert.Equal(before, File.ReadAllBytes(PeersPath));
@@ -205,7 +208,8 @@ public sealed class PeerStoreVersionTests : IDisposable
         WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":[" + Entry(Ann, "null") + "," + Entry(Ann, "null") + "]}");
         byte[] before = File.ReadAllBytes(PeersPath);
 
-        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+        IdentityException error = Assert.Throws<IdentityException>(
+            () => new PeerStore(temp.Path, convertOlder: true).Load(Own));
 
         Assert.Equal("A peer with this signing key is already added.", error.Message);
         Assert.Equal(before, File.ReadAllBytes(PeersPath));
@@ -216,7 +220,7 @@ public sealed class PeerStoreVersionTests : IDisposable
     {
         WriteOwnerOnly(PeersPath, Version1(Ann, Bob));
 
-        PeerBook loaded = new PeerStore(temp.Path).Load(Own);
+        PeerBook loaded = new PeerStore(temp.Path, convertOlder: true).Load(Own);
 
         Assert.Equal(new[] { Ann, Bob }, loaded.Peers);
         Assert.False(loaded.IsVerified(Ann.SigningKey));
@@ -224,11 +228,11 @@ public sealed class PeerStoreVersionTests : IDisposable
     }
 
     [Fact]
-    public void TheNextSaveKeepsTheVersion1FileAsPeersV1JsonThenWritesVersion2()
+    public void TheNextSaveKeepsTheVersion1FileAsPeersV1JsonThenWritesVersion3()
     {
         WriteOwnerOnly(PeersPath, Version1(Ann, Bob));
         byte[] version1 = File.ReadAllBytes(PeersPath);
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
         PeerBook book = store.Load(Own);
         book.SetVerified(Ann.SigningKey, true);
 
@@ -239,7 +243,7 @@ public sealed class PeerStoreVersionTests : IDisposable
         Assert.Equal(new[] { Ann, Bob }, loaded.Peers);
         Assert.True(loaded.IsVerified(Ann.SigningKey));
         using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(PeersPath));
-        Assert.Equal(2, document.RootElement.GetProperty("version").GetInt32());
+        Assert.Equal(3, document.RootElement.GetProperty("version").GetInt32());
 
         loaded.SetVerified(Bob.SigningKey, true);
         store.Save(loaded);
@@ -253,13 +257,13 @@ public sealed class PeerStoreVersionTests : IDisposable
         WriteOwnerOnly(PeersPath, Version1(Ann, Bob));
         WriteOwnerOnly(CopyPath, "an older copy");
         byte[] before = File.ReadAllBytes(CopyPath);
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
 
         store.Save(store.Load(Own));
 
         Assert.Equal(before, File.ReadAllBytes(CopyPath));
         using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(PeersPath));
-        Assert.Equal(2, document.RootElement.GetProperty("version").GetInt32());
+        Assert.Equal(3, document.RootElement.GetProperty("version").GetInt32());
     }
 
     [UnixFact]
@@ -267,7 +271,7 @@ public sealed class PeerStoreVersionTests : IDisposable
     public void PeersV1JsonAndTheNewPeersJsonAre0600()
     {
         WriteOwnerOnly(PeersPath, Version1(Ann));
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
 
         store.Save(store.Load(Own));
 
@@ -278,11 +282,11 @@ public sealed class PeerStoreVersionTests : IDisposable
 
     [UnixFact]
     [UnsupportedOSPlatform("windows")]
-    public void AVersion2FileThatGrantsGroupAccessIsStillRefused()
+    public void AFileThatGrantsGroupAccessIsStillRefused()
     {
         PeerBook book = new(Own);
         book.Add(Ann);
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
         store.Save(book);
         File.SetUnixFileMode(PeersPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
 
@@ -320,7 +324,7 @@ public sealed class PeerStoreVersionTests : IDisposable
         book.Add(Bob);
         book.Remove(Ann.SigningKey);
 
-        new PeerStore(temp.Path).Save(book);
+        new PeerStore(temp.Path, convertOlder: true).Save(book);
 
         using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(PeersPath));
         Assert.Equal(
@@ -330,7 +334,7 @@ public sealed class PeerStoreVersionTests : IDisposable
         Assert.Equal(["id", "name"], entry.EnumerateObject().Select(property => property.Name));
         Assert.Equal(ParticipantId.FromSigningKey(Ann.SigningKey).Value, entry.GetProperty("id").GetString());
         Assert.Equal("Ann", entry.GetProperty("name").GetString());
-        PeerBook loaded = new PeerStore(temp.Path).Load(Own);
+        PeerBook loaded = new PeerStore(temp.Path, convertOlder: true).Load(Own);
         Assert.Equal([Bob], loaded.Peers);
         RemovedPeer removed = Assert.Single(loaded.Removed);
         Assert.Equal("Ann", removed.Name);
@@ -343,7 +347,7 @@ public sealed class PeerStoreVersionTests : IDisposable
     {
         PeerBook book = new(Own);
         book.Add(Bob);
-        new PeerStore(temp.Path).Save(book);
+        new PeerStore(temp.Path, convertOlder: true).Save(book);
         byte[] before = File.ReadAllBytes(PeersPath);
         string name = new('a', PublicIdentity.MaxNameBytes);
         for (int index = 0; index < 6000; index++)
@@ -353,7 +357,7 @@ public sealed class PeerStoreVersionTests : IDisposable
             book.RestoreRemoved(new RemovedPeer(key, name));
         }
 
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
         store.Load(Own);
         IdentityException refused = Assert.Throws<IdentityException>(() => store.Save(book));
 
@@ -391,7 +395,7 @@ public sealed class PeerStoreVersionTests : IDisposable
         WriteOwnerOnly(
             PeersPath, "{\"version\":2,\"peers\":[" + Entry(Bob, "null") + "],\"removed\":" + list + "}");
         byte[] before = File.ReadAllBytes(PeersPath);
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
 
         Assert.Equal(
             "The peer file is not valid.", Assert.Throws<IdentityException>(() => store.Load(Own)).Message);
@@ -407,6 +411,6 @@ public sealed class PeerStoreVersionTests : IDisposable
         WriteOwnerOnly(PeersPath, "{\"version\":2,\"peers\":[],\"removed\":[{\"id\":\"" + id
             + "\",\"name\":\"" + new string('a', 101) + "\"}]}");
 
-        Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+        Assert.Throws<IdentityException>(() => new PeerStore(temp.Path, convertOlder: true).Load(Own));
     }
 }

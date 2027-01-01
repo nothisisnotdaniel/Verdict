@@ -176,8 +176,13 @@ public sealed partial class RequestService : IDisposable
     private int intakeRefusedCount;
     private string? lastIntakeRefusal;
 
-    /// <summary>Opens the data folder: creates the keys on first start and loads settings, peers, requests and the
-    /// outbox. Throws <see cref="IdentityException"/> (a fixed text) when a file is refused.</summary>
+    /// <summary>Opens the data folder: on first start creates an empty contacts file and the keys, and loads settings,
+    /// peers, requests and the outbox. Throws <see cref="IdentityException"/> (a fixed text) when a file is refused.
+    /// Without <see cref="RequestServiceOptions.ConvertOlderContacts"/> it opens only a folder that
+    /// <see cref="FolderCheck"/> calls new or ready, and throws for any other before it creates or changes anything.
+    /// With it, contacts of an older version are converted here; when that fails (the folder is in use, the disk
+    /// refuses), the service starts with the old file, and the next change of the contacts or the next start
+    /// converts it.</summary>
     public RequestService(RequestServiceOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -196,10 +201,11 @@ public sealed partial class RequestService : IDisposable
         syncInterval = options.SyncInterval;
         folder = options.Folder;
         envelope = new Envelope(options.Curve);
+        peerStore = options.PeerStore ?? new PeerStore(options.Folder, options.ConvertOlderContacts);
+        peerStore.CheckBeforeOpen();
         keys = new KeyStore(options.Curve, options.Random).LoadOrCreate(options.Folder);
         own = ParticipantId.FromSigningKey(keys.SigningKey);
         settingsStore = new SettingsStore(options.Folder);
-        peerStore = options.PeerStore ?? new PeerStore(options.Folder);
         requestStore = new RequestStore(options.Folder);
         settings = settingsStore.Load();
         words = options.Words;
@@ -218,6 +224,7 @@ public sealed partial class RequestService : IDisposable
         using FolderChange change = BeginChange();
         if (change.Refusal is null)
         {
+            ConvertContacts();
             UpdateContextStatus();
         }
     }
@@ -746,7 +753,7 @@ public sealed partial class RequestService : IDisposable
 
     /// <summary>Waits up to <paramref name="wait"/> for the identity lock (zero: one try) without the state lock,
     /// then <see cref="ChangeHeld"/>. <see cref="FolderInUse"/> when the lock stays held; another failure to take it
-    /// is <see cref="SaveFailed"/>.</summary>
+    /// is <see cref="SaveFailed"/>, or the text of <see cref="FolderRefusal"/>.</summary>
     private string? ChangePeers(Action<PeerBook> change, TimeSpan wait)
     {
         PeerStore.PeerLock held;
@@ -807,9 +814,9 @@ public sealed partial class RequestService : IDisposable
         }
     }
 
-    private static string PeerRefusal(Exception error, string? refusal)
+    private string PeerRefusal(Exception error, string? refusal)
     {
-        return refusal ?? (IsInUse(error) ? FolderInUse : SaveFailed);
+        return refusal ?? (IsInUse(error) ? FolderInUse : FolderRefusal() ?? SaveFailed);
     }
 
     private static bool IsInUse(Exception error)
@@ -953,6 +960,12 @@ public sealed partial class RequestService : IDisposable
     {
         if (intake is null)
         {
+            return 0;
+        }
+
+        if (FolderRefusal() is not null)
+        {
+            // Before the scan, which makes intake/ and may make its lock file: the files wait there.
             return 0;
         }
 
@@ -1442,6 +1455,11 @@ public sealed partial class RequestService : IDisposable
     public void CheckDeadlines()
     {
         SyncFolder();
+        if (FolderRefusal() is not null)
+        {
+            return;
+        }
+
         lock (gate)
         {
             if (contextStatuses is not null && !requests.Any(IsDeadlineWork))
@@ -2492,8 +2510,7 @@ public sealed partial class RequestService : IDisposable
 
     /// <summary>Reads peers.json again when its bytes changed (<see cref="PeerStore.LoadIfChanged"/>) and takes the
     /// new book; false, with the book in memory as it is, when the file could not be read or is gone. Sets
-    /// <see cref="PeerFileUnreadable"/> to the outcome and raises <see cref="Changed"/> (later) when that flips.
-    /// Called under the state lock.</summary>
+    /// <see cref="PeerFileUnreadable"/> to the outcome. Called under the state lock.</summary>
     private bool ReloadPeers()
     {
         bool readable;
@@ -2511,13 +2528,19 @@ public sealed partial class RequestService : IDisposable
             readable = false;
         }
 
-        if (peerFileUnreadable == readable)
+        SetPeerFileUnreadable(!readable);
+        return readable;
+    }
+
+    /// <summary>Sets <see cref="PeerFileUnreadable"/> and raises <see cref="Changed"/> (later) when that flips it.
+    /// Called under the state lock.</summary>
+    private void SetPeerFileUnreadable(bool unreadable)
+    {
+        if (peerFileUnreadable != unreadable)
         {
-            peerFileUnreadable = !readable;
+            peerFileUnreadable = unreadable;
             RaiseChangedLater();
         }
-
-        return readable;
     }
 
     private RelayPoller? CurrentPoller()

@@ -86,7 +86,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         string expected = Refusal(() => Verdict.Core.Identity.PeerCard.Parse(card));
         Assert.Equal(expected, cut.Find(".error").TextContent);
         Assert.Empty(alice.Peers);
-        Assert.False(File.Exists(Path.Combine(net.FolderOf("Alice"), PeerStore.FileName)));
+        ContactsFolder.AssertNoContacts(net.FolderOf("Alice"));
     }
 
     [Fact]
@@ -419,7 +419,7 @@ public sealed class PeersSettingsPageTests : IDisposable
         VerdictApp bob = net.Open("Bob", 2);
         VerdictApp carol = net.Open("Carol", 3);
         VerdictApp dave = net.Open("Dave", 4);
-        PeerStore other = new(net.FolderOf("Alice"));
+        PeerStore other = new(net.FolderOf("Alice"), convertOlder: true);
         PublicIdentity own = OwnOf("Alice");
         PublicIdentity bobIdentity = OwnOf("Bob");
         PublicIdentity daveIdentity = OwnOf("Dave");
@@ -620,7 +620,7 @@ public sealed class PeersSettingsPageTests : IDisposable
     {
         PeerBook changed = new(OwnOf(name));
         changed.Add(peer);
-        new PeerStore(net.FolderOf(name)).Save(changed);
+        new PeerStore(net.FolderOf(name), convertOlder: true).Save(changed);
         return File.ReadAllBytes(PeersFile(name));
     }
 

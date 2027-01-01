@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Verdict.Core;
 using Verdict.Core.Identity;
 using Verdict.Core.Messages;
 using Verdict.Native;
@@ -116,6 +117,26 @@ public sealed class RequestStore
     internal byte[]? CurrentBytes()
     {
         return file.ReadOrNull();
+    }
+
+    /// <summary>True when the file holds a request that only someone with contacts has: one that is not a draft, or
+    /// that names a decider or a consulted person. False when there is no file. It changes neither the folder nor what
+    /// this store knows of the file, and throws as <see cref="Load"/> does.</summary>
+    internal bool PeekNamesContacts()
+    {
+        byte[]? bytes = file.PeekOrNull();
+        int? older = olderVersion;
+        try
+        {
+            return bytes is not null && Parse(bytes).Any(request =>
+                request.Record.Status != RequestStatus.Draft
+                || request.Record.Deciders.Count > 0
+                || request.Record.Consulted.Count > 0);
+        }
+        finally
+        {
+            olderVersion = older;
+        }
     }
 
     private IReadOnlyList<StoredRequest> Parse(byte[] bytes)

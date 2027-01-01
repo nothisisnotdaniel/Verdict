@@ -324,7 +324,7 @@ public sealed class InboundTests : IDisposable
         await ExpectDroppedAsync(trio.B, bobKeys, null);
         Assert.Empty(trio.B.Inbox);
 
-        new PeerStore(trio.Net.FolderOf("Bob")).Change(
+        new PeerStore(trio.Net.FolderOf("Bob"), convertOlder: true).Change(
             bobKeys.Identity("Bob"), book => book.Add(daveKeys.Identity("Dave")));
         Assert.Null(dave.Send(DraftFor(trio.B, "After?")).Error);
         await Network.PollAsync(dave, trio.B);
@@ -342,7 +342,7 @@ public sealed class InboundTests : IDisposable
         PublicIdentity own = bobKeys.Identity("Bob");
         PeerBook withoutAlice = new(own);
         withoutAlice.Add(carolKeys.Identity("Carol"));
-        new PeerStore(trio.Net.FolderOf("Bob")).Save(withoutAlice);
+        new PeerStore(trio.Net.FolderOf("Bob"), convertOlder: true).Save(withoutAlice);
 
         Assert.Null(trio.A.Send(trio.Draft()).Error);
         await trio.A.PollOnceAsync(CancellationToken.None);

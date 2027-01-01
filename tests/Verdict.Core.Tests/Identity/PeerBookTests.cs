@@ -149,10 +149,10 @@ public sealed class PeerBookTests : IDisposable
         PeerBook book = new(Own);
         book.Add(Ann);
         book.Add(new PublicIdentity("Bob \"the\" 🙂", Bob.SigningKey, Bob.SealingKey));
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
 
         store.Save(book);
-        PeerBook loaded = new PeerStore(temp.Path).Load(Own);
+        PeerBook loaded = new PeerStore(temp.Path, convertOlder: true).Load(Own);
 
         Assert.Equal(book.Peers, loaded.Peers);
         Assert.Equal(Own, loaded.Own);
@@ -166,7 +166,7 @@ public sealed class PeerBookTests : IDisposable
     {
         PeerBook book = new(Own);
         book.Add(Ann);
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
         store.Save(book);
         book.Add(Bob);
 
@@ -179,7 +179,7 @@ public sealed class PeerBookTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public void PeersJsonIs0600()
     {
-        new PeerStore(temp.Path).Save(new PeerBook(Own));
+        new PeerStore(temp.Path, convertOlder: true).Save(new PeerBook(Own));
 
         Assert.Equal(
             UnixFileMode.UserRead | UnixFileMode.UserWrite,
@@ -189,13 +189,13 @@ public sealed class PeerBookTests : IDisposable
     [Fact]
     public void LoadWithoutAFileGivesAnEmptyBook()
     {
-        Assert.Empty(new PeerStore(temp.Path).Load(Own).Peers);
+        Assert.Empty(new PeerStore(temp.Path, convertOlder: true).Load(Own).Peers);
     }
 
     [Theory]
     [InlineData("not json")]
     [InlineData("[]")]
-    [InlineData("{\"version\":3,\"peers\":[]}")]
+    [InlineData("{\"version\":4,\"peers\":[]}")]
     [InlineData("{\"version\":1,\"peers\":[1]}")]
     [InlineData("{\"version\":1,\"peers\":[\"verdict-peer-v1.bad\"]}")]
     public void LoadRefusesAnInvalidFile(string text)
@@ -207,7 +207,8 @@ public sealed class PeerBookTests : IDisposable
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
 
-        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+        IdentityException error = Assert.Throws<IdentityException>(
+            () => new PeerStore(temp.Path, convertOlder: true).Load(Own));
 
         Assert.NotEqual("The peer file grants access to group or others.", error.Message);
     }
@@ -219,7 +220,7 @@ public sealed class PeerBookTests : IDisposable
     [InlineData(UnixFileMode.OtherWrite)]
     public void PeersJsonThatGrantsGroupOrOtherAccessIsRefused(UnixFileMode extra)
     {
-        PeerStore store = new(temp.Path);
+        PeerStore store = new(temp.Path, convertOlder: true);
         PeerBook book = new(Own);
         book.Add(Ann);
         store.Save(book);
@@ -239,7 +240,7 @@ public sealed class PeerBookTests : IDisposable
     {
         File.SetUnixFileMode(temp.Path, (UnixFileMode)0b111_101_101);
 
-        new PeerStore(temp.Path).Load(Own);
+        new PeerStore(temp.Path, convertOlder: true).Load(Own);
 
         Assert.Equal((UnixFileMode)0b111_000_000, File.GetUnixFileMode(temp.Path));
     }
@@ -251,10 +252,11 @@ public sealed class PeerBookTests : IDisposable
         string other = Path.Combine(temp.Path, "other");
         PeerBook book = new(Own);
         book.Add(Ann);
-        new PeerStore(other).Save(book);
+        new PeerStore(other, convertOlder: true).Save(book);
         File.CreateSymbolicLink(Path.Combine(temp.Path, "peers.json"), Path.Combine(other, "peers.json"));
 
-        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+        IdentityException error = Assert.Throws<IdentityException>(
+            () => new PeerStore(temp.Path, convertOlder: true).Load(Own));
 
         Assert.Equal("The peer file is a link.", error.Message);
     }
@@ -265,7 +267,8 @@ public sealed class PeerBookTests : IDisposable
     {
         SpecialFiles.MakeFifo(Path.Combine(temp.Path, "peers.json"));
 
-        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+        IdentityException error = Assert.Throws<IdentityException>(
+            () => new PeerStore(temp.Path, convertOlder: true).Load(Own));
 
         Assert.Equal("The peer file is not a regular file.", error.Message);
     }
@@ -275,7 +278,8 @@ public sealed class PeerBookTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(temp.Path, "peers.json"));
 
-        IdentityException error = Assert.Throws<IdentityException>(() => new PeerStore(temp.Path).Load(Own));
+        IdentityException error = Assert.Throws<IdentityException>(
+            () => new PeerStore(temp.Path, convertOlder: true).Load(Own));
 
         Assert.Equal("The peer file is not a regular file.", error.Message);
     }
@@ -284,7 +288,7 @@ public sealed class PeerBookTests : IDisposable
     [UnsupportedOSPlatform("windows")]
     public void PeersJsonOwnedByAnotherUserIsRefused()
     {
-        new PeerStore(temp.Path).Save(new PeerBook(Own));
+        new PeerStore(temp.Path, convertOlder: true).Save(new PeerBook(Own));
         string path = Path.Combine(temp.Path, "peers.json");
 
         // The test cannot chown the file away, so it asks for another owner instead.
@@ -316,11 +320,11 @@ public sealed class PeerBookTests : IDisposable
         string target = Path.Combine(temp.Path, "real");
         PeerBook book = new(Own);
         book.Add(Ann);
-        new PeerStore(target).Save(book);
+        new PeerStore(target, convertOlder: true).Save(book);
         byte[] before = File.ReadAllBytes(Path.Combine(target, "peers.json"));
         string link = Path.Combine(temp.Path, "data");
         Directory.CreateSymbolicLink(link, target);
-        PeerStore store = new(link);
+        PeerStore store = new(link, convertOlder: true);
 
         IdentityException load = Assert.Throws<IdentityException>(() => store.Load(Own));
         IdentityException save = Assert.Throws<IdentityException>(() => store.Save(new PeerBook(Own)));

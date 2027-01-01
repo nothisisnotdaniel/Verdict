@@ -64,6 +64,13 @@ internal sealed class JsonFile
         return OwnerOnlyFile.Read(path, what, 1, maxBytes, invalid, owner, platform);
     }
 
+    /// <summary>As <see cref="ReadOrNull"/>, but without a look at the folder, which the caller has checked: nothing in
+    /// it is created or changed.</summary>
+    public byte[]? PeekOrNull()
+    {
+        return OwnerOnlyFile.ReadOrNull(path, what, 1, maxBytes, invalid, owner, platform);
+    }
+
     /// <summary>Reads the file, passes its bytes (null: no file) to <paramref name="apply"/> and remembers them
     /// unless that throws.</summary>
     public void Load(Action<byte[]?> apply)

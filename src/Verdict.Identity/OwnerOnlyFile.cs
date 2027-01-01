@@ -30,8 +30,23 @@ internal static class OwnerOnlyFile
         string path, string what, long minBytes, long maxBytes, string sizeMessage, uint? owner,
         NativePlatform platform)
     {
-        using SafeFileHandle handle = OpenChecked(path, what, platform)
+        return ReadOrNull(path, what, minBytes, maxBytes, sizeMessage, owner, platform)
             ?? throw new IdentityException(what + " is missing.");
+    }
+
+    /// <summary>As <see cref="Read"/>, but null when nothing is at <paramref name="path"/>. Whether something is there
+    /// is asked of the open itself, so a file that may not be opened is refused and never taken for a missing
+    /// one.</summary>
+    public static byte[]? ReadOrNull(
+        string path, string what, long minBytes, long maxBytes, string sizeMessage, uint? owner,
+        NativePlatform platform)
+    {
+        using SafeFileHandle? handle = OpenChecked(path, what, platform);
+        if (handle is null)
+        {
+            return null;
+        }
+
         NativeFileFacts facts = Describe(handle, what, platform);
         if (facts.Kind == NativeFileKind.Link)
         {
@@ -90,26 +105,27 @@ internal static class OwnerOnlyFile
         }
 
         using SafeFileHandle handle = opened;
-        NativeFileFacts facts = Describe(handle, DataFolder, platform);
-        if (facts.Kind == NativeFileKind.Link)
-        {
-            throw new IdentityException("The data folder is a link.");
-        }
-
-        if (facts.Kind != NativeFileKind.Folder)
-        {
-            throw new IdentityException("The data folder is not a folder.");
-        }
-
-        if (owner is not null && facts.Owner != owner)
-        {
-            throw new IdentityException("The data folder is owned by another user.");
-        }
-
+        CheckDataFolder(handle, owner, platform);
         if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(handle) & GroupOrOther) != 0)
         {
             File.SetUnixFileMode(handle, OwnerFolder);
         }
+    }
+
+    /// <summary>False when nothing is at <paramref name="folder"/>; otherwise refuses what
+    /// <see cref="PrepareFolder"/> refuses, with the same texts. It never creates the folder and never changes its
+    /// mode, and a mode that grants others access is no reason to refuse (the folder is narrowed when it is
+    /// opened).</summary>
+    public static bool IsDataFolder(string folder, uint? owner, NativePlatform platform)
+    {
+        using SafeFileHandle? handle = OpenChecked(folder, DataFolder, platform);
+        if (handle is null)
+        {
+            return false;
+        }
+
+        CheckDataFolder(handle, owner, platform);
+        return true;
     }
 
     /// <summary>Opens <paramref name="folder"/> and refuses (with a fixed <see cref="IdentityException"/>, "The folder
@@ -161,6 +177,25 @@ internal static class OwnerOnlyFile
     public static bool Exists(string path)
     {
         return File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget is not null;
+    }
+
+    private static void CheckDataFolder(SafeFileHandle handle, uint? owner, NativePlatform platform)
+    {
+        NativeFileFacts facts = Describe(handle, DataFolder, platform);
+        if (facts.Kind == NativeFileKind.Link)
+        {
+            throw new IdentityException("The data folder is a link.");
+        }
+
+        if (facts.Kind != NativeFileKind.Folder)
+        {
+            throw new IdentityException("The data folder is not a folder.");
+        }
+
+        if (owner is not null && facts.Owner != owner)
+        {
+            throw new IdentityException("The data folder is owned by another user.");
+        }
     }
 
     private static SafeFileHandle? OpenChecked(string path, string what, NativePlatform platform)

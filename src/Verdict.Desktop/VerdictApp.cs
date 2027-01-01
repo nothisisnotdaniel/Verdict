@@ -117,8 +117,9 @@ internal sealed partial class VerdictApp : IDisposable
     private Task? updateLoop;
     private volatile Texts texts;
 
-    /// <summary>Opens the data folder: creates the keys on first start and loads settings, peers, requests and the
-    /// outbox. Throws <see cref="IdentityException"/> (a fixed text) when a file is refused.</summary>
+    /// <summary>Opens the data folder: creates an empty contacts file and the keys on first start, converts a contacts
+    /// file of an older format, and loads settings, peers, requests and the outbox. Throws
+    /// <see cref="IdentityException"/> (a fixed text) when a file is refused.</summary>
     public VerdictApp(VerdictAppOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -137,6 +138,7 @@ internal sealed partial class VerdictApp : IDisposable
             DeadlineInterval = options.DeadlineInterval,
             IntakeInterval = options.IntakeInterval,
             SyncInterval = options.SyncInterval,
+            ConvertOlderContacts = true,
             PeerStore = options.PeerStore,
             Intake = options.Intake,
             InboundOpenPerAsker = options.InboundOpenPerAsker,

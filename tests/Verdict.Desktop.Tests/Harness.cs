@@ -221,7 +221,8 @@ internal sealed class Network : IDisposable
     /// (job 745): with the lock held by the test, a change fails at once.</summary>
     public PeerStore ImpatientPeers(string name)
     {
-        return new PeerStore(FolderOf(name), NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero);
+        return new PeerStore(
+            FolderOf(name), NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.Zero, convertOlder: true);
     }
 
     /// <summary>A peer store on the data folder <paramref name="name"/> that waits 60 s for the identity lock (job
@@ -230,7 +231,8 @@ internal sealed class Network : IDisposable
     public PeerStore PatientPeers(string name)
     {
         return new PeerStore(
-            FolderOf(name), NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.FromSeconds(60));
+            FolderOf(name), NativeFile.EffectiveUser(), NativePlatform.Current, TimeSpan.FromSeconds(60),
+            convertOlder: true);
     }
 
     /// <summary>Takes the identity lock of the data folder <paramref name="name"/>, as another program on it that

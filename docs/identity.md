@@ -18,7 +18,8 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
   - `ParticipantId.FromSigningKey(key)` (in `Verdict.Core`): the canonical base64url (no padding) of the 32-byte
     signing key, the same text as the peer's relay mailbox.
 - `src/Verdict.Identity/` (BouncyCastle.Cryptography 2.6.2, the relay's version): `BouncyCurve25519`,
-  `InstanceKeys` (implements `IIdentityKeys` and the relay client's `IRelaySigner`), `KeyStore`, `PeerStore`, and
+  `InstanceKeys` (implements `IIdentityKeys` and the relay client's `IRelaySigner`), `KeyStore`, `PeerStore`,
+  `FolderCheck`, and
   internally `OwnerOnlyFile` (file and folder checks) and `NativeFile` (the native open and `fstat`).
   It also holds the desktop's `SettingsStore`, `RequestStore` and `FileOutboxStore` (internally `JsonFile`), checked
   and written like `peers.json` ([desktop.md](desktop.md)). `Verdict.Requests` and
@@ -37,6 +38,9 @@ recipient (architecture: trust and privacy). The relay sees only sealed blobs an
 - A missing key file is created with 32 new random bytes, under the identity lock and through a temp file with a
   random name (see "Two apps, one folder"), then moved to its name without replacing a file that is there. When
   both key files exist they are only read: no lock, no write. A missing folder is created.
+- On a new folder (see "The folder check") `LoadOrCreate` writes an empty `peers.json` before either key, all in one
+  hold of the identity lock. So keys without a contacts file always mean an older Verdict, also after a start that
+  broke off.
 - The data folder (`OwnerOnlyFile.PrepareFolder`, also used by `PeerStore`) is created `0700` when nothing is
   there. Otherwise it is opened without following a link (below) and refused, with nothing created in it, when it
   is a symbolic link ("The data folder is a link."), not a folder ("The data folder is not a folder.") or, on macOS
@@ -250,11 +254,11 @@ again. The flag is advisory (`Envelope.Open` never reads it), so no message is r
 
 ### peers.json
 
-`PeerStore(folder)` keeps the book in `peers.json` (version 2):
+`PeerStore(folder)` keeps the book in `peers.json` (version 3):
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "peers": [
     { "card": "verdict-peer-v1.…", "verified": null },
     { "card": "verdict-peer-v1.…", "verified": "RgK3·uK4n·_3dc" }
@@ -269,36 +273,82 @@ Once a peer was removed (job 1164) the root also has `removed`, written in the s
 ```
 
 Each entry has exactly `id` (a participant id in its canonical text, not the own one) and `name` (1 to 100 UTF-8
-bytes, not blank), each once, and no id twice; anything else is refused with "The peer file is not valid.". The file
-stays version 2 and a file without `removed` loads as before; without a removal it is not written. Builds from before
-job 1164 ignore `removed`, and their next write drops it: the names of removed people are then unknown, nothing else
-is lost.
+bytes, not blank), each once, and no id twice; anything else is refused with "The peer file is not valid.". Without a
+removal `removed` is not written, and a file without it loads.
 
 `verified` is the fingerprint the flag was given for, or null. `Load` marks a peer Verified only when it equals the
 card's `Fingerprint.Of` (signing key and sealing key), so a hand-edited or replaced card, also one in which only the
 sealing key was replaced, loads Unverified. A `verified` written by a build before job 748 (the signing-key-only
-fingerprint) never equals it either: the file loads without error, still version 2 with the same shape and no
-migration, that peer is Unverified, and the next `Save` writes null for it (no `peers.v1.json`). Flags are applied
+fingerprint) never equals it either: the file loads without error, that peer is Unverified, and the next write has
+null for it. Flags are applied
 after every card is added (two peers of one name can both stay Verified). Each entry has exactly `card` (a string)
 and `verified` (a string or null), each once; any other entry (missing or extra property, duplicate, other type) is
 refused with "The peer file is not valid." and the file is left as it is.
 
-A version 1 file (`{"version":1,"peers":["verdict-peer-v1.…", …]}`) loads with every peer Unverified. The next `Save`
-first copies it owner-only to `peers.v1.json` (never over an existing copy), then writes version 2. Older builds
-refuse version 2 (a downgrade); `peers.v1.json` keeps the old file for them.
+**Older formats.** Version 2 has the shape of version 3. A version 1 file (`{"version":1,"peers":["verdict-peer-v1.…",
+…]}`) has cards only, so every peer loads Unverified. Only a store made with `convertOlder: true` reads them, and only
+Verdict makes one (`RequestServiceOptions.ConvertOlderContacts`):
+
+- Verdict converts at its start, in the start's one hold of the identity lock, through the same parser and card checks
+  as every load, so a conversion adds no contact and no mark.
+- The old file is first copied byte for byte, owner-only, to `peers.v1.json` or `peers.v2.json`; an existing copy is
+  never overwritten. Then `peers.json` is replaced. When either write fails or the folder is in use, the old file stays,
+  Verdict starts with its contacts, and the next contact change or start tries again.
+- A start that breaks off in between leaves the old file or the complete new one, never less. A version 3 file is not
+  written again.
+- Every other store refuses version 1 and 2 with "Verdict needs an update." in `Load`, `LoadIfChanged`, `Change` and
+  `Save`, by the same rule as the folder check below, and changes nothing. Any other number is "The peer file is not
+  valid." with and without the switch.
+
+**Older builds.** The number went from 2 to 3 although the shape stayed, so that every older build refuses the file:
+one from before job 1164 would drop `removed` at its next write. An older build does not start on a version 3 file, and
+one that is already running changes no contact. `tests/OldBuilds/run.sh` shows this with the real code of `v0.2.0` and
+`f18fd4c`; run it by hand when the contacts file changes (it is not part of CI).
+
+**Quit an old Verdict before you update, because one that is still running can write its other files.** Only
+`peers.json` is protected by its number; `requests.json`, `outbox.json` and `settings.json` are not.
+
+To go back to an older build, quit Verdict and put the copy back as `peers.json`; contacts added since are not in it.
 
 `Load` first checks an existing data folder as `KeyStore` does (a link, not a folder or another owner is refused; a
-wider folder is narrowed to `0700`); `Save` checks it the same way and creates a missing one. `Save` takes the
-identity lock, writes a temp file with a random name owner-only (`0600` on Unix, from creation) and moves it over
-`peers.json` (see "Two apps, one folder", also for `Change` and `LoadIfChanged`). A save that would be over
-1 MiB is refused with "The peer file is not valid.", and the old file stays. `Load(own)` gives an
-empty book when there is no file, reads each card through `PeerCard.Parse` and `PeerBook.Add`, and refuses an empty
-file or one over 1 MiB, any other shape, a version other than 1 or 2, or a bad card with `IdentityException`. The peer book is the trust
-anchor (only its keys can sign a message `Open` accepts), so `Load` reads `peers.json` through the same
-`OwnerOnlyFile.Read` as a key file, with every check on the open handle: "The peer file is a link.", "The peer file
-is not a regular file." (a folder, a FIFO or device), "The peer file is owned by another user." and "The peer file
-grants access to group or others." (macOS and Linux), "The peer file is not valid." (the size), "The peer file
-could not be opened." and "The peer file could not be checked."
+wider folder is narrowed to `0700`); `Save` checks it the same way and creates a missing one. `Save` takes the identity
+lock, writes a temp file with a random name owner-only (`0600` on Unix, from creation) and moves it over `peers.json`
+(see "Two apps, one folder", also for `Change` and `LoadIfChanged`). A save that would be over 1 MiB is refused with
+"The peer file is not valid.", and the old file stays. `Load(own)` gives an empty book when there is no file, reads each
+card through `PeerCard.Parse` and `PeerBook.Add`, and refuses an empty file or one over 1 MiB, any other shape, a
+version other than 1, 2 or 3, or a bad card with `IdentityException`. The peer book is the trust anchor (only its keys
+can sign a message `Open` accepts), so `Load` reads `peers.json` through the same `OwnerOnlyFile.Read` as a key file,
+with every check on the open handle: "The peer file is a link.", "The peer file is not a regular file." (a folder, a
+FIFO or device), "The peer file is owned by another user." and "The peer file grants access to group or others." (macOS
+and Linux), "The peer file is not valid." (the size), "The peer file could not be opened." and "The peer file could not
+be checked."
+
+### The folder check
+
+`FolderCheck.Look(folder)` tells a program what a data folder is before it opens it. It only reads: no file or folder is
+created, no mode changed and no lock taken, so it also answers while another program holds the folder, and it never
+throws for what the folder holds. `PeerStore` without the switch and `RequestService` refuse by the same check. The
+first matching row counts. "Signs" of earlier contacts are `peers.v1.json`, `peers.v2.json`, or a request in
+`requests.json` that is not a draft or that names a decider or consulted person.
+
+| Folder | `FolderState` |
+|--------|---------------|
+| a link, not a folder or another user's; `peers.json` unsafe, damaged or of a version other than 1, 2, 3 | `Unreadable` |
+| `peers.json` of version 1 or 2 | `NeedsUpdate` |
+| version 3, both keys | `Ready` |
+| version 3, a key missing, no contact, no removed name, no signs (a first start that broke off) | `NewFolder` |
+| version 3, a key missing, otherwise | `Unreadable` |
+| no `peers.json`, and `requests.json` is needed for the answer but can't be read | `Unreadable` |
+| no `peers.json`, signs | `ContactsMissing` |
+| no `peers.json`, no signs, at least one key | `NeedsUpdate` |
+| anything else, also a missing or empty folder | `NewFolder` |
+
+- The keys are looked at before `peers.json`, so a first start running beside the check is not taken for an old Verdict.
+- The check reads no key content, so a card with the instance's own key is found only when the folder is opened.
+- On keys without a contacts file and without signs, Verdict writes the empty file at its start. With signs it starts as
+  before but writes none, and the folder stays `ContactsMissing` until the file is put back or a contact is added.
+- The fixed texts are "Verdict needs an update." (`PeerStore.NeedsUpdate`), "The contacts file is missing."
+  (`PeerStore.ContactsMissing`) and "A key file is missing.", besides those of an unreadable file.
 
 ## Two apps, one folder
 
@@ -411,7 +461,8 @@ programs until both are updated; nothing else breaks, and no message is refused.
 `peers.json` only and writes the other files from its own memory, so it drops what the other program saved there. A
 Verdict from before job 745 takes no lock, writes `<file>.new` (which a newer program deletes as a leftover, so the older
 one's save fails) and replaces the whole `peers.json` with the book it loaded at its start, which drops a peer the other
-app added since. Update Verdict before Context shares its data folder.
+app added since. A `peers.json` of version 3 enforces this for programs started later ("Older builds"). Update Verdict
+before Context shares its data folder: until Verdict has converted it, Context is refused.
 
 The app (`RequestService`) uses `Change` for `AddPeer`, `MarkPeerVerified` and `RemovePeerVerification` (the mark
 checks, inside the change, that the saved card still has the compared name and fingerprint, job 822) and `LoadIfChanged`

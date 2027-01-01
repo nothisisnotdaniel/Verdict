@@ -809,7 +809,7 @@ public sealed class InviteReplyTests : IDisposable
 
         Assert.False(taken);
         Assert.Empty(alice.Peers);
-        Assert.False(File.Exists(PeersFile("Alice")));
+        ContactsFolder.AssertNoContacts(net.FolderOf("Alice"));
         Assert.Equal(code, alice.Invite!.Code);
         Assert.Null(alice.InviteAcceptedBy);
         Assert.Equal(0, alice.RefusedCount);

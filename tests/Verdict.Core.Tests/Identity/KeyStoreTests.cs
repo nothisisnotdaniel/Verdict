@@ -38,7 +38,7 @@ public sealed class KeyStoreTests : IDisposable
         Assert.Equal(first.SigningKey, second.SigningKey);
         Assert.Equal(first.SealingKey, second.SealingKey);
         string[] files = Directory.GetFiles(temp.Path).Select(file => Path.GetFileName(file)).Order().ToArray();
-        Assert.Equal(new[] { "identity.lock", "sealing.key", "signing.key" }, files);
+        Assert.Equal(new[] { "identity.lock", "peers.json", "sealing.key", "signing.key" }, files);
     }
 
     // Job 745 AC-9: eight stores that create the keys of one empty folder at the same time all return the same
@@ -99,7 +99,7 @@ public sealed class KeyStoreTests : IDisposable
             .Select(file => Path.GetFileName(file))
             .Order(StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { "identity.lock", "sealing.key", "signing.key" }, files);
+        Assert.Equal(new[] { "identity.lock", "peers.json", "sealing.key", "signing.key" }, files);
     }
 
     [Fact]
