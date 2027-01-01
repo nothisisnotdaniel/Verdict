@@ -120,8 +120,11 @@ docs file is listed under `## Docs` below. Agents read only the docs their job t
   update settings, channels, `update.log`, the trust model.
 - `docs/decisions/README.md`: the index of the decision records (`docs/decisions/NNN-<slug>.md`) that `/factory grill` writes; read the records whose item or topic your job touches.
 - `docs/glossary.md`: the terms of the project and what each one means.
+- `docs/security-checklist.md`: the security points every spec and build of this project is checked against.
 
 ## Lessons
 - German texts use formal Sie, like the strings next to them in Strings.de.resx and Fixed.de.resx.
 - In bUnit page tests, find and act through `StaleClick` (`Click`, `Change`, `Act` in `tests/Verdict.Desktop.Tests/StaleClick.cs`); don't write another retry.
 - Full local test runs crash test hosts on this machine. Instead of the full run in **Test command**, run each test project that covers the code you changed, dependents included (a change in `src/Verdict.Core` needs the Core, Desktop and Relay tests), one at a time, with the same --blame-hang options; GitHub CI runs the full suite.
+- After an edit, rewrap the changed paragraph or comment to the file's usual width, at most 120 characters a line, before you commit.
+- A readme packed into a NuGet package uses full repository URLs, never relative links, and holds no job numbers or test notes.
