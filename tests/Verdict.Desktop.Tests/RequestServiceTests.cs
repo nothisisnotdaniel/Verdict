@@ -71,8 +71,7 @@ public sealed class RequestServiceTests : IDisposable
         Assert.Empty(await mailbox.FetchAsync(CancellationToken.None));
         Assert.Null(alice.Send(Draft(dora.OwnId)).Error);
         await Network.PollAsync(alice);
-        string block = Path.Combine(Folder, "requests.json.new");
-        Directory.CreateDirectory(block);
+        BlockedWrites.Block(dora.Store);
 
         await dora.PollOnceAsync(CancellationToken.None);
 
@@ -80,7 +79,7 @@ public sealed class RequestServiceTests : IDisposable
         Assert.Empty(dora.Inbox);
         Assert.Equal(0, dora.RefusedCount);
 
-        Directory.Delete(block);
+        dora.Store.BeforeWrite = null;
         await dora.PollOnceAsync(CancellationToken.None);
 
         Assert.Empty(await mailbox.FetchAsync(CancellationToken.None));
@@ -115,7 +114,7 @@ public sealed class RequestServiceTests : IDisposable
         string theme = dora.Host.Theme;
         string file = Path.Combine(Folder, "settings.json");
         byte[] before = File.ReadAllBytes(file);
-        Directory.CreateDirectory(file + ".new");
+        BlockedWrites.Block(dora.SettingsFile);
 
         Assert.Null(dora.SaveHostSettings(host => host));
         Assert.Equal(
@@ -142,23 +141,23 @@ public sealed class RequestServiceTests : IDisposable
         Assert.Equal(0, time.Timers);
     }
 
-    // AC-10: with everything off and no relay, Start starts no timer at all, so no timed check can run.
+    // AC-10: with everything off and no relay, Start runs only the loop that looks for another program's changes
+    // (job 1159), which leaves these folders alone.
     [Fact]
-    public void WithTheSwitchesOffStartingRunsNoTimedCheckAndLeavesTheFoldersAlone()
+    public void WithTheSwitchesOffStartingRunsOnlyTheSyncLoopAndLeavesTheFoldersAlone()
     {
         CountingTime time = new(net.Clock);
 
         using (RequestService off = new(With(net.ServiceOptions("Dora", 4, relay), time, on: false)))
         {
             off.Start();
+            Assert.Equal(1, time.Timers);
             net.Clock.Advance(TimeSpan.FromHours(1));
 
             Assert.Equal(0, off.TakeIntake());
             Assert.False(Directory.Exists(IntakePath));
             Assert.False(Directory.Exists(StatusPath));
         }
-
-        Assert.Equal(0, time.Timers);
     }
 
     // AC-10: folders that are there, with a question to take and a status to write, stay as they are.
@@ -213,7 +212,7 @@ public sealed class RequestServiceTests : IDisposable
         Assert.Equal(1, app.TakeIntake());
         app.Start();
 
-        Assert.Equal(2, time.Timers);
+        Assert.Equal(3, time.Timers);
         Assert.Single(Directory.GetFiles(StatusPath));
     }
 
@@ -251,7 +250,8 @@ public sealed class RequestServiceTests : IDisposable
         Assert.Equal(
             [
                 "ContextStatusOn", "Curve", "DeadlineInterval", "DeadlinesOn", "Folder", "Http", "Intake",
-                "IntakeInterval", "IntakeOn", "Nonces", "PeerStore", "PollInterval", "Random", "Time", "Words",
+                "IntakeInterval", "IntakeOn", "Nonces", "PeerStore", "PollInterval", "Random", "SyncInterval", "Time",
+                "Words",
             ],
             names);
     }

@@ -212,10 +212,7 @@ public sealed class IntakeLockTests : IDisposable
         string b = solo.Drop("b.json", IntakeTests.Pushed("B?"));
         string bad = solo.Drop("c.json", Encoding.UTF8.GetBytes("{\"version\":1,"));
 
-        // JsonFile.Write deletes requests.json.new with File.Delete first, which throws for a directory.
-        string blocker = requests + ".new";
-        Directory.CreateDirectory(blocker);
-        File.WriteAllBytes(Path.Combine(blocker, "x"), [1]);
+        BlockedWrites.Block(solo.App);
         try
         {
             Assert.Equal(0, solo.App.TakeIntake());
@@ -231,7 +228,7 @@ public sealed class IntakeLockTests : IDisposable
         }
         finally
         {
-            Directory.Delete(blocker, recursive: true);
+            BlockedWrites.Allow(solo.App);
         }
 
         Assert.Equal(2, solo.App.TakeIntake());

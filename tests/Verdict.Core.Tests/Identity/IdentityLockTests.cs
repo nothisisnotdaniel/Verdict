@@ -129,11 +129,13 @@ public sealed class IdentityLockTests : IDisposable
         string[] leftovers =
         [
             "peers.json." + hex + ".tmp", "signing.key." + hex + ".tmp", "sealing.key." + hex + ".tmp",
-            "peers.json.new", "signing.key.new", "sealing.key.new",
+            "peers.json.new", "signing.key.new", "sealing.key.new", "requests.json." + hex + ".tmp",
+            "requests.json.new", "outbox.json." + hex + ".tmp", "commit.json." + hex + ".tmp",
+            "invites.json." + hex + ".tmp",
         ];
         string[] others =
         [
-            "notes.tmp", "peers.json.short.tmp", "requests.json." + hex + ".tmp", "requests.json.new",
+            "notes.tmp", "peers.json.short.tmp", "notes.json." + hex + ".tmp", "notes.json.new",
             "peers.json." + hex + ".bak",
         ];
         foreach (string name in leftovers.Concat(others))

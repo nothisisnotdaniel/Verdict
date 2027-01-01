@@ -29,11 +29,14 @@ The folder holds, all owner-only (0600 files in a 0700 folder on Unix, checked l
 | `intake/` | `IntakeFolder` | questions pushed from Context, one `<id>.json` each, taken and deleted by `TakeIntake` ([intake.md](intake.md)) |
 | `context-status/` | `ContextStatusFolder` | how each question from Context stands, one `<request id>.json` each, for Context to read ([context-status.md](context-status.md)) |
 | `outbox.json` | `FileOutboxStore` | the relay outbox (`IOutboxStore`): blobs until delivered, then state only |
+| `commit.json` | `RequestCommit` | only while a request and its messages are saved, or after a crash in between; the next program that changes something finishes it ([identity.md](identity.md)) |
+| `invites.json` | `InviteMarkers` | a random id and the expiry of each open invite, never the code ([identity.md](identity.md)) |
+| `identity.lock`, `relay.lock`, `intake.lock` | `IdentityLock`, `FolderLock` | empty; who writes, polls the relay or takes intake files ([identity.md](identity.md)) |
 
-Every store writes a `.new` file (created owner-only) and renames it over the old one; the key files and
-`peers.json`, which Context may write too, instead go through the identity lock (`identity.lock` in the same
-folder) and a temp file with a random name ([identity.md](identity.md), "Two apps, one folder"). A file that is a
-link, not a
+Another program, for example Context, may use the folder at the same time (job 1159). So the keys, `peers.json`,
+`requests.json`, `outbox.json`, `settings.json`, `commit.json` and `invites.json` are written under the identity lock
+(`identity.lock` in the same folder), through a temp file with a random name that is renamed over the old one
+([identity.md](identity.md), "Two apps, one folder"). A file that is a link, not a
 regular file, owned by another user, open to group or others, over its size limit (settings 64 KiB, requests
 64 MiB, outbox 96 MiB) or of another shape or version is refused with a fixed `IdentityException` ("The request
 file is not valid.", "The outbox file is a link.", ...) and left as it is.
@@ -47,9 +50,12 @@ language, the update settings and the update loop. The service writes `settings.
 it through `SaveHostSettings`. The pages use both; tests drive them directly.
 
 `RequestService` takes the folder, the clock
-(`TimeProvider`), `IRandomSource`, `INonceSource`, the curve and the `HttpClient`. One lock guards its state; every
-change is made on a copy (`DecisionRequest.FromRecord`), saved to `requests.json`, then the new outbox items are
-added to `outbox.json`; when a save fails nothing changes and the action returns "The change could not be saved.".
+(`TimeProvider`), `IRandomSource`, `INonceSource`, the curve and the `HttpClient`. One lock guards its state. Every
+change takes the identity lock, reads again what another program saved, is made on a copy
+(`DecisionRequest.FromRecord`) and is saved to `requests.json` together with its new items in `outbox.json`: both or
+neither, also after a crash. When a save fails nothing changes and the action returns "The change could not be
+saved."; when another program holds the folder for more than 2 s it returns `FolderInUse` and the page keeps the typed
+text. What another program saved shows after at most 2 s ([requests.md](requests.md), "Two programs, one folder").
 When the save stopped because the one-time copy of an older `requests.json` (`requests.v<n>.json`) could not be
 written, the action returns `CopyFailed` instead: "The backup copy of the request file could not be written, so the
 change was not saved." (German: "Die Sicherungskopie der Anfragedatei konnte nicht geschrieben werden, daher wurde die
@@ -135,11 +141,10 @@ Actions return null or a fixed text (never peer text):
   `Receive` releases the state lock, waits up to `RequestService.InviteReplyLockWait` (2 s, a constant, no setting)
   for the identity lock on the poller's thread, then takes the state lock again and handles the same blob anew
   holding both, identity lock first as every peer change does (peers.json is read again and the invite looked up
-  again, so nothing is applied twice). UI peer changes that take the lock around every poll so no longer delay the
+  again, so nothing is applied twice). Since job 1159 every other kind waits for the lock in the same way, because its
+  result is saved under it. UI peer changes that take the lock around every poll so no longer delay the
   reply for ever, and the UI never waits for the poller. When the lock stays held past the wait, `Receive` returns
-  false: the blob stays on the relay, the invite stays open and the next poll tries again. Other kinds never wait:
-  only an `invite-reply` changes `peers.json`, and its kind is known only after the blob is opened under the state
-  lock.
+  false: the blob stays on the relay, the invite stays open and the next poll tries again.
 - `TakeIntake()`, `DiscardDraft(key)`: drafts pushed from Context ([intake.md](intake.md)); `Send` with
   `ProposeDraft.DraftKey` opens that draft (same id and source) instead of a new request ("The draft is not known.").
 - `Send(draft)`: builds the request (id: 16 bytes from `IRandomSource`, base64url; option ids `o1`, `o2`, ...;
@@ -159,11 +164,13 @@ Actions return null or a fixed text (never peer text):
   the decision once the asker's update arrives. A verdict is final: once the asker has it (its own record, or the
   asker's latest update lists the decider in `answered`) `GiveVerdict` refuses ("Your verdict is already given.").
   Until then the control shows "Your verdict is sent; the proposer has not taken it yet." and, while the rule allows a
-  verdict on the decider's clock, a "Send again" button that sends the same option again (a different one is
-  refused). So a verdict the asker dropped, for example because its clock had not yet passed the deadline, is not
-  stuck; a copy the asker already took is dropped there as an identical repeat (job 729): deleted from the relay,
-  nothing changed or answered, and not counted as refused, so a good-faith resend does not look like a forged one.
-  It counts in Repeated verdicts instead (job 866, see "Every other blob is dropped" below).
+  verdict on the decider's clock, a "Send again" button (`ResendVerdict(key)`) that sends the saved option again,
+  without its reason. `GiveVerdict` itself never sends again. When another program on the folder answered first it
+  returns `AnsweredElsewhere` and saves nothing (job 1159). So a verdict the asker dropped, for example because its
+  clock had not yet passed the deadline, is not stuck; a copy the asker already took is dropped there as an identical
+  repeat (job 729): deleted from the relay, nothing changed or answered, and not counted as refused, so a good-faith
+  resend does not look like a forged one. It counts in Repeated verdicts instead (job 866, see "Every other blob is
+  dropped" below).
 
 - Comment cap (job 996): a participant that already holds `MaxComments` (200) comments of its own on the request, in
   every round of the asker's latest update, gets "You already have 200 comments on this request." from `Comment`;
@@ -245,7 +252,11 @@ book as on a first start ([identity.md](identity.md), "Two apps, one folder"). S
 `RequestService.PeerFileUnreadable` (job 819, in memory only, false at start), which shows the peer file banner (see
 "Pages"); while it is set, every finished poll reads `peers.json` again the same way (`LoadIfChanged`, under the
 state lock), and the first read that succeeds, there or in `Receive`, clears it, also when no mail is waiting.
-`Changed` is raised each time it flips. Nothing else about `Receive` changes. A blob is taken only when:
+`Changed` is raised each time it flips. `requests.json` and `outbox.json` are treated the same way (job 1159,
+`RequestFileUnreadable` and `OutboxFileUnreadable`), and so is a left `commit.json` that cannot be read
+(`CommitFileUnreadable`): while one of them cannot be read or is gone, no action saves
+anything, nothing creates the file again and all mail stays on the relay. Nothing else about `Receive` changes. A blob
+is taken only when:
 
 - it opens (`Envelope.Open`: addressed to this instance, signed by a peer);
 - `invite-reply` (job 749, [identity.md](identity.md) "Invite code"): the one kind taken from a sender that is not
@@ -270,10 +281,12 @@ state lock), and the first read that succeeds, there or in `Receive`, clears it,
   reply per invite; `Invite` reads null when it was the shown one), sets `InviteAcceptedBy` (and
   `InviteAcceptedWarning` for a peer added Unverified for its name) and fires `Changed`.
   A refused reply is counted and deleted like every refused blob, uses up no invite, changes no peer and is
-  never answered. When `peers.json` cannot be saved, `Receive` returns false: the blob stays on the relay and the
-  invite stays open for the next poll. When the identity lock is busy, the reply waits for it up to
-  `InviteReplyLockWait` (2 s) with the state lock released, then is handled again holding it; when the lock stays
-  held past that, it is the same as a failed save (see "The wait for the identity lock" above);
+  never answered. A reply that matches no invite of this program stays on the relay, uncounted, while `invites.json`
+  lists an open invite of another program (job 1159, [identity.md](identity.md)). When `peers.json` cannot be saved,
+  `Receive` returns false: the blob stays on the relay and the invite stays open for the next poll. When the identity
+  lock is busy, the reply waits for it up to `InviteReplyLockWait` (2 s) with the state lock released, then is handled
+  again holding it; when the lock stays held past that, it is the same as a failed save (see "The wait for the identity
+  lock" above);
 - `request`: it names this instance as decider or consulted, and its (asker, id) is new;
 - `update`: it comes from the asker of a known request and its revision is above the stored one;
 - `comment`: it is for a request this instance asked, from a participant, with a comment id not taken from that
@@ -446,7 +459,15 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   it. The page has no `<select>`. The verdict panel has the optional reason and "Give verdict"; once the verdict is
   sent, or while the rule does not allow one yet (consult then owner, before every consulted person commented and
   before the deadline), the radios and the controls are disabled and the panel shows why (`role="status"`). A sent
-  verdict that the asker has not taken yet has "Send again". A decider without a verdict on an open request sees
+  verdict that the asker has not taken yet has "Send again". When the answer was given in another program on the data
+  folder (job 1159; found at a click, or by the sync while a card is chosen or a reason or comment typed but not sent),
+  the page shows that answer and a notice (`section.answered-elsewhere`, for the asker's own decision where "Decide as
+  proposer" was, for a decider, also an asker who is one, above the verdict panel) with "This request was already answered in another app on this computer. Your
+  answer was not sent." (`role="status"`; German: "Diese Anfrage wurde bereits in einer anderen App auf diesem Computer
+  beantwortet. Ihre Antwort wurde nicht gesendet.") and, as text to select, the typed reason (`.unsent-reason`) and
+  comment (`.unsent-comment`). It also shows when that answer closed the request, and never for an answer given on
+  this page or on a page with nothing unsent. Its `role="status"` paragraph is always in the DOM, empty and visually
+  hidden without a notice, so a screen reader announces the text. A decider without a verdict on an open request sees
   "Reminder: your verdict is due by <deadline>." once it took a reminder (the asker as decider: from the reminder
   time). An escalated request says "The deadline passed; you decide." to the asker, with "Decide as proposer" for the
   chosen card, and "The deadline passed; the proposer decides." to everyone else. Participants show as chips (initial,
@@ -570,7 +591,11 @@ have an `aria-label` ("Option 2 title", "Role for <name>", "Choose <option>", ..
   stellen Sie peers.json wieder her."). A fixed text only: no path, no exception text, no peer text. Its CSS rule
   takes the escalated notice's tokens (`--status-escalated-bg/-border/-fg`). It goes by itself after the next poll
   once the file can be read again; it is not shown for the start error, for `AddPeer`/`MarkPeerVerified`/`RemovePeerVerification` failures
-  or for other files.
+  or for `settings.json`. While `RequestFileUnreadable` or `OutboxFileUnreadable` is set, a second line of the same look
+  (`.request-file-banner`, `.outbox-file-banner`) names `requests.json` or `outbox.json`: "Your requests can't be read,
+  so nothing is saved and new mail isn't received. Check the data folder or restore requests.json." and "Your unsent
+  messages can't be read, ..." (job 1159). `CommitFileUnreadable` shows `.commit-file-banner`: "An interrupted save
+  can't be read, so nothing is saved and new mail isn't received. Check the file commit.json in the data folder."
 - **Settings**: groups in the mockup's order (job 741). Profile (`section.profile`, `aria-label` "Profile"): name
   and relay URL with the one-line relay state below it (`.relay-inline-status`, see "Relay state"), saved by one
   Save; three metric cards side by side (`.metrics-grid`, three columns): Refused messages (count and last reason),
@@ -771,6 +796,11 @@ folder of the earlier code; the other tests here drive the same service through 
 (`tests/Verdict.DecisionUi.Tests/`) packs the five libraries and runs `tests/RequestHost`, which knows only the
 packages: a proposer and a decider exchange a request over a relay in memory, a request from an unknown sender and one
 with a changed byte are refused, and `--break byte` and `--break stranger` show that a failing step exits non-zero.
+It also kills a host in the middle of a poll and checks that another one on the same folder sends its answer once.
+
+Two programs on one folder (job 1159): `SharedFolderTests` opens two instances on Bob's folder (`Network.Open` twice
+with one name and two seeds), `SharedRequestPageTests` has the request page and the banners, and
+`SharedFolderFilesTests` (Core.Tests) the commit journal, the invite list and the two extra locks.
 
 `tests/Verdict.Desktop.Tests/` (bUnit 2.13.3, with `Microsoft.Extensions.Validation` 10.0.16 pinned for
 GHSA-rqwp-67g9-2w53): `Network` runs one real relay in `WebApplicationFactory` with the fake clock and opens

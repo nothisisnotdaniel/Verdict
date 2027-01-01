@@ -2060,12 +2060,31 @@ body {
   color: var(--status-reminder-fg);
 }
 
-/* The peers file banner on every page (docs/desktop.md, "Peer file banner") uses the escalated notice's tokens. */
+/* The banners on every page for peers.json, requests.json, outbox.json and commit.json (docs/desktop.md, "Peer file
+   banner") use the escalated notice's tokens. */
 .notice.escalated,
 .notice.peer-file-banner {
   background-color: var(--status-escalated-bg);
   border-color: var(--status-escalated-border);
   color: var(--status-escalated-fg);
+}
+
+.answered-elsewhere {
+  margin-top: var(--space-4);
+}
+
+.answered-elsewhere p {
+  margin: 0;
+}
+
+.answered-elsewhere .unsent-label {
+  margin-top: var(--space-2);
+}
+
+.unsent-reason,
+.unsent-comment {
+  color: var(--text-primary);
+  user-select: text;
 }
 
 .action-row {

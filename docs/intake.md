@@ -86,7 +86,12 @@ One call runs in four steps, so the pages and actions never wait for the folder 
 3. After a successful save the taken files are deleted, outside the app lock.
 4. Only when a delete failed, the app lock is taken once more to count it ("The pushed file could not be deleted.").
 
-Two locks are involved. The **intake lock** (private to `RequestService`) is held over steps 1 to 4, so two
+Since job 1159 another program may work on the same folder. A call first tries `intake.lock` once
+([identity.md](identity.md), "Two apps, one folder"); when another program holds it, the call returns 0 and the next
+scan tries again. The lock is held over steps 1 to 4, and step 2 also takes the identity lock, so a file becomes one
+draft, whichever program takes it.
+
+Two locks in memory are involved. The **intake lock** (private to `RequestService`) is held over steps 1 to 4, so two
 `TakeIntake()` calls never overlap and one file never becomes two drafts. The **app lock** is taken only in steps 2
 and 4. The order is always intake lock, then app lock; no code takes the intake lock while it holds the app lock.
 `Changed` is raised once, after both are released, by a call that took a file or counted a refusal.

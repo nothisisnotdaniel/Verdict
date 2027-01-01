@@ -39,8 +39,6 @@ public sealed class RequestCopyFailureTests : IDisposable
 
     private string CopyPath => Path.Combine(Folder, RequestStore.CopyFileName(Older));
 
-    private string Block => CopyPath + ".new";
-
     public void Dispose()
     {
         pages.Dispose();
@@ -48,14 +46,14 @@ public sealed class RequestCopyFailureTests : IDisposable
     }
 
     // AC-1: the store throws RequestCopyException with exactly the fixed text; requests.json keeps its bytes and
-    // neither the copy nor requests.json.new exists afterwards.
+    // neither the copy nor a temp file exists afterwards.
     [Fact]
     public async Task Save_CopyBlocked_ThrowsCopyExceptionAndWritesNothing()
     {
         await AskAsync();
         byte[] older = MakeOlder();
-        Directory.CreateDirectory(Block);
         RequestStore store = new(Folder);
+        BlockedWrites.Block(store, RequestStore.CopyFileName(Older));
         IReadOnlyList<StoredRequest> loaded = store.Load();
 
         RequestCopyException error = Assert.Throws<RequestCopyException>(() => store.Save(loaded));
@@ -66,11 +64,10 @@ public sealed class RequestCopyFailureTests : IDisposable
         Assert.Null(error.InnerException);
         Assert.Equal(older, File.ReadAllBytes(RequestsPath));
         Assert.False(File.Exists(CopyPath));
-        Assert.False(File.Exists(RequestsPath + ".new"));
-        Assert.False(Directory.Exists(RequestsPath + ".new"));
+        Assert.Empty(Directory.GetFiles(Folder, "*.tmp"));
 
         // The copy is tried again on the next save of the same store.
-        Directory.Delete(Block);
+        store.BeforeWrite = null;
         store.Save(loaded);
         Assert.Equal(older, File.ReadAllBytes(CopyPath));
         Assert.Equal(RequestStore.Version, VersionOnDisk());
@@ -84,8 +81,8 @@ public sealed class RequestCopyFailureTests : IDisposable
     {
         string key = await AskAsync();
         byte[] older = MakeOlder();
-        Directory.CreateDirectory(Block);
         alice = Restart();
+        BlockedWrites.Block(alice, RequestStore.CopyFileName(Older));
         long revision = alice.Find(key)!.Revision;
         List<string> outbox = OutboxIds();
 
@@ -99,7 +96,7 @@ public sealed class RequestCopyFailureTests : IDisposable
         Assert.Equal(older, File.ReadAllBytes(RequestsPath));
         Assert.False(File.Exists(CopyPath));
 
-        Directory.Delete(Block);
+        BlockedWrites.Allow(alice);
         Assert.Null(alice.Comment(key, "One more thing."));
 
         Assert.Equal(older, File.ReadAllBytes(CopyPath));
@@ -115,7 +112,7 @@ public sealed class RequestCopyFailureTests : IDisposable
         string key = await AskAsync();
         Assert.Equal(RequestStore.Version, VersionOnDisk());
         byte[] before = File.ReadAllBytes(RequestsPath);
-        Directory.CreateDirectory(RequestsPath + ".new");
+        BlockedWrites.Block(alice);
 
         Assert.Equal(RequestService.SaveFailed, alice.Comment(key, "One more thing."));
 
@@ -153,8 +150,8 @@ public sealed class RequestCopyFailureTests : IDisposable
     {
         string key = await AskAsync();
         byte[] older = MakeOlder();
-        Directory.CreateDirectory(Block);
         alice = Restart();
+        BlockedWrites.Block(alice, RequestStore.CopyFileName(Older));
         int refused = alice.RefusedCount;
         RelayClient mailbox = net.ClientFor(
             new KeyStore(Instances.Curve, new FixedRandomSource(99)).LoadOrCreate(Folder));
@@ -171,7 +168,7 @@ public sealed class RequestCopyFailureTests : IDisposable
         Assert.Equal(older, File.ReadAllBytes(RequestsPath));
         Assert.False(File.Exists(CopyPath));
 
-        Directory.Delete(Block);
+        BlockedWrites.Allow(alice);
         await Network.PollAsync(alice);
 
         Assert.Empty(await mailbox.FetchAsync(CancellationToken.None));
@@ -188,8 +185,8 @@ public sealed class RequestCopyFailureTests : IDisposable
     {
         string key = await AskAsync();
         MakeOlder();
-        Directory.CreateDirectory(Block);
         alice = Restart();
+        BlockedWrites.Block(alice, RequestStore.CopyFileName(Older));
         Assert.Null(alice.SetLanguage(language));
         IRenderedComponent<RequestPage> page = pages.Render<RequestPage>(alice, p => p.Add(x => x.Key, key));
         page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("textarea.comment-text")), Wait.Limit);

@@ -9,6 +9,7 @@ namespace RequestHost;
 internal sealed class MemoryRelay : HttpMessageHandler
 {
     private readonly Dictionary<string, List<StoredBlob>> mailboxes = [];
+    private TaskCompletionSource? fetchHeld;
     private int posted;
 
     /// <summary>How many blobs were posted since the start.</summary>
@@ -18,6 +19,13 @@ internal sealed class MemoryRelay : HttpMessageHandler
     public int Waiting(string id)
     {
         return Mailbox(id).Count;
+    }
+
+    /// <summary>From now on no fetch is answered; the task ends when the first one waits.</summary>
+    public Task HoldFetches()
+    {
+        fetchHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return fetchHeld.Task;
     }
 
     /// <summary>Changes one byte in the middle of the newest blob for <paramref name="id"/>.</summary>
@@ -47,6 +55,12 @@ internal sealed class MemoryRelay : HttpMessageHandler
 
         if (request.Method == HttpMethod.Get)
         {
+            if (fetchHeld is not null)
+            {
+                fetchHeld.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancel);
+            }
+
             return Json(HttpStatusCode.OK, JsonSerializer.Serialize(
                 mailbox.Select(stored => new
                 {

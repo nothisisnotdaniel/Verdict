@@ -283,11 +283,12 @@ could not be opened." and "The peer file could not be checked."
 
 ## Two apps, one folder
 
-Verdict and Context can run at the same time on one data folder, with one identity and one peer book (job 745).
-Three rules keep them from damaging each other's files. They cover `signing.key`, `sealing.key` and `peers.json`
-only; the other files of the folder belong to one app each.
+Verdict and Context can run at the same time on one data folder, with one identity and one peer book (job 745) and,
+since job 1159, one set of requests, unsent messages and settings. The rules below keep them from damaging each
+other's files. They cover `signing.key`, `sealing.key`, `peers.json`, `requests.json`, `outbox.json`, `settings.json`,
+the one-time copies of older versions, `commit.json` and `invites.json`.
 
-**The lock.** Every write of those three files holds `identity.lock`, a file in the data folder (`IdentityLock`):
+**The lock.** Every write of those files holds `identity.lock`, a file in the data folder (`IdentityLock`):
 
 - macOS and Linux: an exclusive `flock` on the open file, taken without blocking. It works between processes and
   between two opens in one process, and the system ends it when the holder exits or crashes. Windows: the file is
@@ -310,7 +311,7 @@ only; the other files of the folder belong to one app each.
 know the name before; the file is created with `CreateNew` (an existing file or link makes the write fail) and
 owner-only from its creation. It is then moved to its name and is gone after the write, also when the write fails.
 A crash can leave one behind: each write, once it holds the lock, first deletes every file of that pattern for the
-three names, and the `<file>.new` earlier versions used. No other file is deleted.
+names above, and the `<file>.new` earlier versions used. No other file is deleted.
 
 **The file is the truth.** A book in memory is a copy that another program may have outdated:
 
@@ -348,15 +349,50 @@ three names, and the `<file>.new` earlier versions used. No other file is delete
   that start on an empty folder at the same time, the second loads the keys the first wrote. Both return the
   identity on disk.
 
+**Requests, outbox and settings** (job 1159). `RequestStore`, `FileOutboxStore` and `SettingsStore` follow the same
+pattern: `LooksChanged` is the cheap check (size and write time, for the sync loop only), `LoadIfChanged` compares the
+bytes, and a save needs the lock (`PeerStore.PeerLock`). `RequestService` makes every change in one way: take
+`identity.lock`, read again each file whose bytes differ, apply the change to that, save. A file that is gone or not
+valid while the program runs is neither overwritten nor created again.
+
+**One step for two files.** A request and the messages it sends are saved together (`RequestCommit`):
+
+1. `commit.json` is written: the new outbox items and the SHA-256 of the new `requests.json`.
+2. `requests.json` is saved.
+3. The items are added to `outbox.json`.
+4. `commit.json` is deleted.
+
+A program that ends in between leaves `commit.json`, and whoever takes the lock next finishes it: when `requests.json`
+has that hash, the missing items are added; otherwise nothing of the change was saved and the journal is dropped. A
+program whose save fails but goes on takes the change back itself.
+
+**Two more locks** (`FolderLock`), each tried once and made like `identity.lock`, except that a lock file open to group
+or others is refused: `relay.lock` is held by the one program that polls the relay, `intake.lock` by the one that takes
+intake files. A program that does not get one skips that round.
+
+**The order** is always `relay.lock` or `intake.lock`, then `identity.lock`, then the state lock in memory. Nothing
+waits for `identity.lock` while it holds the state lock, and no HTTP call is made while `identity.lock` is held.
+
+**Invites.** The code of an invite stays in the memory of the program that made it. `invites.json` (`InviteMarkers`)
+lists each open invite with a random id and its expiry only, never the code or anything made from it. A program that
+gets an `invite-reply` it cannot match leaves it on the relay while another listed invite is open, so the program that
+made the invite can take it. Once the listed invites have expired, such a reply is refused and deleted as before. An
+invite whose program crashed stays listed until it expires. The wait has a limit in every case: an entry open for longer
+than 60 minutes from now is ignored, and while `invites.json` cannot be read a reply is left for 60 minutes at most,
+counted from when the program first found it unreadable. Replies left on the relay count towards the 100 messages of one
+fetch, so 100 made-up ones, sent while the program with the listed invite is gone, hold later mail back until the
+invite expires. None is refused earlier: the real reply could be among them.
+
 **Two builds, one folder.** The fingerprint covers both keys since job 748 ("Fingerprint"). A program on the folder
 that is still an older build reads the flags this build writes as a mismatch and shows those peers Unverified, and
 it writes signing-key-only fingerprints that this build loads as Unverified. So a flag can flip between the two
 programs until both are updated; nothing else breaks, and no message is refused.
 
-**Every program on the folder must be from job 745 or later.** A Verdict from before it takes no lock, writes
-`<file>.new` (which a newer program deletes as a leftover, so the older one's save fails) and replaces the whole
-`peers.json` with the book it loaded at its start, which drops a peer the other app added since. Update Verdict
-before Context shares its data folder.
+**Every program on the folder must be from job 1159 or later.** One from job 745 to 1158 takes the lock for the keys and
+`peers.json` only and writes the other files from its own memory, so it drops what the other program saved there. A
+Verdict from before job 745 takes no lock, writes `<file>.new` (which a newer program deletes as a leftover, so the older
+one's save fails) and replaces the whole `peers.json` with the book it loaded at its start, which drops a peer the other
+app added since. Update Verdict before Context shares its data folder.
 
 The app (`RequestService`) uses `Change` for `AddPeer`, `MarkPeerVerified` and `RemovePeerVerification` (the mark
 checks, inside the change, that the saved card still has the compared name and fingerprint, job 822) and `LoadIfChanged`

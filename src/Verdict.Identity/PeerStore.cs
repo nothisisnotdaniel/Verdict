@@ -38,6 +38,9 @@ public sealed class PeerStore
     /// means this store has seen a file, whatever its number of peers.</summary>
     private byte[]? seen;
 
+    /// <summary>Size and write time of the file last loaded or saved.</summary>
+    private FileStamp seenStamp;
+
     public PeerStore(string folder)
         : this(folder, NativeFile.EffectiveUser(), NativePlatform.Current)
     {
@@ -75,9 +78,11 @@ public sealed class PeerStore
     public PeerBook Load(PublicIdentity own)
     {
         ArgumentNullException.ThrowIfNull(own);
+        FileStamp stamp = FileStamp.Of(Path.Combine(folder, FileName));
         byte[]? bytes = ReadOrNull();
         PeerBook book = Parse(own, bytes);
         seen = bytes;
+        seenStamp = stamp;
         return book;
     }
 
@@ -90,6 +95,7 @@ public sealed class PeerStore
     public PeerBook? LoadIfChanged(PublicIdentity own)
     {
         ArgumentNullException.ThrowIfNull(own);
+        FileStamp stamp = FileStamp.Of(Path.Combine(folder, FileName));
         byte[]? bytes = ReadOrNull();
         if (bytes is null)
         {
@@ -98,13 +104,18 @@ public sealed class PeerStore
 
         if (seen is not null && bytes.AsSpan().SequenceEqual(seen))
         {
+            seenStamp = stamp;
             return null;
         }
 
         PeerBook book = Parse(own, bytes);
         seen = bytes;
+        seenStamp = stamp;
         return book;
     }
+
+    /// <summary>The cheap check for a change by another program: size and write time.</summary>
+    public bool LooksChanged => FileStamp.Of(Path.Combine(folder, FileName)) != seenStamp;
 
     /// <summary>Writes every peer of <paramref name="book"/> (creating the folder 0700 if missing), holding the
     /// lock. It replaces whatever another program wrote since the load: use <see cref="Change"/> to keep that.
@@ -269,9 +280,10 @@ public sealed class PeerStore
         }
 
         byte[] bytes = buffer.ToArray();
-        KeepVersion1(Path.Combine(folder, FileName));
+        KeepVersion1(held, Path.Combine(folder, FileName));
         held.Write(FileName, bytes, overwrite: true);
         seen = bytes;
+        seenStamp = FileStamp.Of(Path.Combine(folder, FileName));
     }
 
     private static int VersionOf(JsonElement root)
@@ -341,7 +353,7 @@ public sealed class PeerStore
 
     /// <summary>Before a version 2 save over a version 1 <c>peers.json</c>: copies it owner-only to
     /// <c>peers.v1.json</c>, never over an existing copy.</summary>
-    private void KeepVersion1(string path)
+    private void KeepVersion1(IdentityLock held, string path)
     {
         string copy = Path.Combine(folder, Version1FileName);
         if (!OwnerOnlyFile.Exists(path) || OwnerOnlyFile.Exists(copy))
@@ -364,11 +376,11 @@ public sealed class PeerStore
             return;
         }
 
-        KeyStore.CreateOwnerOnly(copy, bytes);
+        held.Write(Version1FileName, bytes, overwrite: false);
     }
 
-    /// <summary>The identity lock taken for one change of <c>peers.json</c> (<see cref="LockForChange"/>); disposing
-    /// it releases the lock.</summary>
+    /// <summary>The identity lock taken for one change of <c>peers.json</c> or another file of the folder
+    /// (<see cref="LockForChange"/>); disposing it releases the lock.</summary>
     public sealed class PeerLock : IDisposable
     {
         private readonly PeerStore store;
@@ -397,6 +409,19 @@ public sealed class PeerStore
             if (!ReferenceEquals(store, user))
             {
                 throw new ArgumentException("The lock is of another peer store.", nameof(user));
+            }
+
+            return held;
+        }
+
+        /// <summary>The lock, when it is still held and is the one of <paramref name="folder"/>: for the other stores
+        /// of the same data folder.</summary>
+        internal IdentityLock In(string folder)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (Path.GetFullPath(store.folder) != Path.GetFullPath(folder))
+            {
+                throw new ArgumentException("The lock is of another data folder.", nameof(folder));
             }
 
             return held;

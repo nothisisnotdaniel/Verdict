@@ -22,8 +22,13 @@ public sealed partial class RequestService
     public string? Suggest(string key, SuggestionDraft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
-        lock (gate)
+        using (FolderChange change = BeginChange())
         {
+            if (change.Refusal is not null)
+            {
+                return change.Refusal;
+            }
+
             StoredRequest? stored = FindByKey(key);
             if (stored is null)
             {
@@ -131,8 +136,13 @@ public sealed partial class RequestService
     private string? Answer(string key, string id, bool accepted, string? note)
     {
         ArgumentNullException.ThrowIfNull(id);
-        lock (gate)
+        using (FolderChange change = BeginChange())
         {
+            if (change.Refusal is not null)
+            {
+                return change.Refusal;
+            }
+
             StoredRequest? stored = FindByKey(key);
             if (stored is null)
             {

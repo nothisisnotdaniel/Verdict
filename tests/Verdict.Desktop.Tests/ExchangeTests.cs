@@ -228,7 +228,7 @@ public sealed class ExchangeTests : IDisposable
         Assert.Null(trio.B.GiveVerdict(key!, "o1", "Small."));
         await Network.PollAsync(trio.B);
         Assert.True(trio.B.Find(key!)!.CanResend);
-        Assert.Null(trio.B.GiveVerdict(key!, "o1", "Small."));
+        Assert.Null(trio.B.ResendVerdict(key!));
         await Network.PollAsync(trio.B, trio.A);
 
         RequestView asked = trio.A.Find(key!)!;
@@ -287,7 +287,7 @@ public sealed class ExchangeTests : IDisposable
 
         net.Clock.Advance(TimeSpan.FromMinutes(2));
         bobClock.Advance(TimeSpan.FromMinutes(2));
-        Assert.Null(b.GiveVerdict(bobKey, "o2", null));
+        Assert.Null(b.ResendVerdict(bobKey));
         await Network.PollAsync(b, a, b);
 
         Assert.Equal(1, a.RefusedCount);

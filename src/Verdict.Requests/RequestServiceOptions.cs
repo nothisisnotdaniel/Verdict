@@ -43,6 +43,10 @@ public sealed class RequestServiceOptions
     /// <summary>How often the intake loop runs <see cref="RequestService.TakeIntake"/>.</summary>
     public TimeSpan IntakeInterval { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>How often the service looks for what another program saved in the data folder, and so how long a
+    /// change made there takes to show here (docs/requests.md, "Two programs, one folder").</summary>
+    public TimeSpan SyncInterval { get; init; } = TimeSpan.FromSeconds(2);
+
     /// <summary>Whether <see cref="RequestService.Start"/> starts the deadline loop.</summary>
     public bool DeadlinesOn { get; init; } = true;
 

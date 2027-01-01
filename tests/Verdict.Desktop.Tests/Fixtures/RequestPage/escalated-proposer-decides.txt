@@ -150,6 +150,10 @@
       </button>
     </div>
   </section>
+  <section class="visually-hidden">
+    <p class="answered-elsewhere-text" role="status">
+    </p>
+  </section>
   <section aria-label="Participants" class="participants-section">
     <div class="progress-header">
       <span class="progress-label">
@@ -210,7 +214,7 @@
       "Comments"
     </h2>
     <div class="comment-composer">
-      <textarea aria-label="Comment" blazor:onchange="" class="comment-text textarea" placeholder="Add a comment" rows="3" value="">
+      <textarea aria-label="Comment" blazor:onchange="" blazor:oninput="" class="comment-text textarea" placeholder="Add a comment" rows="3" value="">
       </textarea>
       " "
       <button blazor:onclick="" class="send-comment btn">
@@ -231,7 +235,7 @@
       "You chose SQLite"
     </p>
     <div class="verdict-controls">
-      <input aria-label="Reason (optional)" blazor:onchange="" class="verdict-reason input" disabled="" placeholder="Reason (optional)" value="">
+      <input aria-label="Reason (optional)" blazor:onchange="" blazor:oninput="" class="verdict-reason input" disabled="" placeholder="Reason (optional)" value="">
       </input>
       <button blazor:onclick="" class="give-verdict btn btn-primary" disabled="">
         "Give verdict"

@@ -55,4 +55,24 @@ public sealed class DecideBoxTests : IDisposable
         StaleClick.Click(cut, () => cut.Find("button.c-button"));
         cut.WaitForAssertion(() => Assert.Equal(1, decided), Wait.Limit);
     }
+
+    // Job 1159: the host gets the text at every key; ReasonChanged still comes when the field loses focus.
+    [Fact]
+    public void TheHostGetsTheReasonWhileItIsTyped()
+    {
+        string typed = "";
+        string changed = "";
+        IRenderedComponent<DecideBox> cut = context.Render<DecideBox>(parameters => parameters
+            .Add(box => box.Heading, "[heading]")
+            .Add(box => box.DecideText, "[decide]")
+            .Add(box => box.ReasonClass, "c-reason")
+            .Add(box => box.ReasonTyped, (string text) => typed = text)
+            .Add(box => box.ReasonChanged, (string text) => changed = text));
+
+        StaleClick.Act(cut, () => cut.Find("input.c-reason"), field => field.Input("Beca"));
+        Assert.Equal(("Beca", ""), (typed, changed));
+
+        StaleClick.Change(cut, () => cut.Find("input.c-reason"), "Because");
+        Assert.Equal("Because", changed);
+    }
 }

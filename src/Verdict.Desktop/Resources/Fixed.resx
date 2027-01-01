@@ -255,6 +255,12 @@
   <data name="Your verdict is already given." xml:space="preserve">
     <value>Your verdict is already given.</value>
   </data>
+  <data name="This request was already answered in another app on this computer. Your answer was not sent." xml:space="preserve">
+    <value>This request was already answered in another app on this computer. Your answer was not sent.</value>
+  </data>
+  <data name="You have not given a verdict." xml:space="preserve">
+    <value>You have not given a verdict.</value>
+  </data>
   <data name="Your verdict is sent; the proposer has not taken it yet." xml:space="preserve">
     <value>Your verdict is sent; the proposer has not taken it yet.</value>
   </data>

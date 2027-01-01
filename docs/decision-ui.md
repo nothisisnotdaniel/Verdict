@@ -48,6 +48,7 @@ The host owns the state: a click only calls back, and the screen shows what the 
 | `ShowDecide` | true by default; false leaves the whole decide box out |
 | `ShowReason` | true by default; false leaves the reason field out |
 | `Reason`, `ReasonChanged` | the reason as typed |
+| `ReasonTyped` | the text in the reason field at every key, before `ReasonChanged` |
 | `OnDecide` | the decide button, with a `DecisionInput` (`OptionId`, null when none is chosen, and `Reason`) |
 | `DecideHint` | a line above the reason |
 | `DecideBlocked`, `BlockedNote` | true disables the reason and the decide button and shows the note; the cards follow `CanChoose` |
@@ -73,8 +74,8 @@ Opening the form puts the focus in its title field.
 
 The decide box alone; `DecisionScreen` uses it, and Verdict uses it again for "Decide as proposer", because both boxes
 can be on one page. `Heading` with `Choice` (the chosen title) after it, `Hint`, `ShowReason`, `Reason`,
-`ReasonChanged`, `ReasonLabel`, `DecideText`, `OnDecide`, `Blocked`, `BlockedNote`, `Message`, `Actions` (buttons beside
-the decide button).
+`ReasonChanged`, `ReasonTyped`, `ReasonLabel`, `DecideText`, `OnDecide`, `Blocked`, `BlockedNote`, `Message`,
+`Actions` (buttons beside the decide button).
 
 - `HeadingId`: the heading's id, which also names the section (`aria-labelledby`); null renders neither. Two boxes on
   one page need two ids.

@@ -64,6 +64,8 @@ A request that supersedes a decision but is still open leaves the old one `decid
 - When the app opens it reads the folder once: missing, broken or outdated files are written, and a `draft` file whose
   request is no longer stored becomes `discarded`. Afterwards it remembers what each file says, so a file deleted while
   Verdict runs comes back with the next change of its request or the next start.
+- With two programs on the folder (job 1159) the one that saves a change writes its status files; the other one reads
+  them again after it has taken over that change.
 - A write that fails never fails the user's action or a received message, and is not shown; the next save,
   `CheckDeadlines` or start tries again.
 - The first write creates a missing folder 0700. An existing folder that is a link, not a folder, another user's or

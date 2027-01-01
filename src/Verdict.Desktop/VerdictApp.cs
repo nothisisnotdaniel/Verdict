@@ -33,6 +33,9 @@ internal sealed class VerdictAppOptions
     /// <summary>How often the intake loop runs <see cref="RequestService.TakeIntake"/>.</summary>
     public TimeSpan IntakeInterval { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>How often the app looks for what another program saved in the data folder.</summary>
+    public TimeSpan SyncInterval { get; init; } = TimeSpan.FromSeconds(2);
+
     /// <summary>Makes the update source of a channel (docs/update.md); null: no update loop runs.</summary>
     public Func<UpdateChannel, IUpdateSource>? UpdateSources { get; init; }
 
@@ -89,6 +92,9 @@ internal sealed class VerdictAppOptions
 internal sealed partial class VerdictApp : IDisposable
 {
     public const string LanguageRefused = "The language is not known.";
+    /// <summary>The answer was already given in another program on the data folder.</summary>
+    public const string AnsweredElsewhere = RequestService.AnsweredElsewhere;
+
     public const string DraftGone =
         "This draft is gone: it was sent or discarded. The form below starts a new request, not linked to Context.";
     public const string DraftGoneWhileOpen =
@@ -130,6 +136,7 @@ internal sealed partial class VerdictApp : IDisposable
             PollInterval = options.PollInterval,
             DeadlineInterval = options.DeadlineInterval,
             IntakeInterval = options.IntakeInterval,
+            SyncInterval = options.SyncInterval,
             PeerStore = options.PeerStore,
             Intake = options.Intake,
             InboundOpenPerAsker = options.InboundOpenPerAsker,
@@ -180,6 +187,15 @@ internal sealed partial class VerdictApp : IDisposable
     public IReadOnlyList<PeerView> Peers => service.Peers;
 
     public bool PeerFileUnreadable => service.PeerFileUnreadable;
+
+    /// <summary>True while requests.json cannot be read or is gone (<see cref="RequestService"/>).</summary>
+    public bool RequestFileUnreadable => service.RequestFileUnreadable;
+
+    /// <summary>True while outbox.json cannot be read or is gone (<see cref="RequestService"/>).</summary>
+    public bool OutboxFileUnreadable => service.OutboxFileUnreadable;
+
+    /// <summary>True while a commit.json another program left cannot be read (<see cref="RequestService"/>).</summary>
+    public bool CommitFileUnreadable => service.CommitFileUnreadable;
 
     public int RefusedCount => service.RefusedCount;
 
@@ -306,6 +322,11 @@ internal sealed partial class VerdictApp : IDisposable
     public string? GiveVerdict(string key, string optionId, string? reason)
     {
         return service.GiveVerdict(key, optionId, reason);
+    }
+
+    public string? ResendVerdict(string key)
+    {
+        return service.ResendVerdict(key);
     }
 
     public string? DecideAsAsker(string key, string optionId)

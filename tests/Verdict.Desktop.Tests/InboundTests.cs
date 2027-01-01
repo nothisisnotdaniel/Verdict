@@ -715,19 +715,18 @@ public sealed class InboundCapTests : IDisposable
         Assert.Null(new RequestStore(net.FolderOf("Alice")).Load()[0].Reminded);
     }
 
-    // AC-8: a real store failure (a folder at requests.json.new) is not a refusal: the blob stays on the relay and
+    // AC-8: a real store failure (requests.json cannot be written) is not a refusal: the blob stays on the relay and
     // is taken once the store works again.
     [Fact]
     public async Task Request_StoreFails_KeptOnRelay()
     {
-        string file = Path.Combine(net.FolderOf("Alice"), RequestStore.FileName);
-        Directory.CreateDirectory(file + ".new");
+        BlockedWrites.Block(alice);
 
         await AskAsync(bob, alice);
 
         Assert.Empty(alice.Inbox);
         Assert.Equal(0, alice.RefusedCount);
-        Directory.Delete(file + ".new");
+        BlockedWrites.Allow(alice);
         await Network.PollAsync(alice);
         Assert.Single(alice.Inbox);
         Assert.Equal(0, alice.RefusedCount);

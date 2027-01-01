@@ -1,4 +1,5 @@
 using Verdict.Core.Relay;
+using Verdict.Identity;
 
 namespace Verdict.Requests;
 
@@ -18,38 +19,36 @@ internal sealed class MessageInbox : IRelayInbox
     }
 }
 
-/// <summary>The outbox the relay poller writes delivery states to; tells the app after each change, so the Sent
-/// page shows the new state.</summary>
-internal sealed class NotifyingOutbox : IOutboxStore
+/// <summary>The outbox the relay poller works on: what is due is read from disk, and a new delivery state is saved
+/// under the identity lock and told to the app, so the Sent page shows it.</summary>
+internal sealed class ServiceOutbox : IOutboxStore
 {
-    private readonly IOutboxStore inner;
-    private readonly Action changed;
+    private readonly RequestService service;
+    private readonly FileOutboxStore store;
 
-    public NotifyingOutbox(IOutboxStore inner, Action changed)
+    public ServiceOutbox(RequestService service, FileOutboxStore store)
     {
-        this.inner = inner;
-        this.changed = changed;
+        this.service = service;
+        this.store = store;
     }
 
     public void Add(OutboxItem item)
     {
-        inner.Add(item);
-        changed();
+        store.Add(item);
     }
 
     public OutboxItem? Find(string id)
     {
-        return inner.Find(id);
+        return store.Find(id);
     }
 
     public IReadOnlyList<OutboxItem> Due(DateTimeOffset now)
     {
-        return inner.Due(now);
+        return service.DueItems(now);
     }
 
     public void Update(OutboxItem item)
     {
-        inner.Update(item);
-        changed();
+        service.UpdateItem(item);
     }
 }

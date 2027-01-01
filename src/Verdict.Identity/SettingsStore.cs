@@ -159,6 +159,10 @@ public sealed class SettingsStore
     private readonly string version2Path;
     private readonly string version3Path;
 
+    /// <summary>Called with the file name before <c>settings.json</c> is written (tests let it throw to stand for a
+    /// disk that refuses the write).</summary>
+    internal Action<string>? BeforeWrite { get; set; }
+
     public SettingsStore(string folder)
         : this(folder, NativeFile.EffectiveUser(), NativePlatform.Current)
     {
@@ -178,19 +182,55 @@ public sealed class SettingsStore
     /// <see cref="IdentityException"/> for a file that is not valid or not a regular owner-only file.</summary>
     public VerdictSettings Load()
     {
-        byte[]? bytes = file.ReadOrNull();
-        if (bytes is null)
+        VerdictSettings loaded = new("", null);
+        file.Load(bytes => loaded = bytes is null ? loaded : Parse(bytes).Settings);
+        return loaded;
+    }
+
+    /// <summary>The settings as they are on disk now when the bytes differ from those this store last loaded or
+    /// saved, else null (also when there is no file: the settings in memory stay). Throws as <see cref="Load"/>
+    /// does.</summary>
+    public VerdictSettings? LoadIfChanged()
+    {
+        VerdictSettings? loaded = null;
+        if (file.ReadOrNull() is null)
         {
-            return new VerdictSettings("", null);
+            file.NoteMissing();
+            return null;
         }
 
-        return Parse(bytes).Settings;
+        file.LoadIfChanged(bytes => loaded = Parse(bytes!).Settings);
+
+        return loaded;
     }
+
+    /// <summary>Makes the next <see cref="LoadIfChanged"/> read the file as new, because the caller refuses its
+    /// content; returns the exception to throw, the one of a file that is not valid.</summary>
+    public IdentityException Refuse()
+    {
+        file.Forget();
+        return new IdentityException(file.Invalid);
+    }
+
+    /// <summary>The cheap check for a change by another program (size and write time).</summary>
+    public bool LooksChanged => file.LooksChanged;
 
     /// <summary>Writes version 4. When the file there is a valid version 1, 2 or 3 file and no copy of that version
     /// (<c>settings.v1.json</c>, <c>settings.v2.json</c> or <c>settings.v3.json</c>) exists, the old file is first
     /// copied there owner-only; a failed copy fails the save.</summary>
     public void Save(VerdictSettings settings)
+    {
+        using IdentityLock held = file.Lock();
+        Save(held, settings);
+    }
+
+    /// <summary>As <see cref="Save(VerdictSettings)"/>, with the identity lock of the folder already taken.</summary>
+    public void Save(PeerStore.PeerLock held, VerdictSettings settings)
+    {
+        Save(file.LockOf(held), settings);
+    }
+
+    private void Save(IdentityLock held, VerdictSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         using MemoryStream buffer = new();
@@ -212,11 +252,12 @@ public sealed class SettingsStore
             writer.WriteEndObject();
         }
 
-        KeepOldVersion();
-        file.Write(buffer.ToArray());
+        KeepOldVersion(held);
+        BeforeWrite?.Invoke(FileName);
+        file.Write(held, buffer.ToArray());
     }
 
-    private void KeepOldVersion()
+    private void KeepOldVersion(IdentityLock held)
     {
         byte[]? old;
         long version;
@@ -248,7 +289,7 @@ public sealed class SettingsStore
             return;
         }
 
-        KeyStore.CreateOwnerOnly(copy, old);
+        held.Write(Path.GetFileName(copy), old, overwrite: false);
     }
 
     private (VerdictSettings Settings, long Version) Parse(byte[] bytes)
