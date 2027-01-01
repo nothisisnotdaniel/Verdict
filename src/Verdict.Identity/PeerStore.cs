@@ -48,7 +48,7 @@ public sealed class PeerStore
     public const string Gone = "The peer file is gone.";
 
     /// <summary>The message for a folder with contacts, or signs of them, and a key file missing.</summary>
-    internal const string KeyMissing = "A key file is missing.";
+    public const string KeyMissing = "A key file is missing.";
 
     /// <summary>Far above any real peer list (a card is at most 249 characters).</summary>
     private const long MaxFileBytes = 1024 * 1024;

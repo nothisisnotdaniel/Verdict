@@ -47,7 +47,8 @@ if (service.Inbox.Count > 0)
 ## Hosting
 
 - Creating the service on a new folder creates the folder, an empty contacts file and the keys. It
-  loads the files and refuses a file that is not safe or not valid with an `IdentityException`. It sends nothing and starts no loop.
+  loads the files and refuses a file that is not safe or not valid with an `IdentityException`. It sends nothing and
+  starts no loop.
 - `Start` starts the relay poller (once a relay URL is saved) and the loops that are switched on; `Stop`
   ends them, `Dispose` too. `PollOnceAsync` makes one poll without `Start`.
 - Every member may be called from any thread. `Changed` is raised on any thread, after the service has let go of its
@@ -85,9 +86,10 @@ switch (FolderCheck.Look(folder))
 }
 ```
 
-The service makes the same check itself: on any state but `Ready` and `NewFolder` its constructor throws an
-`IdentityException` with a fixed text ("Verdict needs an update.", "The contacts file is missing." or the reason the
-file can't be read) and has changed nothing. The folder can change after the check, so handle that exception too.
+With the switch off the service makes the same check itself: on any state but `Ready` and `NewFolder` its
+constructor throws an `IdentityException` with a fixed text ("Verdict needs an update.", "The contacts file is
+missing." or the reason the file can't be read) and has changed nothing. The folder can change after the check, so
+handle that exception too.
 
 Only Verdict converts a contacts file of an older format. Leave `ConvertOlderContacts` off in any other app.
 
@@ -156,8 +158,9 @@ contacts and settings. Nothing has to be switched on. How the files are kept who
   it on the relay until the invite expires (60 minutes at most).
 - `RefusedCount`, the other counters and `LastContact` belong to one service and are not shared.
 - `RequestFileUnreadable`, `OutboxFileUnreadable` and `PeerFileUnreadable` are true while that file cannot be read or is
-  gone, `CommitFileUnreadable` while a `commit.json` left by a crash cannot be read. Nothing is saved over it
-  and messages stay on the relay until it is back; tell the user.
+  gone, `CommitFileUnreadable` while a `commit.json` left by a crash cannot be read. `PeerFileUnreadable` is also true
+  while the folder is refused (an older format, a missing contacts file or a missing key). Nothing is saved over the
+  file and messages stay on the relay until it is back; tell the user.
 - The folder must be on a local disk: the locks are not made for network drives.
 
 ## Options

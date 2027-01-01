@@ -335,8 +335,8 @@ public sealed partial class RequestService : IDisposable
         }
     }
 
-    /// <summary>True since <see cref="Receive"/> stopped because peers.json could not be read or was gone, until a
-    /// read of it succeeds again (in <see cref="Receive"/> or at the end of a poll); in memory only, false at start
+    /// <summary>True since peers.json could not be read or was gone, or the folder was refused (an older format, a
+    /// missing contacts file or a missing key), until a read succeeds again; in memory only, false at start
     /// (docs/desktop.md, "Peer file banner").</summary>
     public bool PeerFileUnreadable
     {

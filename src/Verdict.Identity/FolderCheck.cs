@@ -9,6 +9,10 @@ namespace Verdict.Identity;
 /// <see cref="PeerStore"/> and the request service refuse by the same check.</summary>
 public static class FolderCheck
 {
+    /// <summary>The message for a folder whose <c>requests.json</c> is needed by the check and cannot be opened
+    /// (<see cref="FolderState.Unreadable"/>).</summary>
+    public const string RequestFileNotOpened = "The request file could not be opened.";
+
     /// <summary>What <paramref name="folder"/> is now. A missing folder is a <see cref="FolderState.NewFolder"/> and
     /// stays missing. The answer can be old by the time it is used, so a program that opens the folder must still
     /// expect to be refused.</summary>
@@ -146,7 +150,7 @@ public static class FolderCheck
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            refusal = "The request file could not be opened.";
+            refusal = RequestFileNotOpened;
             return false;
         }
     }
